@@ -130,7 +130,7 @@ export M0Leakage, NuEscape, initial_depth!, resume_neutrinos!, neutrino_totals, 
        neutrino_luminosity
 # The driver and the cases
 export MHDCase, recovery_options, exact_state, l1_errors, mhd_integrator, evolve!,
-       DirichletBoundary, case_boundary, profile_1d, walls_to_state!
+       DirichletBoundary, case_boundary, profile_1d
 # Refinement
 export mhd_flags, indicator_scales, regrid_state!
 # Curved backgrounds (step 9)

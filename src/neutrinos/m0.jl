@@ -240,7 +240,7 @@ struct M0State{L,FN,FF,IS,OD,H,SH}
     config::L
     Nν::FN                       # N, 𝓔 per species: the state vector's segment SEG_NU
     Fν::FF                       # NTuple{D}: their fluxes at the faces
-    ischeds::IS                  # NTuple{D}: their interface schedules
+    ischeds::IS                  # NTuple{D}: their UnifySchedules
     od::OD                       # the OpticalDepth, or nothing (τ ≡ 0)
     hook::H                      # NuEscape, as TreeAMR's CellBoundary
     shifted::SH                  # with feedback: u★'s matter plus the absorbed share
@@ -262,13 +262,13 @@ function m0_state(c0::M0Leakage, f::MHDFields{D}, ops, backend, eos) where {D}
     Fν = ntuple(d -> FieldSet{T}(forest, NNU; G=0, centering=face_centering(Val(D), d),
                                  backend=backend), D)
     od = c.optical_depth ? OpticalDepth(T, forest; backend=backend, ops=ops) : nothing
-    return M0State(c, Nν, Fν, ntuple(d -> InterfaceSchedule(Fν[d]), D), od,
+    return M0State(c, Nν, Fν, ntuple(d -> UnifySchedule(Fν[d]), D), od,
                    CellBoundary(AllVariables(NuEscape())), shifted_buffer(c, f, backend))
 end
 # After a regrid the sets are the same, resized; the schedules and the
 # buffer are new.
 m0_state(s::M0State, f::MHDFields{D}, ops, backend, eos) where {D} =
-    M0State(s.config, s.Nν, s.Fν, ntuple(d -> InterfaceSchedule(s.Fν[d]), D),
+    M0State(s.config, s.Nν, s.Fν, ntuple(d -> UnifySchedule(s.Fν[d]), D),
             s.od === nothing ? nothing : rebuild(s.od), s.hook,
             shifted_buffer(s.config, f, backend))
 
@@ -457,7 +457,7 @@ depth_G(s::M0State) = s.od === nothing ? Val(0) : Val(first(s.od.Nτ.G))
 m0_prepare!(::Nothing, p, t) = nothing
 m0_prepare!(::M0State, p, t) = (fill_set!(p, SEG_NU, t); nothing)
 
-# `rhs!`: the fluxes, restricted at coarse-fine faces, and the tendencies.
+# `rhs!`: the fluxes, unified at coarse-fine faces, and the tendencies.
 m0_rhs!(::Nothing, du, p, t; metric=p.provider) = nothing
 function m0_rhs!(s::M0State, du, p, t; metric=p.provider)
     f = p.f
@@ -467,8 +467,8 @@ function m0_rhs!(s::M0State, du, p, t; metric=p.provider)
         Fd = s.Fν[d]
         map_blocks!(m0_flux_kernel!, Fd, Fd.work, s.Nν.work, f.P.work, p.origins,
                     p.spacings, metric, t, c.center, c.r_core, Val(D), Val(d), Val(Fd.G),
-                    Val(s.Nν.G), Val(f.P.G); closed=true, workgroupsize=p.workgroupsize)
-        p.fixup && restrict_interfaces!(Fd, s.ischeds[d])
+                    Val(s.Nν.G), Val(f.P.G); workgroupsize=p.workgroupsize)
+        p.fixup && unify!(Fd, s.ischeds[d])
         nothing
     end
     duU = c.feedback ? statearray(du, p.sets, SEG_U) : nothing
