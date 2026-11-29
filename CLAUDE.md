@@ -155,6 +155,11 @@ julia --project=coupled -e 'using Pkg; Pkg.instantiate()'
 julia --project=coupled -t 4 --check-bounds=yes coupled/runtests.jl
 ```
 
+On Symmetry `jobs/coupled-suite.toml` runs the three side by side (submit it into the
+full suite's study, `simlaunch prepare … --spec jobs/coupled-suite.toml`, then
+`simlaunch submit`); its row in the logs is `TreeGRRMHD coupled to
+TreeGeneralizedHarmonic`, which `ci/suite-summary.sh` does not read.
+
 The full suite as a commit status: `ci/full-suite.sh` runs the
 clean-checkout check on a commit at four threads and, with `--post`, sets
 the commit's status `full-suite/<host>` to pending and then to the result.

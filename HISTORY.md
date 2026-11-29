@@ -1311,6 +1311,21 @@ perturbed cold star; the suite's runs short at `h = 1`, the long ones `bin/` stu
   chose the fix and left bounding `E` open. The rates themselves were finite at every
   state tried, 24 057 of them, off the table included.
 
+
+**2026-11-27, `main`'s TreeAMR 0.3 merged into the neutrinos.** Erik merged PR 21 (step
+20) into PR 18's branch, and `main` had moved to TreeAMR 0.3's closed blocks (PR 22). The
+textual conflicts were `MHDProblem`'s parameters and constructor only: `main` dropped
+`lowwall` and `haswalls`, the neutrinos had added `neutrinos`; both kept. M0's fluxes then
+followed the matter's: `UnifySchedule` and `unify!` at coarse-fine faces in place of
+`InterfaceSchedule` and `restrict_interfaces!`, the flux launch without `closed = true`; its
+kernels' positions take the block corners through `point_x` unchanged. The package resolved
+EntropyEOS 2.6.0 under `[compat]` "2.5" (a seed table for cold temperature solves, unused
+here: our views are built without it). The coupled suite became a spec of its own
+(`jobs/coupled-suite.toml`), run on Symmetry for the first time. `main`'s diagnostic
+scripts `bin/front_investigation.jl`, `bin/recovery_cost.jl` and `bin/recovery_cost_hooks.jl`
+still use the removed API (`haswalls`, `walls_to_state!`, `restrict_interfaces!`,
+`closed = true`, `lowwall`); they were left as `main` has them.
+
 ## Goals
 
 **Undated.** Three goals were marked (decided), decisions taken in review:
@@ -7438,3 +7453,16 @@ heating study's script keys: **38765 tests, every run passing whole** with the t
 the working tree, not posted) — 38m16s at one thread, 26m31s at four, 48m31s with
 `--check-bounds=yes`, side by side; 11 tests more than at 8697f7b, 8 of them the new
 testset's.
+
+**2026-11-27, the neutrinos on TreeAMR 0.3.** At 6f85377 (`main`'s closed blocks merged
+into PR 18's branch, steps 16–20): **38764 tests, every run passing whole** with the tables
+(Symmetry job 616217 on cn107, EPYC 7543, `amddebugq`; study `full-suite-6f8537709f5c`, not
+posted) — 41m54s at one thread, 30m30s at four, 52m33s with `--check-bounds=yes`, side by
+side; one test fewer than before the merge, the interior paste's that `main` dropped. The
+coupled suite (`jobs/coupled-suite.toml`, job 616296, the same study): 96 of 96 at one
+thread (10m25s), four (6m56s) and with bounds checks (14m24s), TreeGH from its `main` on
+TreeAMR 0.3. The device tests on an H200 (`jobs/device-tests.toml`, job 616223 on cn111,
+moved to `h200preq` from a full `h200q`): 470 of 470 in 32m54s, the hot DD2 star with
+neutrinos included. The clean-checkout check at 1.13, quick tier, on the laptop: 38656 passing,
+the 16 left-out testsets (7 for DD2, 9 for the tier) as broken; TreeAMR 0.3.0, TreeIOHDF5
+0.2.0 and EntropyEOS 2.6.0 from General.
