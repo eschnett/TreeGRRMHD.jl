@@ -35,6 +35,10 @@ The package's documents, and what goes in each:
   fixed, the release history, the suite's sizes and timings over time,
   and the implementation plan the package was built by, step by step
   ("The steps of the plan").
+- **`PLAN.md`**, only while a plan is under way (now the neutrinos, steps
+  16–22): the work breakdown, step by step, for the agents that implement
+  it. When its last rung is done its steps move to `HISTORY.md` and the file
+  is deleted.
 
 Where new content goes: a design fact or its reason goes in `CODE.md` if
 someone changing the code today would need it, and in `HISTORY.md`
@@ -150,6 +154,11 @@ julia --project=coupled -e 'using Pkg; Pkg.instantiate()'
 ```bash
 julia --project=coupled -t 4 --check-bounds=yes coupled/runtests.jl
 ```
+
+On Symmetry `jobs/coupled-suite.toml` runs the three side by side (submit it into the
+full suite's study, `simlaunch prepare … --spec jobs/coupled-suite.toml`, then
+`simlaunch submit`); its row in the logs is `TreeGRRMHD coupled to
+TreeGeneralizedHarmonic`, which `ci/suite-summary.sh` does not read.
 
 The full suite as a commit status: `ci/full-suite.sh` runs the
 clean-checkout check on a commit at four threads and, with `--post`, sets
@@ -288,6 +297,8 @@ The sharp edges, each explained in `CODE.md`, "Sharp edges":
 - An adapter is a snapshot of its producer's prepared state.
 - A kernel's sum over directions is written out, not `sum(ntuple(… Val(j) …))`.
 - A script picks the integrator's partition from the state's array type.
+- With neutrinos `P` carries state between steps: prepare it at chunk boundaries
+  (`resume_neutrinos!`), never refresh it in a monitor.
 - A collective call is gated by the replicated forest or an agreed value, never by the
   rank's own blocks; a host diagnostic combines its sums over the ranks before a ratio.
 

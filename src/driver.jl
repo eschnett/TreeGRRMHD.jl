@@ -200,6 +200,7 @@ function case_state!(u, p::MHDProblem{T,D}, case::MHDCase, t) where {T,D}
     end
     map_blocks!(potential_kernel!, sets[SEG_Φ], statearray(u, sets, SEG_Φ), case.potential,
                 T(t), p.origins, p.spacings, Val(D), Val(staggers(sets[SEG_Φ])), Val(4))
+    p.neutrinos === nothing || fill!(statearray(u, sets, SEG_NU), 0)   # no neutrinos yet
     return u
 end
 
@@ -590,7 +591,10 @@ checkpoint was written at another rank count.
 problem, the state and its time — a monitor, such as the `∇·𝔅` check of
 rung 2a ([`max_div_B`](@ref); added in step 7); it must not change `u`.
 It runs outside the step, with the step cache off, so a monitor that calls
-[`update_primitives!`](@ref) or [`mhd_rhs!`](@ref) does not change the run.
+[`update_primitives!`](@ref) or [`mhd_rhs!`](@ref) does not change the run —
+except with `neutrinos`, whose next implicit stage reads `P` as the last stage
+left it: there a monitor reads `P` and does not refresh it
+([`neutrino_luminosity`](@ref) does so).
 
 The steps run with the **step cache** ([`with_step_cache`](@ref); added
 2026-10-24, decided by Erik 2026-10-23): inside a step every recovery is
@@ -645,7 +649,7 @@ function evolve!(::Type{T}, case::MHDCase{T,D}, ::Val{D}; N::Integer, t_end, chu
                  step_cache::Bool=true, two_phase::Union{Bool,Nothing}=nothing,
                  interior=case.interior, workgroupsize=nothing, comm=nothing,
                  checkpoint=nothing, checkpoint_every::Integer=1, restart=nothing,
-                 checkpoint_io=:node) where {T,D}
+                 checkpoint_io=:node, neutrinos=nothing) where {T,D}
     t_end, chunk = T(t_end), T(chunk)
     cfl = T(cfl === nothing ? default_cfl(limiter) : cfl)
     t_end > 0 || throw(ArgumentError("t_end must be positive, got $t_end."))
@@ -672,10 +676,19 @@ function evolve!(::Type{T}, case::MHDCase{T,D}, ::Val{D}; N::Integer, t_end, chu
                                maxlevel, refine_tol, coarsen_tol, buffer, ε, ε_g, interior,
                                case=nameof(typeof(case.fields)), extents=case.extents,
                                periodic=case.periodic)
+    # The neutrinos: their recipe, a key only where they are, so that a checkpoint
+    # without them keeps its recipe; they are checkpointed (step 20), but nothing of
+    # theirs has run on MPI ranks yet (PLAN.md, step 21).
+    if neutrinos !== nothing
+        recipe = merge(recipe, checkpoint_recipe(; neutrinos=neutrino_recipe(neutrinos)))
+        comm === nothing || throw(ArgumentError(
+            "evolve!: neutrinos on MPI ranks are not built or tested yet (PLAN.md, step " *
+            "21); run without `comm`."))
+    end
     build(f) = MHDProblem(f, case; ξ=ξ, stage=stage, limiter=limiter, riemann=riemann,
                           ops_U=ops_U, ops_A=ops_A, ops_Φ=ops_Φ, ops_W=ops_W, fixup=fixup,
                           two_phase=two_phase, interior=interior,
-                          workgroupsize=workgroupsize)
+                          workgroupsize=workgroupsize, neutrinos=neutrinos)
     flagkw = (; refine_tol, coarsen_tol, maxlevel, ε, ε_g)
     if restart === nothing
         forest = Forest{T}(rs; N=N, periodic=case.periodic, extents=case.extents, comm=comm)
@@ -690,6 +703,7 @@ function evolve!(::Type{T}, case::MHDCase{T,D}, ::Val{D}; N::Integer, t_end, chu
         # The exact potentials satisfy the walls' condition already: the relative
         # hook gives `f(x_w) + (f(x_r) − f(x_r)) = f(x_w)` bit for bit.
         u = exact_state(p, case, zero(T))
+        initial_depth!(p, u, zero(T))      # the neutrinos' `P` and optical depth
         totals0 = conserved_totals(p, u)
         maxlevel > 0 && after_regrid !== nothing && after_regrid(p, u, zero(T))
         c0, t, total, nregrids, chunks = 0, zero(T), 0, 0, Any[]
@@ -725,6 +739,10 @@ function evolve!(::Type{T}, case::MHDCase{T,D}, ::Val{D}; N::Integer, t_end, chu
                 after_regrid === nothing || after_regrid(p, u, t)
             end
         end
+        # The neutrinos' first implicit stage reads `P`: from the state at every chunk
+        # boundary, so that a restart, which has no `P` of its own, is the run that
+        # never stopped (step 20).
+        resume_neutrinos!(p, u, t)
         rate = max_rate(p, u, t)
         nsteps = chunk_count((t1 - t) * D * rate, cfl)
         integ = mhd_integrator(p, u, t, t1, nsteps; tableau=tableau, alias_u0=true,
