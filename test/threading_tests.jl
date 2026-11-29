@@ -10,6 +10,7 @@
 # exactly the bug.
 
 include("thread_workload.jl")
+isdefined(@__MODULE__, :thread_job_lines) || include("thread_jobs.jl")
 
 @testset "A run is bit-identical across thread counts" begin
     # Guards a reduction partitioned by thread rather than by block, a kernel that writes a
@@ -27,13 +28,10 @@ include("thread_workload.jl")
     @test occursin(r"nregrids=[1-9]", reference[6])
     @test !occursin(r"bits = \(0, \d+, 0, 0, 0, 0, 0, 0, 0\)", reference[7])
 
-    other = Threads.nthreads() == 1 ? max(2, min(4, Sys.CPU_THREADS)) : 1
-    script = joinpath(@__DIR__, "thread_workload.jl")
-    # The active project, not `test/`: under `Pkg.test` the tests run in a sandbox, and
-    # `test/Project.toml` has no manifest of its own.
-    project = Base.active_project()
-    out = read(`$(Base.julia_cmd()) --threads=$other --project=$project $script`, String)
-    lines = split(chomp(out), '\n')
+    # The subprocess `runtests.jl` started beside the suite, or one started now
+    # (`thread_jobs.jl`).
+    other = THREAD_OTHER
+    lines = thread_job_lines()
     @test lines == reference
     # Said line by line where they differ, so that a failure names the run and the chunk.
     for (a, b) in zip(lines, reference)

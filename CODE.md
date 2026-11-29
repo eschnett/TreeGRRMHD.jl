@@ -5670,7 +5670,9 @@ default, runs everything; `quick` leaves out the `@full_tier` testsets (the
 finest curved runs, the 1000-step uniform flows, the vertex metric's and
 the magnetized star's convergence studies); `threaded` also the
 `@serial_tier` ones (the 1D studies); `mpi` runs `test/mpi_tests.jl` alone. The rules for a new testset are in
-`CLAUDE.md`, "Conventions".
+`CLAUDE.md`, "Conventions". At its end the suite prints each file's wall time, longest
+first, and the MPI workload's own (`the MPI workload took …`): the full suite on Symmetry
+has to fit `amddebugq`'s hour three ways side by side, and these say where to cut.
 
 - `test/prerequisite_tests.jl`: the names the scheme calls, the IMEX
   contract, and a probe per upstream ID still waiting ([Requests still
@@ -5753,9 +5755,12 @@ the magnetized star's convergence studies); `threaded` also the
   cold and hot stars with neutrinos at `h = 1` to 2M (DD2-gated) (step 20).
 - `test/threading_tests.jl`: the digests of three runs (`test/thread_workload.jl`: the
   magnetized atmosphere tube, the adaptive rotor, the magnetized star) against a
-  subprocess at another thread count, line for line ("Precision and devices").
+  subprocess at another thread count, line for line ("Precision and devices"). The
+  subprocess (`test/thread_jobs.jl`) starts at the start of the suite where the machine has
+  room for its threads beside the suite's, as the MPI job does, and the test collects it.
 - `test/device_tests.jl`: the same four kinds of run on a device and on the host, compared
-  ("Precision and devices"); in the suite the CPU stands in for the device. It also runs by
+  ("Precision and devices"); in the suite the CPU stands in for the device, and each run is
+  made once and compared with itself, the device run being the host run's very call. It also runs by
   itself, `TREEGRRMHD_TEST_BACKEND=cuda` or `metal` in an environment with the device
   package (`jobs/device-tests.toml`), and under MPI with `TREEGRRMHD_TEST_DEVICE_MPI=1`
   (`jobs/device-mpi.toml`).

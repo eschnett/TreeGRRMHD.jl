@@ -7492,3 +7492,27 @@ moved to `h200preq` from a full `h200q`): 470 of 470 in 32m54s, the hot DD2 star
 neutrinos included. The clean-checkout check at 1.13, quick tier, on the laptop: 38656 passing,
 the 16 left-out testsets (7 for DD2, 9 for the tier) as broken; TreeAMR 0.3.0, TreeIOHDF5
 0.2.0 and EntropyEOS 2.6.0 from General.
+
+**2026-11-29, step 21.** At 9d8ba6f (step 21, the neutrino MPI cases in both suites):
+**38892 tests, every run passing whole** with the tables (study `full-suite-9d8ba6fb3cc6`,
+not posted) — 56m11s at one thread and 40m13s at four side by side (job 620034 on cn092,
+EPYC 7532, `amddebugq`), whose bounds-checked run ran past the hour; rerun alone on `amdq`
+(job 620135 on cn107, EPYC 7543), 52m23s. The coupled suite (job 620037, cn083): 156 of 156
+at one thread (15m02s), four (10m07s) and with bounds checks (21m33s).
+
+**2026-11-29, where the suite's time goes.** The suite's log had said "the MPI workload ran
+for 3370 s", and that looked like the critical path; it was the time from the workload's
+launch to its collection at the end of the suite, so the suite's own length. Measured
+instead, with each file's wall time and the workload's own printed at the end (study
+`suite-timing-step21`, from the working tree on 9d8ba6f, job 620197 on an EPYC 7532,
+`amdq`): the workload took 304, 306 and 352 s beside the suite (and 6m40s–12m19s alone,
+job 620173), and the files took 56m10s at one thread, 38m32s at four and 67m12s with bounds
+checks, the longest `device_tests.jl` (686, 283 and 860 s), then `curved_tests.jl` (243 s at
+one thread), `m0_tests.jl` (219 s), `threading_tests.jl` (189 s at every count),
+`neutrino_star_tests.jl` (176 s), `multid_cases_tests.jl` (173 s) and
+`vertex_metric_tests.jl` (171 s; 356 s with bounds checks). Two cuts that drop no check: on
+the CPU stand-in the device tests' "device" run was the host run's very call, made twice, and
+is now made once and compared with itself (locally 118 of 118 standalone); and the thread
+test's subprocess, a second Julia that compiles three runs while the suite waited, starts at
+the start of the suite where the machine has room for it (`test/thread_jobs.jl`), as the MPI
+job does.

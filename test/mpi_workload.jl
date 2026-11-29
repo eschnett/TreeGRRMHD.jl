@@ -138,6 +138,10 @@ restarts from.
 """
 function mpi_cases(comm, dir, from)
     lines = String[]
+    # Each case's wall time, compilation included, as a line that is not compared.
+    clock = Ref(time())
+    tick(name) = (push!(lines, string("# time ", name, " ", round(time() - clock[]; digits=1),
+                                      " s")); clock[] = time())
     wave = mpi_wave()
     r = mpi_result!(lines, "wave", evolve!(wave, Val(1); N=10, t_end=1 // 8, chunk=1 // 16,
                                           limiter=:mc, comm))
@@ -145,11 +149,14 @@ function mpi_cases(comm, dir, from)
     push!(lines, string("wave profile x=", mpi_hash(pr.x), " U=", mpi_hash(pr.U), " B=",
                         mpi_hash(pr.B), " b2=", mpi_hash(pr.b2), " flags=",
                         mpi_hash(pr.flags)))
+    tick("wave")
     mpi_result!(lines, "few", evolve!(alfven_wave_case(Float64; roots=2), Val(1); N=10,
                                       t_end=1 // 16, limiter=:mc, comm))
+    tick("few")
     mpi_result!(lines, "tube", evolve!(mpi_tube(), Val(1); N=10, t_end=1 // 5,
                                        chunk=1 // 10, limiter=:mc, comm))
 
+    tick("tube")
     rotor = mpi_rotor()
     mpi_result!(lines, "rotor", evolve!(rotor, Val(2); MPI_ROTOR..., t_end=3 // 80, comm))
     path = joinpath(dir, "rotor.h5")
@@ -159,6 +166,7 @@ function mpi_cases(comm, dir, from)
                 evolve!(rotor, Val(2); MPI_ROTOR..., t_end=3 // 80, comm,
                         restart=joinpath(from, "rotor.h5")))
 
+    tick("rotor")
     star = magnetized_tov_case(Float64; σ₀=1e6, μ_max=10, L=12, roots=3)
     r = mpi_result!(lines, "star",
                     evolve!(star, Val(3); N=8, t_end=1, chunk=1 // 2, limiter=:mc, comm,
@@ -195,6 +203,7 @@ function mpi_cases(comm, dir, from)
     push!(lines, string("~star outside_l1=", repr(ol)))
     push!(lines, string("~star field_l1=", repr(field_l1(p, u, u0, t, R̄))))
 
+    tick("star")
     ball = mpi_ball()
     r = mpi_result!(lines, "ball", evolve!(ball, Val(2); MPI_BALL..., t_end=0.15, comm))
     mpi_neutrinos!(lines, "ball", r)
@@ -209,6 +218,7 @@ function mpi_cases(comm, dir, from)
                             restart=joinpath(from, "ball.h5")))
     mpi_neutrinos!(lines, "ballamr restarted", r)
 
+    tick("ball")
     refused = try
         evolve!(mpi_wave(), Val(1); N=10, t_end=1 // 8, limiter=:mc, comm,
                 restart=joinpath(dir, "no-such-checkpoint.h5"))
@@ -217,6 +227,7 @@ function mpi_cases(comm, dir, from)
         e isa ArgumentError
     end
     push!(lines, string("refusal agreed=", rank_reduce(&, comm, refused)))
+    tick("refusal")
     return lines
 end
 
@@ -229,6 +240,7 @@ function write_lines(path, lines)
 end
 
 function mpi_main(out)
+    t0 = time()
     MPI.Init()
     world = MPI.COMM_WORLD
     rank = MPI.Comm_rank(world)
@@ -250,6 +262,9 @@ function mpi_main(out)
         write_lines(joinpath(out, "n0.txt"), mpi_cases(nothing, ckpt(0), ckpt(3)))
     end
     MPI.Barrier(world)
+    # The workload's own wall time, which `mpi_jobs.jl` reports: the suite collects it only
+    # at its end, so the time from the launch to the collection is the suite's.
+    rank == 0 && write(joinpath(out, "elapsed.txt"), string(round(time() - t0; digits=1)))
     return nothing
 end
 

@@ -27,6 +27,13 @@ isdefined(@__MODULE__, :mpi_same) || include("mpi_lines.jl")
 
 function mpi_compare(files)
     serial = files[0]
+    # Where the workload's time went, case by case and group by group (compilation in the
+    # first group's cases).
+    for n in (3, 2, 1, 0)
+        @info "the MPI workload at $(n == 0 ? "no communicator" : "$n rank(s)")" *
+              join((replace(l, "# time " => "\n  ") for l in files[n]
+                    if startswith(l, "# time ")))
+    end
     # Every case ran, the serial run included, and is what it claims to be: the rotor
     # adapted and regridded, the tube's reset fired, and the refusal was every rank's.
     @test length(serial) ≥ 40
