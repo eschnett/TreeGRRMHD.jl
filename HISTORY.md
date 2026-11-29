@@ -7516,3 +7516,11 @@ is now made once and compared with itself (locally 118 of 118 standalone); and t
 test's subprocess, a second Julia that compiles three runs while the suite waited, starts at
 the start of the suite where the machine has room for it (`test/thread_jobs.jl`), as the MPI
 job does.
+
+**2026-11-29, the suite shortened.** At 6823c5e (the device runs once on the stand-in, the
+thread test's subprocess beside the suite): **38913 tests, every run passing whole** with the
+tables (Symmetry job 620400 on cn103, EPYC 7543, `amddebugq`; study
+`full-suite-6823c5ecf5b8`, not posted) — 36m48s at one thread, 26m31s at four, 45m49s with
+`--check-bounds=yes`, side by side, against 44m11s, 29m26s and 55m29s at step 20 on the same
+CPU type. `device_tests.jl` took 327, 167 and 410 s, `threading_tests.jl` 39, 11 and 51 s
+(189 s at every count before, on an EPYC 7532), the MPI workload 229–270 s.
