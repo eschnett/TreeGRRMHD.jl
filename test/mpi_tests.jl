@@ -33,16 +33,23 @@ function mpi_compare(files)
     rotor = only(filter(startswith("rotor nsteps="), serial))
     @test !occursin("passes=0", rotor) && !occursin("nregrids=0", rotor)
     @test any(l -> startswith(l, "tube chunk") && !occursin("step_resets=0", l), serial)
-    # The restarted rotor is the uninterrupted one, in every group: its state, mesh, steps
-    # and counts bit for bit, and its sums to rounding — `totals0` comes from the
-    # three-rank group's checkpoint, summed at three ranks.
-    for n in 0:3
+    # The ball with neutrinos ran on both meshes, the adaptive one regridded, and the
+    # optical depth converged on every one.
+    amr = only(filter(startswith("ballamr nsteps="), serial))
+    @test !occursin("passes=0", amr) && !occursin("nregrids=0", amr)
+    @test count(l -> occursin(r"^ball(amr)?( restarted)? sweeps=[1-9]", l), serial) == 3
+    # The restarted rotor and ball are the uninterrupted ones, in every group: their state,
+    # mesh, steps and counts bit for bit (the ball's `Nν` and `Nτ` too), and their sums to
+    # rounding — `totals0` comes from the three-rank group's checkpoint, summed at three
+    # ranks.
+    for n in 0:3, tag in ("rotor", "ballamr")
         lines = files[n]
-        rest = [replace(l, "rotor restarted" => "rotor"; count=1) for l in lines
-                if startswith(l, "rotor restarted") || startswith(l, "~rotor restarted")]
-        whole = [l for l in lines if (startswith(l, "rotor ") || startswith(l, "~rotor ")) &&
+        rest = [replace(l, "$tag restarted" => tag; count=1) for l in lines
+                if startswith(l, "$tag restarted") || startswith(l, "~$tag restarted")]
+        whole = [l for l in lines if (startswith(l, "$tag ") || startswith(l, "~$tag ")) &&
                                      !occursin("restarted", l) && !occursin("first", l)]
-        @test length(rest) == length(whole) && all(map(mpi_same, whole, rest))
+        @test !isempty(rest) && length(rest) == length(whole) &&
+              all(map(mpi_same, whole, rest))
     end
     for n in 1:3
         lines = files[n]

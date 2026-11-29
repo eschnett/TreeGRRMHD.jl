@@ -677,14 +677,9 @@ function evolve!(::Type{T}, case::MHDCase{T,D}, ::Val{D}; N::Integer, t_end, chu
                                case=nameof(typeof(case.fields)), extents=case.extents,
                                periodic=case.periodic)
     # The neutrinos: their recipe, a key only where they are, so that a checkpoint
-    # without them keeps its recipe; they are checkpointed (step 20), but nothing of
-    # theirs has run on MPI ranks yet (PLAN.md, step 21).
-    if neutrinos !== nothing
-        recipe = merge(recipe, checkpoint_recipe(; neutrinos=neutrino_recipe(neutrinos)))
-        comm === nothing || throw(ArgumentError(
-            "evolve!: neutrinos on MPI ranks are not built or tested yet (PLAN.md, step " *
-            "21); run without `comm`."))
-    end
+    # without them keeps its recipe.
+    neutrinos === nothing ||
+        (recipe = merge(recipe, checkpoint_recipe(; neutrinos=neutrino_recipe(neutrinos))))
     build(f) = MHDProblem(f, case; ξ=ξ, stage=stage, limiter=limiter, riemann=riemann,
                           ops_U=ops_U, ops_A=ops_A, ops_Φ=ops_Φ, ops_W=ops_W, fixup=fixup,
                           two_phase=two_phase, interior=interior,

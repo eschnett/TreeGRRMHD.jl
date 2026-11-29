@@ -34,9 +34,10 @@ mpi_hash(v) = string(foldl((h, x) -> hash(x, h), v; init=UInt(0x5eed)); base=16,
 
 # Every set's segment of the state, gathered in curve order: over a distributed forest each
 # rank holds a contiguous run of the curve, so the ranks' segments concatenated in rank order
-# are the serial segment.
+# are the serial segment. With neutrinos `Nν` is the sixth.
 mpi_digest(p, u) =
-    join((mpi_hash(gather_cells(p, Array(stateview(u, p.sets, i)))) for i in 1:5), ",")
+    join((mpi_hash(gather_cells(p, Array(stateview(u, p.sets, i)))) for i in eachindex(p.sets)),
+         ",")
 
 mpi_leaves(forest) = mpi_hash(forest.leaves)
 
@@ -67,6 +68,45 @@ function mpi_result!(lines, tag, r)
     return r
 end
 
+# What only a run with neutrinos has: the optical depth `Nτ` (τ and κ) gathered in curve
+# order, the emission's largest rate in the last chunk (a maximum), the neutrino totals and
+# the shell's luminosity (sums), and — last, since it reconverges `τ` from zero on the
+# final state — the number of sweeps the convergence takes, a decision every rank must
+# take alike.
+function mpi_neutrinos!(lines, tag, r)
+    p, u = r.p, r.u
+    Nτ = p.neutrinos.od.Nτ
+    push!(lines, string(tag, " τ=", mpi_hash(gather_cells(p, gather!(statevector(Nτ), Nτ))),
+                        " dYe_rate=", repr(neutrino_tally(p).dYe_rate)))
+    push!(lines, string("~", tag, " neutrinos totals=", repr(neutrino_totals(p, u)), " L=",
+                        repr(neutrino_luminosity(p, u; r_L=0.5, width=0.15))))
+    push!(lines, string(tag, " sweeps=", initial_depth!(p, u, r.t)))
+    return r
+end
+
+# A hot ball in `D = 2`, `m0_tests.jl`'s with an overpressured core: dense gas at `p = 1`
+# inside `r = 0.1`, a ramp to `r = 0.35`, cold gas outside, so that it expands and the
+# adaptive run's mesh follows it (on 4² roots, one regrid that moves the mesh by
+# `t = 0.15`, 28 blocks to 52); gray rates with feedback and an optical depth.
+function mpi_ball()
+    T = Float64
+    eos = MHD.explosion_gas(T, 4 // 3)
+    s₁ = MHD.EntropyEOS.polytropic_entropy(eos, one(T))
+    w = MHD.MultiDCase{:explosion,T}(0.1, 0.35, 1.0, 0.25, 1.0, 1e-4, 0.0, 4 / 3, s₁, s₁,
+                                     0.5, true)
+    return MHDCase(T, Val(2); fields=MHD.WaveFields(w), potential=MHD.WavePotential(w),
+                   eos=eos, MHD.recovery_options(eos, 1e-10)..., model=IdealConductor(),
+                   𝔅̄=MHD.SVector(0.0, 0.0, 0.0), periodic=false,
+                   extents=((-0.8, 0.8), (-0.8, 0.8)), roots=4)
+end
+const MPI_NU = M0Leakage(GrayRates{Float64}(; κa=(4.0, 1.0, 0.0), κs=(1.0, 1.0, 2.0),
+                                            η=(0.05, 0.02, 0.03),
+                                            E=(1e-3, 1.2e-3, 1.5e-3));
+                         center=(0.0, 0.0, 0.0), r_core=0.05)
+const MPI_BALL = (; N=8, chunk=0.05, limiter=:mc, neutrinos=MPI_NU)
+const MPI_BALL_AMR = (; MPI_BALL..., maxlevel=1, refine_tol=0.05, coarsen_tol=0.01,
+                      buffer=1)
+
 mpi_wave() = alfven_wave_case(Float64; roots=4)
 mpi_tube() = atmosphere_tube_case(Float64; By=1e-3,
                                   model=MagnetizationCutoff(Constant(1e3), 10), roots=20)
@@ -90,6 +130,10 @@ restarts from.
 - **The magnetized TOV star in `D = 3`** on its static boxes, and the host diagnostics:
   `cell_profile` gathered, `field_diagnostics`, `field_drift`, `ohm_map`, `charge_norms`,
   `outside_l1`, `field_l1`.
+- **The ball with neutrinos in `D = 2`** (step 21): gray rates with feedback and an
+  optical depth, the depth converged at the start and swept once a step; on a static mesh,
+  and on an adaptive one, regridded every chunk, uninterrupted and restarted from the
+  three-rank group's checkpoint after its first chunk, `Nν` and `Nτ` with it.
 - **A refusal**: a restart from a file that does not exist is refused on every rank.
 """
 function mpi_cases(comm, dir, from)
@@ -150,6 +194,20 @@ function mpi_cases(comm, dir, from)
     ol = outside_l1(p, u .- u0, R̄)
     push!(lines, string("~star outside_l1=", repr(ol)))
     push!(lines, string("~star field_l1=", repr(field_l1(p, u, u0, t, R̄))))
+
+    ball = mpi_ball()
+    r = mpi_result!(lines, "ball", evolve!(ball, Val(2); MPI_BALL..., t_end=0.15, comm))
+    mpi_neutrinos!(lines, "ball", r)
+    r = mpi_result!(lines, "ballamr",
+                    evolve!(ball, Val(2); MPI_BALL_AMR..., t_end=0.15, comm))
+    mpi_neutrinos!(lines, "ballamr", r)
+    path = joinpath(dir, "ball.h5")
+    first_ = evolve!(ball, Val(2); MPI_BALL_AMR..., t_end=0.05, comm, checkpoint=path)
+    push!(lines, string("ballamr first u=", mpi_digest(first_.p, first_.u)))
+    r = mpi_result!(lines, "ballamr restarted",
+                    evolve!(ball, Val(2); MPI_BALL_AMR..., t_end=0.15, comm,
+                            restart=joinpath(from, "ball.h5")))
+    mpi_neutrinos!(lines, "ballamr restarted", r)
 
     refused = try
         evolve!(mpi_wave(), Val(1); N=10, t_end=1 // 8, limiter=:mc, comm,

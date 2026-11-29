@@ -1326,6 +1326,32 @@ scripts `bin/front_investigation.jl`, `bin/recovery_cost.jl` and `bin/recovery_c
 still use the removed API (`haswalls`, `walls_to_state!`, `restrict_interfaces!`,
 `closed = true`, `lowwall`); they were left as `main` has them.
 
+**2026-11-29, step 21: the neutrinos on MPI ranks.** Erik asked for step 21 after TreeAMR
+0.3. Mapping the neutrino code found nothing rank-dependent: `Nν`'s and `Nτ`'s fills, `Fν`'s
+`unify!` and the regrid of their sets are TreeAMR's; the optical depth's convergence
+measure, `neutrino_totals`, `neutrino_luminosity` and `neutrino_tally` were
+`mesh_mapreduce`s from the start (steps 17–20), so every rank takes the same number of
+sweeps; and the checkpoint's `Nν` and `Nτ` go through TreeIOHDF5 like the matter's sets.
+So the step removed `evolve!`'s refusal of `comm` with neutrinos (and the testset that
+asserted it, replaced by the same run over a one-rank communicator, bit for bit) and
+extended the MPI comparison. The first try took `m0_tests.jl`'s ball at rest for the
+adaptive run, and its mesh never moved after the initial adaptation: the gas is static, and
+on 2² roots the buffer refined every block. The workload's ball is hot instead (`p = 1`
+inside `r = 0.1`, a ramp to `r = 0.35`, on 4² roots), which regrids once by `t = 0.15`, 28
+blocks to 52, with no reset. On the laptop the MPI tier passed 328 of 328 checks, the
+launch 164 s (140 s before). `bin/neutrino_star.jl` gained `mpi=true`: its central
+temperature and profiles are combined over the ranks, rank 0 writes. On DD2's cold star
+(16³, `h = 3`, to `t = 2`), two ranks wrote the serial run's series and profiles digit
+for digit, the summary's lepton balance −1.7e−16 against −1.8e−16, and a two-rank
+checkpoint at `t = 1` resumed serially wrote them again.
+Erik then asked for a neutrino case in the coupled suite's MPI test as well: the coupled
+script's `main` takes `neutrinos` (passed to `problems`, `P` prepared from the state at
+each chunk boundary as the study does, and nothing without them, so the fills of a run
+without neutrinos are unchanged), and `study(; neutrinos)` takes an `M0Leakage` as given,
+on any star, so the polytrope runs with gray rates and no table. `coupled/mpi_workload.jl`
+runs its three cases a second time with neutrinos; 112 of 112 checks on the laptop (52
+before), the launch 127 s.
+
 ## Goals
 
 **Undated.** Three goals were marked (decided), decisions taken in review:

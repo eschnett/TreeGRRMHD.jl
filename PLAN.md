@@ -301,6 +301,15 @@ between steps (`CODE.md`, "Sharp edges").
 
 `CODE.md`: "Running distributed", "Neutrinos". Waits: step 20.
 
+*Built* (2026-11-29, on `claude/step-21-neutrino-mpi`): nothing of the neutrinos needed
+code of its own across ranks — their fills, flux correction and regrid are TreeAMR's, and
+the optical depth's convergence, the totals, the luminosity and the tally were
+`mesh_mapreduce`s already — so the step is `evolve!`'s refusal removed and the claim
+tested: `test/mpi_workload.jl`'s hot ball with neutrinos, static and adaptive, and the
+adaptive run restarted from a three-rank checkpoint at three, two and one ranks and
+serially (`CODE.md`, "Distributed tests"); `bin/neutrino_star.jl` takes `mpi=true`. The
+full suite three ways and the clean-checkout check are not yet run on Symmetry.
+
 The neutrinos' fills, reductions (the optical depth's convergence, the
 totals, the luminosity) and regrid across ranks, and `evolve!`'s refusal
 of `comm` with neutrinos removed. Accept: the MPI comparison
