@@ -7889,3 +7889,9 @@ tables (Symmetry job 620400 on cn103, EPYC 7543, `amddebugq`; study
 `--check-bounds=yes`, side by side, against 44m11s, 29m26s and 55m29s at step 20 on the same
 CPU type. `device_tests.jl` took 327, 167 and 410 s, `threading_tests.jl` 39, 11 and 51 s
 (189 s at every count before, on an EPYC 7532), the MPI workload 229–270 s.
+
+**2026-11-29, step 22.** At dde6526 (the review pass, rung 8 done, `PLAN.md` retired):
+**38913 tests, every run passing whole** with the tables (Symmetry job 620707 on cn095, EPYC
+7543, `amddebugq`; study `full-suite-dde652617fe5`, from the commit's clean snapshot, not
+posted) — 36m43s at one thread, 28m04s at four, 45m28s with `--check-bounds=yes`, side by
+side.
