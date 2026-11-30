@@ -32,10 +32,12 @@ const CHECKPOINT_NU = "Nu"
 const CHECKPOINT_TAU = "Tau"
 
 """
-    checkpoint_sets(p::MHDProblem, u) -> NTuple{5,Pair}
+    checkpoint_sets(p::MHDProblem, u) -> Tuple of Pairs
 
 The five evolved sets of `p` with their segments of the state vector `u`, as TreeIOHDF5's
-`save_checkpoint` takes them: `"U"`, `"A1"`, `"A2"`, `"A3"`, `"Phi"`. A script that
+`save_checkpoint` takes them: `"U"`, `"A1"`, `"A2"`, `"A3"`, `"Phi"`; with neutrinos also
+`"Nu"`, `Nν`'s segment, and `"Tau"`, the optical depth's set (unless `optical_depth =
+false`). A script that
 checkpoints other sets beside them (TreeGH's, coupled) passes them as `extra` to
 [`save_run`](@ref).
 """

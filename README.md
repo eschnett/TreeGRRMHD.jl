@@ -39,8 +39,8 @@ is neutron stars and core-collapse supernovae; the first science target is a
 magnetized TOV star.
 
 **Status: built and validated, through a magnetized TOV star in an evolved
-spacetime and a star on a tabulated equation of state, on CPUs and
-GPUs.** The staggered scheme runs on TreeAMR's
+spacetime and a star on a tabulated equation of state with neutrinos, on
+CPUs and GPUs.** The staggered scheme runs on TreeAMR's
 mesh in one, two and three dimensions: the matter and the electric field at cells, the vector potential
 on edges, the gauge scalar at vertices, and the magnetic field as the
 discrete curl of the potential, advanced by the IMEX integrator with the
@@ -73,7 +73,10 @@ keeps `∇·B` at round-off and its exterior field converges; with a field
 confined inside, the conductivity's decay of the field matches published
 resistive runs. On a real nuclear equation of state (DD2, SFHo), in cold
 β-equilibrium with its electron fraction advected, the star holds still and
-conserves its rest mass and lepton number. The same runs work on a GPU
+conserves its rest mass and lepton number. With neutrinos — a leakage
+scheme for their emission and M0 for the free-streaming ones and their
+reabsorption — lepton number, matter plus neutrinos, is conserved to
+round-off, and a hot star on DD2 cools and gains electrons. The same runs work on a GPU
 (CUDA, and Metal at single precision) and give the same result at any
 thread count; distributed over MPI ranks, each on its threads or its own
 device, a run is the single-process run, and it checkpoints and restarts at

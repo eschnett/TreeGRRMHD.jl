@@ -14,7 +14,7 @@ end goal is neutron stars and core-collapse supernovae. The feature set is
 modelled on GRaM-X (Shankar et al. 2022, arXiv:2210.17509), with the ideal
 Ohm's law replaced by a resistive one.
 
-*Status: built and validated. The seven rungs of the [validation
+*Status: built and validated. The eight rungs of the [validation
 ladder](#validation-ladder) are done, and the scheme runs on a GPU
 ([Precision and devices](#precision-and-devices)); how the package was
 built, step by step, and who decided what, is in [HISTORY.md, "The steps of
@@ -46,11 +46,16 @@ the plan"](HISTORY.md#the-steps-of-the-plan).
   two or three ranks of two threads is the serial run bit for bit, its sums
   to rounding, and a checkpoint written at one rank count restarts at
   another into the uninterrupted run.
+- **Neutrinos** (rung 8; [Neutrinos](#neutrinos)), leakage plus M0 on the
+  forest: the rates against RJS96's and BRT06's formulas; M0's steady state
+  converging at 2.0–2.3 against its radial solution; lepton number, matter plus
+  neutrinos, conserved to round-off across coarse-fine faces and regrids;
+  DD2's star with them, the hot star cooling and its `Yₑ` rising, the cold
+  star emitting only what the mesh heats ([Known risks](#known-risks)); on
+  a device and over MPI ranks as on one process.
 
 What is not built, or measured short, is under [Known risks](#known-risks)
-and [Possible extensions](#possible-extensions); the neutrinos (leakage
-plus M0) are built through their feedback on the matter, and the star with
-neutrinos is not ([Neutrinos](#neutrinos), `PLAN.md`). The
+and [Possible extensions](#possible-extensions). The
 upstream items still waiting (TreeGH's registration and regrid verbs, each
 with a workaround; EntropyEOS's fixed-entropy inversion) are under
 [Requests still waiting](#requests-still-waiting). The numbers below about
@@ -2692,9 +2697,10 @@ contract is checked before the scheme builds on it.
 
 ## Neutrinos
 
-*Designed and not built: the design was decided by Erik on 2026-11-25
-([HISTORY.md, "Neutrinos"](HISTORY.md#neutrinos)); what it leaves open is
-marked **(open)**. The work is broken down in `PLAN.md`, steps 16–22.*
+*Built and validated (rung 8 of the [validation ladder](#validation-ladder)).
+The design's decisions are in [HISTORY.md, "Neutrinos"](HISTORY.md#neutrinos), and
+how it was built, steps 16–22, in [HISTORY.md, "The steps of the
+plan"](HISTORY.md#the-steps-of-the-plan).*
 
 The scheme is **leakage plus M0**, Radice et al.'s (2016, arXiv:1601.02426,
 §2.2 and Appendices A–B; as revised in Radice et al. 2018, arXiv:1809.11161,
@@ -2744,7 +2750,7 @@ each out with its equation number.
     `X_n² + X_p² + (28/3) X_n X_p`, per νν̄ pair (`ν_e` and `ν̄_e` half a
     pair each, `ν_x` two pairs), and as many neutrinos as the spectrum of
     their Eq. 145 gives: mean energy `(2.4/1.1) T` each, half the pair's
-    4.364 T **(proposed)**.
+    4.364 T.
 - **Opacities**, number-weighted (`α = 0`, `⟨ε²⟩ = T² F₄/F₂`) and
   energy-weighted (`α = 1`, `T² F₅/F₃`), RJS96 A6–A16, all transport
   (momentum-transfer) cross sections:
@@ -2768,7 +2774,7 @@ each out with its equation number.
   - coherent scattering on heavy nuclei and on α particles, which RJS96
     neglects: BRT06's Eqs. 25–26 in the Freedman limit with the weak charge
     `W = 1 − (2Z/A)(1 − 2 sin²θ_W)`, as a transport cross section,
-    `(σ₀/24)(ε/mₑc²)² A² W²` per nucleus **(proposed)** — for α, their
+    `(σ₀/24)(ε/mₑc²)² A² W²` per nucleus — for α, their
     Eq. 32 times ⅔;
   - absorption on neutrons (`ν_e`) and protons (`ν̄_e`),
     `(1 + 3g_A²)/4`, with the final-state lepton's blocking (A11–A16).
@@ -2780,7 +2786,7 @@ each out with its equation number.
   shifts the reaction's Q-value, and only the difference enters. RJS96 writes `2Yₑ − 1` for `X_p − X_n`,
   which is the same for dissociated matter; with nuclei and α holding much
   of it, only `X_p − X_n` has the free fractions `X_n`, `X_p` as its
-  non-degenerate limit (decided in step 16). Within `√eps` of
+  non-degenerate limit. Within `√eps` of
   `η_n = η_p` the free fractions are taken, and the results are clamped to
   `[0, X_n]` and `[0, X_p]`, where a table's fractions and potentials
   disagree.
@@ -2814,29 +2820,32 @@ of order one: `Float32` stays finite where cgs numbers (`n_b ∼ 10³⁸ cm⁻³
 no default: it is a property of the table family that is not in the file.
 
 **The Fermi integrals** `F_k(η)`, `k = 0 … 5`, are exact to round-off, not
-fits (decided in step 16): for `η ≤ 0` the alternating series
+fits: for `η ≤ 0` the alternating series
 `k! Σ (−1)ʲ e^{(j+1)η}/(j+1)^{k+1}`, summed by Cohen, Rodriguez Villegas &
 Zagier's (2000) acceleration with weights computed in `BigFloat` when the
 method compiles (22 terms at `Float64`, 11 at `Float32`), and for `η > 0`
-the reflection formula for integer order. Measured in step 16: within 2.1
+the reflection formula for integer order. Measured: within 2.1
 ulp (`Float64`) and 3.1 ulp (`Float32`) of 128-bit quadrature over
 `η ∈ [−60, 120]`, 9 ns a call on the M3 Pro; the rates at one state,
 sixteen integrals, 0.35 μs. Ratios `F_a/F_b` take `e^η` out of both below
 zero, so that they stay finite where both integrals underflow.
 
-**Where the rates are evaluated.** In the source kernel, once per cell per
-right-hand side, from `P` (`ρ★`, `Yₑ`, and `T` from the EOS's own warm start,
+**Where the rates are evaluated.** At each cell, from `P`: in the source
+kernel once per right-hand side, in the absorption once per implicit stage,
+and for the optical depth's opacities once per step; from `P` (`ρ★`, `Yₑ`, and `T` from the EOS's own warm start,
 `log₁₀ T` on a table, EntropyEOS's `u_solved`). Cells the atmosphere
 policy flags are skipped: the neutrino–matter sources there are zero by a
-branch ("Masks branch, never multiply"); so is a cell with `ρ★ ≤ 0` or a warm
-start that is not finite, as `P` is before the first fill. The optical
+branch ("Masks branch, never multiply"); with a table's rates, so is a cell
+with `ρ★ ≤ 0` or a warm start that is not finite, as `P` is before the first
+fill (`GrayRates` read only `ρ★` and need no such branch). The optical
 depth's opacities come from the same rates. M0's transport runs everywhere.
 
 **The rates are a model**, as the conductivity is, answering
 `neutrino_rates(model, ρ★, T_MeV, yₑ, comp)` with one `SpeciesRates` per
 species (`R`, `Q`, `κa0`, `κa1`, `κs0`, `κs1`, `nβ`, `eβ`, and `Eβ`, carried
 rather than taken as `eβ/nβ`, which is 0/0 where `nβ` underflows). Both
-models are `isbits`. `GrayRates(κ_a, κ_s, η, E)`: per species an absorption
+models are `isbits`. `GrayRates{T}(; κa, κs, η, E)`, each a 3-tuple and
+none negative (refused otherwise): per species an absorption
 and a scattering opacity and a number emissivity, each proportional to
 `ρ★`, one emitted energy, and Kirchhoff's `n^β = R/κ_a`; for the tests, on
 any EOS. `RJS96Rates(T, units; baryon_mass, q_np)` holds only constants and
@@ -2859,8 +2868,7 @@ the first law. The argument is `CompositionPoint`,
 EntropyEOS's `Composition` (EOS-12) without its `μ_ν = μ_e − μ̂`. The light clusters `X_l` enter no
 rate: RJS96 has no processes for them, and without them its four species
 miss up to 34% of the mass on DD2 and SFHo (30% at `log ρ` 11–13, `T`
-3–10 MeV, `Yₑ` 0.1–0.3) and 7% on SRO's tables (EntropyEOS's measurement)
-**(proposed)**.
+3–10 MeV, `Yₑ` 0.1–0.3) and 7% on SRO's tables (EntropyEOS's measurement).
 
 ### The optical depth
 
@@ -2870,7 +2878,7 @@ forest: per species and weighting (six fields),
 τ_c ← min over neighbours n of ( τ_n + ½ (κ_c + κ_n) ℓ_cn ),   κ = κ_a + κ_s,
 ```
 with `ℓ_cn` the proper distance between the two centres from the cell metric
-(the two cells' `√(γ_ij Δxⁱ Δxʲ)`, averaged). Over all `3^D − 1` neighbours,
+(`√(γ̄_ij Δxⁱ Δxʲ)` with `γ̄_ij` the two cells' metric averaged). Over all `3^D − 1` neighbours,
 not only the `2D` across faces: the face neighbours alone measure distance in
 the L1 norm and overestimate `τ` by up to `√D` along a diagonal. The ghosts
 at the outer faces hold `τ = 0` and `κ = 0` (`OpacityEscape`), so neutrinos
@@ -2895,8 +2903,9 @@ alone on the (1, 1, 1) plane; inside a uniform sphere `τ` within
 −0.76 … +0.30 `κh` of `κ (R − r)`.
 
 `τ` is frozen over a step, a parameter of the right-hand side. **One sweep
-per step**, after the step limiter: `κ` from the step's result into the
-`Nτ` set, a ghost fill, one sweep from the previous `τ`. Since `τ` travels
+per step**, after the step limiter: `κ` into the `Nτ` set from `P` as the
+step's last stage left it (the step limiter's reset does not refresh `P`),
+a ghost fill, one sweep from the previous `τ`. Since `τ` travels
 one cell per sweep, `1/cfl` times the speed of light, it shows the matter as
 it was about `L h · cfl` earlier, `L` the optical path in cells: on a sphere
 of 13 cells' radius moving at `v = 0.1` (step 17), 0.69 `κh` behind the
@@ -2943,8 +2952,8 @@ the same flux: exact where `∂_t` is a Killing vector, and approximate
 otherwise, as Radice et al.'s is. Absorption leaves `E = m_B 𝓔/(χ N)`
 unchanged (the gray, number-weighted absorption of Eq. 9). The primitives
 are `n = N/(√−g m_B k^t)` and `E`. Where `N` or `𝓔` is not positive there
-is no mean energy, and absorption is off there, by a branch: `N_min` is zero
-(decided in step 18). `ν_x` has `κ_a = 0`: it is emitted and leaves.
+is no mean energy, and absorption is off there, by a branch: `N_min` is
+zero. `ν_x` has `κ_a = 0`: it is emitted and leaves.
 
 **The centre.** `c` is a case's parameter with no default, fixed in time;
 a moving centre (a binary's remnant) is **(open)**, for when a binary is
@@ -2958,7 +2967,7 @@ central slope), whatever the matter's limiter is, and `vⁱ` on each side of
 the face from the fluid's `uⁱ = W vⁱ` reconstructed there by the same MC,
 with the face's metric and position; then upwind, positivity-preserving
 under the light-speed CFL (MC, like minmod, keeps a face value between its
-two cells' values). MC rather than minmod (decided by Erik in step 18):
+two cells' values). MC rather than minmod:
 every grid line through the radial field crosses a smooth extremum of `N`,
 which minmod clips by a factor of two, and away from the centre minmod's
 rates from 32³ to 64³ were 1.70–1.96 against MC's 2.16–2.24:
@@ -2969,8 +2978,8 @@ The outer faces' ghosts hold `N = 𝓔 = 0` (`NuEscape`): the flux there is
 outflow only, and summed over the outer faces it is the computational
 check: the totals' change plus that outflow is zero to round-off (the
 tests). The physical diagnostic is measured further in, since the outer
-boundary is not a physical one (decided by Erik in step 20):
-`neutrino_luminosity(p, u, t; r_L, width)` is, per species, the number and
+boundary is not a physical one:
+`neutrino_luminosity(p, u; r_L, width)` is, per species, the number and
 energy luminosity through a spherical shell about `center`,
 ```
 L_N = ∫ N vⁱ r̂_i W(r) d³x,   L_𝓔 = ∫ 𝓔 vⁱ r̂_i W(r) d³x,
@@ -2982,9 +2991,11 @@ window's average over the shell is the luminosity through any sphere in it,
 second order in the cells (`∫ W dr = 1`) and with no point interpolation.
 `vⁱ` is the closure's at the cell, from its own `uⁱ`. `𝓔` is the energy at
 infinity, so `L_𝓔` is the luminosity at infinity and `L_𝓔/L_N` the mean
-energy at infinity. `r_L` and `width` have no default; the shell must lie
-outside the matter and inside the domain. `neutrino_totals(p, u)` sums `N`
-and `𝓔` over the owned cells. A forest
+energy at infinity. `r_L` and `width` have no default, and `0 < width < r_L`
+(refused otherwise); the shell must lie outside the matter and inside the
+domain. `neutrino_totals(p, u)` sums `N` and `𝓔` over the owned cells,
+weighted by the cells' coordinate volume `h^D`; both refuse a problem
+without neutrinos. A forest
 periodic in any direction is refused: the radial direction flips across a
 periodic face, so the blocks on either side would carry that face at
 different velocities, and step 18 measured the totals drifting there.
@@ -3012,8 +3023,7 @@ closed-form):
 - the redshift, on the Cowling TOV star rather than Kerr-Schild (whose
   matter would fall; the TOV exterior is Schwarzschild's): outside the star
   `𝓔/N` of ν_x spread by 3.7% over `9 ≤ r ≤ 15` and within 1.9% of the
-  emission-weighted mean of `αE`, 0.776, at `h = 2` (decided by Erik
-  2026-11-25);
+  emission-weighted mean of `αE`, 0.776, at `h = 2`;
 - with `feedback = false` the matter, the potentials and the gauge evolve bit
   for bit as without neutrinos;
 - with the fluid moving (a ball carried by a jet, `v = 0.3 exp(−y²/0.09)`,
@@ -3031,7 +3041,8 @@ the flux correction that already exists, refinement that follows the
 matter, the same kernels on a device. And it costs no time step: the
 scheme's step is already the light-speed CFL, for Maxwell's equations. The
 price is numerical diffusion across the rays, since they are not aligned
-with the grid; rung 8c measures it.
+with the grid; rung 8c measured it (above: the diagonal's error is not
+the larger).
 
 ### Coupling to the matter
 
@@ -3078,7 +3089,7 @@ the closed form leaves out.
 - **Implicit** (`stage_solve!`, before Ohm's solve): the absorption,
   `−(κ^eff/k^t)` times `N` and `𝓔`, and the
   matter's share of it. With `κ^eff`, `k^t` and `χ` frozen at the cell's latest
-  recovery (the step cache, or `P`) it is linear in `(N, 𝓔)` with one
+  recovery in `P` it is linear in `(N, 𝓔)` with one
   coefficient, so the stage's solution is closed-form:
   `N = N★/(1 + γΔt κ^eff/k^t)`, `𝓔` likewise; and `E`, which enters
   `κ^eff`, is the same in `u★` and the solution. The matter's increments
@@ -3094,7 +3105,8 @@ the closed form leaves out.
   (`E = 1.8e166 m★c²`); `κ^eff ∝ E²` overflowed, the solved `N` was 0, and
   `κ N` was `Inf·0`, a NaN in `√γ D Yₑ` and `√γ τ` that the reset then
   replaced, visible only in its tally. With the absorbed amounts such a cell
-  absorbs the little it holds. `E` itself is not bounded **(open)**: the
+  absorbs the little it holds. `E` itself is not bounded, and stays so
+  ([Known risks](#known-risks)): the
   original M0 evolves the mean energy instead (Radice et al. 2016, App. A;
   2018, Eq. 9), and M1 codes floor `N` and `𝓔` or use the equilibrium energy
   where equilibration is fast (step 20's survey of the literature,
@@ -3120,7 +3132,8 @@ recovery is first order in the coefficients' change over a stage, as Radice
 et al.'s operator split is.
 
 The emission stays explicit: each cell's largest `|d ln(√γ D Yₑ)/dt|` from
-it goes into `X` (`X_NU_RATE`), reduced per chunk by `neutrino_tally(p)`;
+it goes into `X` (`X_NU_RATE`, written only with feedback, zero
+without), reduced per chunk by `neutrino_tally(p)`;
 times the step it is the change in `Yₑ` per step, expected to be small (in
 step 19's medium 0.061 per unit time).
 
@@ -3128,7 +3141,7 @@ step 19's medium 0.061 per unit time).
 
 | set | centering | nvars | `G` | operators / at `regrid!` |
 |---|---|---|---|---|
-| `Nν` — `N_ν`, `𝓔_ν` per species, in the state vector | cell | 6 | 3 | Conservative width 3, bounded / `=> schedule` |
+| `Nν` — `N_ν`, `𝓔_ν` per species, in the state vector | cell | 6 | the matter's (3) | Conservative width 3, bounded / `=> schedule` |
 | `Fν_d` — their fluxes | face `d` | 6 | 0 | `=> nothing`; `unify!` is the flux correction |
 | `Nτ` — `τ^α_ν` (6), and `κ^α_ν = κ_a + κ_s` (6) for the sweep | cell | 12 | 1 | Conservative width 3, bounded / `=> schedule`, `κ` recomputed before the next sweep |
 | `Nτ`'s work set — the new `τ` (6) and each cell's relative change | cell | 7 | 0 | `=> nothing`; the convergence measure is its max-reduction |
@@ -3149,17 +3162,21 @@ segment of the state vector, and `Nτ` (`τ` and `κ`), which is carried from
 step to step outside the state vector and is current in its working array
 at a chunk boundary; the recipe holds the `M0Leakage` (its rates, centre,
 `r_core`, switches and the composition's fingerprint). A restart reads both
-back and does not reconverge `τ`. The first implicit stage of a step reads
+back and does not reconverge `τ`; it refuses a checkpoint with neutrinos
+for a problem without them, and the reverse, and one without `Nτ` for
+neutrinos with an optical depth (with `optical_depth = false` a checkpoint
+holds no `Nτ`). The first implicit stage of a step reads
 the cell's latest recovery in `P`, which a restart does not have, so
 `evolve!` prepares `P` from the state at every chunk boundary
 (`resume_neutrinos!`), the restart's first included: the restart is then the
 uninterrupted run bit for bit (step 20; without it the static restart
 differed by 1e−12), and a script that owns the loop and checkpoints does
-the same. For the same reason a monitor between steps (`evolve!`'s
+the same. For
+the same reason a monitor between steps (`evolve!`'s
 `after_step`) must not refresh `P` in a run with neutrinos: it reads `P` as
 the last stage left it, as `neutrino_luminosity` does.
 
-**On MPI ranks** the neutrinos have nothing of their own to make global (step 21):
+**On MPI ranks** the neutrinos have nothing of their own to make global:
 `Nν`'s and `Nτ`'s ghost fills, the flux correction of `Fν` and their regrid are
 TreeAMR's, and every number the driver or a diagnostic reads of them is a
 `mesh_mapreduce` — the optical depth's convergence measure (so every rank takes the
@@ -3169,22 +3186,25 @@ it. `test/mpi_tests.jl` holds a run with neutrinos to the serial run ("Distribut
 tests").
 
 `Nτ` has one ghost layer, not the matter's three: the sweep reads one, and
-three would triple the fill of twelve variables (step 17, **(proposed)**).
+three would triple the fill of twelve variables.
 It is held, with its work set, schedule and hook, by `OpticalDepth`
 (`src/neutrinos/optical_depth.jl`): `opacities!(od, model, P)`,
 `sweep!(od, P)`, `converge!(od, P)`; `depth_regrid_pairs(od)` are its
-entries for `regrid!` and `rebuild(od)` its schedule after one. `M0Leakage`
-holds it (step 18).
+entries for `regrid!`, `rebuild(od)` its schedule after one, and
+`reset_depth!(od)` sets `τ` and `κ` to zero, as `initial_depth!` does before
+it converges. `M0State`, which `MHDProblem` builds from the `M0Leakage`
+(only the configuration), holds it.
 
 `Nν` is a separate set, not slots in the matter's `U`, so that a run without
 neutrinos is today's, bit for bit, and the matter's kernels do not change.
 `MHDProblem(…; neutrinos = nothing)` is that run; with
 `neutrinos = M0Leakage(rates; center, r_core, feedback = true)` (`center`
-and `r_core` with no default) the sets are added; `feedback = false` keeps
+and `r_core` with no default; a `center` not of three coordinates, or an
+`r_core` not positive and finite, refused) the sets are added; `feedback = false` keeps
 the matter's sources off, for the transport's tests (rungs 8c, 8d) and for
 a run that switches the heating on later, as Radice et al.'s binaries do.
 With `RJS96Rates` the composition comes with it,
-`M0Leakage(rates; composition = cv, …)` (step 20): `RJS96Rates` holds only
+`M0Leakage(rates; composition = cv, …)`: `RJS96Rates` holds only
 constants, `cv` is EntropyEOS's `CompositionView`, moved to the run's device
 with the rest, and `MHDProblem` refuses it unless `matches(cv, eos)` for the
 problem's EOS; `RJS96Rates` without a composition and `GrayRates` with one
@@ -5724,15 +5744,18 @@ has to fit `amddebugq`'s hour three ways side by side, and these say where to cu
   suite sets the variable (`jobs/full-suite.toml`).
 - `test/neutrino_rates_tests.jl`: the Fermi integrals against 128-bit
   quadrature; RJS96's β-processes in detailed balance; the pair emission
-  against BRT06's fit; the nucleons' blocking; the rates in geometric units
-  against the formulas written out in cgs in the test; Float32 against
-  Float64; the effective rates' limits; `GrayRates`; a CPU kernel at both
-  precisions, allocation-free (step 16; pointwise, no tier).
+  against BRT06's fit; the nucleons' blocking; the scattering blocking
+  against a free gas's; coherent scattering on α against BRT06's Eq. 32;
+  the rates in geometric units against the formulas written out in cgs in
+  the test; Float32 against Float64; the effective rates' limits;
+  `GrayRates`; the composition read from EntropyEOS and another table's
+  refused; a CPU kernel at both precisions, allocation-free (step 16;
+  pointwise, no tier).
 - `test/optical_depth_tests.jl`: the sweep against a plain Bellman–Ford, bit
   for bit, in 2D and 3D; oblique planar boundaries against the face
   neighbours' √3; a uniform sphere; one sweep a step following a moving
-  sphere; coarse-fine faces and a regrid against the uniform mesh (step 17;
-  2D and 3D, no tier).
+  sphere; coarse-fine faces and a regrid against the uniform mesh; a box
+  with no outer face refused (step 17; 2D and 3D, no tier).
 - `test/m0_tests.jl`: the static ball's steady state against the radial
   solution, and its rate to 32³ (`@full_tier`); the light front; the error
   along an axis and a diagonal; conservation across coarse-fine faces and a
@@ -6026,10 +6049,8 @@ coarse star's matter goes and the Cowling star to 1000 M ("Validation ladder" 7)
 
 ## Validation ladder
 
-Each rung is a set of testsets named as claims. Rungs 1–7 are done
+Each rung is a set of testsets named as claims. Rungs 1–8 are done
 *(Done.)*: built, tested in the suite, and measured in the studies below.
-Rung 8, the neutrinos, is built through 8f; 8g, the star, is `PLAN.md`'s
-step 20.
 What each rung's step asked for (its acceptance list) and how it went are
 in [HISTORY.md, "The steps of the plan"](HISTORY.md#the-steps-of-the-plan).
 
@@ -7813,13 +7834,19 @@ in [HISTORY.md, "The steps of the plan"](HISTORY.md#the-steps-of-the-plan).
      reset replaced, so that the light-cone flux's dissipation carries
      `D Yₑ` across a face where `D` is the same on both sides.
 
-8. **Neutrinos** *(not built)* ([Neutrinos](#neutrinos)). The
-   tests in 1D and 3D at the suite's sizes; the studies in `bin/`.
-   - **8a, the rates pointwise**: the Fermi integrals against quadrature;
-     `RJS96Rates`' rates and opacities at a handful of `(ρ, T, Yₑ)` on DD2
-     against reference values computed once by a script and kept in
-     `test/data/`, as the shock tubes' are; `R^eff → R` as `τ → 0` and
-     `→ n^β/t_diff` as `τ → ∞`.
+8. **Neutrinos** *(Done.)* ([Neutrinos](#neutrinos)). The
+   tests in 1D and 3D at the suite's sizes; the studies in `bin/`; on MPI
+   ranks, the MPI comparison's runs with neutrinos ("Distributed tests").
+   - **8a, the rates pointwise** *(done, step 16;
+     `test/neutrino_rates_tests.jl`)*: the Fermi integrals within a few ulp
+     of quadrature and at their limits; RJS96's β-processes in detailed
+     balance in the non-degenerate limit, its pair emission within 1% of
+     BRT06's fit, the rates in geometric units RJS96's and BRT06's cgs
+     formulas, coherent scattering on α BRT06's Eq. 32, the nucleon blocking
+     in range and the scattering blocking a free gas's to 5%; every rate
+     finite and non-negative, `Float32` following `Float64`; `R^eff → R` as
+     `τ → 0` and `→ n^β/t_diff` as `τ → ∞`; `GrayRates`' Kirchhoff
+     equilibrium.
    - **8b, the optical depth** *(done, step 17)*: the sweep a plain
      Bellman–Ford's bit for bit, in as many sweeps; oblique planes, 0.92 …
      1.00 of the distance against the face neighbours' √3; a uniform sphere
@@ -7847,10 +7874,11 @@ in [HISTORY.md, "The steps of the plan"](HISTORY.md#the-steps-of-the-plan).
      has a closed form: `N` and the changes of `√γ D Yₑ` and `√γ τ` at
      every cell, through the approach to `R^eff = κ^eff n`; the emission's
      rate recorded (`neutrino_tally`).
-   - **8g, the star**: DD2's 1.4 M☉ star on its Cowling metric, with
-     `RJS96Rates` on the table's composition. The cold star in
-     β-equilibrium stays as it is: its luminosity through a shell outside
-     it below a measured bound over 1000 M. A hot star at constant entropy
+   - **8g, the star** *(done, steps 20–21)*: DD2's 1.4 M☉ star on its
+     Cowling metric, with `RJS96Rates` on the table's composition. The cold
+     star in β-equilibrium emits only what the mesh heats: its luminosity
+     through a shell outside it is the discretization's floor, bounded as
+     measured over 1000 M and falling with `h` (below; "Known risks"). A hot star at constant entropy
      `s` with the cold star's `Yₑ(ρ)`, in hydrostatic equilibrium (a hot
      barotrope, below), cools, and its `Yₑ` moves toward the hot
      β-equilibrium (the sign measured); its luminosities and mean energies
@@ -7920,8 +7948,9 @@ in [HISTORY.md, "The steps of the plan"](HISTORY.md#the-steps-of-the-plan).
        luminosity: the cold star's neutrinos are the mesh's surface heating,
        as Galeazzi et al. 2013 report for a cold LS220 star with PPM and HLLE
        (PRD 88, 064009, Sec. VI A: the luminosity it gives is the least their
-       scheme can model). What rung 8g then
-       claims of the cold star is **(open)** ("Open questions").
+       scheme can model). So rung 8g claims of the cold star only that
+       floor: its luminosity as measured, falling with `h`, and in the suite
+       its `Σ𝓔` at `h = 1` and 2M held to the measured value.
      - **The hot star's** ν̄_e and ν_x luminosities fall with `h` at about
        order 2.3 (differences 1.8e−8 and 5.6e−9 for ν̄_e), ν_e's does not
        move; its outer layers heat as the cold star's do (without
@@ -8014,22 +8043,8 @@ far say about it.
 
 ## Open questions
 
-Three are open, in the [Neutrinos](#neutrinos) section and rung 8g (the Fermi
-integrals' fits and `Y_np`'s fractions were decided in step 16, `N_min` in
-step 18):
+One is open, in the [Neutrinos](#neutrinos) section:
 - **A moving centre** for M0's closure, for when a binary is built.
-- **What rung 8g claims of the cold DD2 star**: the matter scheme heats it
-  alone, mostly in its outer layers, falling at about order 1–1.4 in `h`,
-  PPM a fifth as much as MC; its neutrinos are that heating's (rung 8g,
-  "Measured"). The claim "stays as it is, below a measured bound" holds
-  only as the mesh's floor: the luminosity's fall with `h`, or a run at a
-  stated reconstruction, or the remedies others use (an entropy-limited
-  flux, HLLC, well-balanced reconstruction, or leakage off while a star is
-  cold; HISTORY.md, step 20). Erik's call.
-- **Bounding M0's mean energy** ("In the time integrator"): where `N` and
-  `𝓔` both vanish, `E = 𝓔/(χN)` is noise. The absorbed amounts keep it from
-  making a NaN; whether to bound `E` too (evolve it, as the original M0
-  does, floor `N` and `𝓔`, or use `E^β` below a floor) is not decided.
 
 The questions decided, and when, are in [HISTORY.md, "Open
 questions"](HISTORY.md#open-questions); those the Cowling star settled are
@@ -8060,6 +8075,21 @@ short is under [Known risks](#known-risks), and what is not built under
   run on more than one node, the coupled run has not run on a device, and
   the ranks-per-node choice is unmeasured
   ([Running distributed](#running-distributed)).
+- **A cold star heats on the mesh**, and its neutrinos are that heating's
+  (rung 8g): the matter scheme raises the outer layers of DD2's cold star to
+  7–23 MeV by 100 M (MC, `h` 0.375–0.75), falling at about order 1–1.4 in
+  `h`, PPM a fifth as much as MC; with emission going as about `T⁶`, its
+  luminosity is the discretization's floor, not the star's. Galeazzi et al.
+  (2013) report the same for a cold LS220 star. Others' remedies, none
+  built: an entropy-limited flux, HLLC, well-balanced reconstruction, or
+  leakage off while a star is cold.
+- **M0's mean energy is not bounded** ("In the time integrator"): where `N`
+  and `𝓔` both vanish, at a species' front, `E = 𝓔/(χN)` is noise (one DD2
+  cell held `E = 1.8e166 m★c²`). The absorbed amounts keep it from making a
+  NaN, and a diagnostic of `E` there (`neutrino_luminosity`'s ratio is of
+  sums, not of cells) would see the noise. The options, for when it matters
+  (M1, a remnant): evolve `E` as the original M0 does, floor `N` and `𝓔`, or
+  use `E^β` below a floor.
 - Light-cone fluxes are diffusive in a star's interior. They smear
   contacts and slow waves: Balsara 2's contact converges as
   `h^{2/3}`, and Balsara 3's dense shell (ρ = 10.1 between a contact and a
