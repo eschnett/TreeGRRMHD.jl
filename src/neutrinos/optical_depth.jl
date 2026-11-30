@@ -288,8 +288,10 @@ end
 Sweeps until no τ changes by more than `tol` of itself, and the number of
 sweeps that took, the last being the one that changed nothing beyond `tol`.
 From τ = 0 that is about as many sweeps as the longest optical path is
-cells long; after a regrid, which transfers τ, a few. Throws if `maxsweeps`
-are not enough.
+cells long; after a regrid, which transfers τ, as many again (a Bellman–Ford
+fixed point needs the boundary's information to cross the whole path,
+whatever the start), which is why the sweeps go on one per step instead
+("The optical depth" in `CODE.md`). Throws if `maxsweeps` are not enough.
 """
 function converge!(od::OpticalDepth, P::FieldSet; tol=1e-10, maxsweeps::Integer=100_000)
     for k in 1:maxsweeps
