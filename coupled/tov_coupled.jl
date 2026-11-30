@@ -221,17 +221,22 @@ end
 function main(T=Float64; N=16, levels=1, L=24, roots=4, t_end=200, chunk=10, limiter=:ppm,
               cfl_gh=T(1 // 2), refinement=nothing, mhd_flags=nothing, reuse_fill=true,
               γ0M=1 // 10, γ2=0, δv=(0, 0, 0), order=4, ρ_min=1e-12, case=nothing,
-              backend=CPU(), comm=nothing,
+              backend=CPU(), comm=nothing, neutrinos=nothing,
               record=(t, ρ_c, c) -> println(t, "  ", ρ_c, "  ", c.ham_l2, "  ", c.mom_l2))
     (; p, u, forest, sets) = problems(T; N, levels, L, roots, limiter, refinement,
                                       reuse_fill, γ0M, γ2, δv, order, ρ_min, case, backend,
-                                      comm)
+                                      comm, neutrinos)
     cfl_mhd = T(MHD.default_cfl(limiter))
     t_end, chunk = T(t_end), T(chunk)
     nchunks = MHD.chunk_count(t_end, chunk)
     t, integ = zero(T), nothing
     for c in 1:nchunks
         t1 = c == nchunks ? t_end : c * chunk
+        # The neutrinos' first implicit stage reads `P`: from the state at every chunk
+        # boundary, as `tov_coupled_study.jl` prepares it (step 20); nothing without them,
+        # so that a run without neutrinos makes the fills it always made.
+        p.mhd.neutrinos === nothing ||
+            MHD.resume_neutrinos!(p.mhd, view(u, p.s[2]), t; metric=metric_at(p, u, t))
         nsteps = step_count(p, u, t, t1, forest, cfl_gh, cfl_mhd)
         prob = IRK.IMEXProblem(f_exp!, solve_imp!, u, (t, t1), p)
         integ = IRK.init(prob, IRK.IMEXSSP3433(); dt=(t1 - t) / nsteps,

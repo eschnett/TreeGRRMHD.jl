@@ -28,7 +28,9 @@
 # (`false`; `true`: `RJS96Rates` on the table's composition, `M0Leakage` about the centre
 # with `r_core = 1`, whose stress-energy does not reach TreeGH); the series then gains two
 # columns, the neutrinos' total energy `Σ𝓔` and lepton number's change net of the reset,
-# `ΔDYₑ + N_e − N_ē − injected_DYₑ`.
+# `ΔDYₑ + N_e − N_ē − injected_DYₑ`. *(Added in step 21)* `study(; neutrinos)` also takes an
+# `M0Leakage`, used as given on any star, the polytrope included (the coupled MPI test's
+# gray rates); the command line's `neutrinos` is the Boolean.
 
 include(joinpath(@__DIR__, "tov_coupled.jl"))
 include(joinpath(@__DIR__, "..", "bin", "tables.jl"))
@@ -52,14 +54,14 @@ function study(T=Float64; N=16, levels=1, L=24, roots=4, t_end=200, chunk=1, lim
                cfl_gh=T(1 // 2), γ0M=1 // 10, γ2=0, δv=(0, 0, 0), order=4, ρ_min=1e-12,
                out=nothing, checkpoint=nothing, every=20, table=nothing, ρ_c=nothing,
                s=nothing, neutrinos=false, comm=nothing)
-    nu = nothing
+    nu = neutrinos isa MHD.M0Leakage ? neutrinos : nothing
     case = if table === nothing
-        (s === nothing && !neutrinos) ||
-            error("tov_coupled_study.jl: `s` and `neutrinos` need a table")
+        (s === nothing && neutrinos !== true) ||
+            error("tov_coupled_study.jl: `s` and `neutrinos=true` need a table")
         nothing
     else
         d = load_table(table)
-        if neutrinos
+        if neutrinos === true
             E = MHD.EntropyEOS
             cv = E.CompositionView(E.CompositionTable(d.table, d.eos))
             units = MHD.EOSUnits(E.EOSTableView(d.eos); density=MHD.MSUN_DENSITY_CGS)

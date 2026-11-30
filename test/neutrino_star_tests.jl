@@ -153,11 +153,17 @@ const NS_NU = M0Leakage(NS_GRAY; center=(0.0, 0.0, 0.0), r_core=0.05)
                                      restart=path)
 end
 
-@testset "evolve! refuses neutrinos on MPI ranks" begin
-    # Guards a run nothing has tested yet (PLAN.md, step 21): the neutrinos' fills,
-    # reductions and regrid across ranks.
-    @test_throws "MPI ranks" evolve!(m0_ball(; dim=2), Val(2); N=8, t_end=0.05, limiter=:mc,
-                                     neutrinos=NS_NU, comm=TreeAMR.SerialCommunicator())
+@testset "A run with neutrinos over a communicator of one rank is the serial run, bit for bit" begin
+    # Guards `evolve!`'s `comm` with neutrinos (step 21, which removed its refusal): over a
+    # communicator the run takes the same path as without one, the optical depth's
+    # convergence and every reduction included. Across ranks the same claim is
+    # `mpi_tests.jl`'s, which runs the ball at three, two and one ranks.
+    kw = (; N=8, t_end=0.05, limiter=:mc, neutrinos=NS_NU)
+    serial = evolve!(m0_ball(; dim=2), Val(2); kw...)
+    one = evolve!(m0_ball(; dim=2), Val(2); kw..., comm=TreeAMR.SerialCommunicator())
+    @test one.u == serial.u
+    @test one.nsteps == serial.nsteps
+    @test neutrino_totals(one.p, one.u) == neutrino_totals(serial.p, serial.u)
 end
 
 @testset "The shell's luminosity of a uniform emitting medium is the radial solution's" begin

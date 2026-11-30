@@ -3157,8 +3157,16 @@ uninterrupted run bit for bit (step 20; without it the static restart
 differed by 1e−12), and a script that owns the loop and checkpoints does
 the same. For the same reason a monitor between steps (`evolve!`'s
 `after_step`) must not refresh `P` in a run with neutrinos: it reads `P` as
-the last stage left it, as `neutrino_luminosity` does. `evolve!` still refuses neutrinos on MPI ranks (`comm`):
-nothing of theirs has run across ranks yet (`PLAN.md`, step 21).
+the last stage left it, as `neutrino_luminosity` does.
+
+**On MPI ranks** the neutrinos have nothing of their own to make global (step 21):
+`Nν`'s and `Nτ`'s ghost fills, the flux correction of `Fν` and their regrid are
+TreeAMR's, and every number the driver or a diagnostic reads of them is a
+`mesh_mapreduce` — the optical depth's convergence measure (so every rank takes the
+same number of sweeps), `neutrino_totals`, `neutrino_luminosity` and
+`neutrino_tally`. A checkpoint with neutrinos restarts at any rank count, `Nτ` with
+it. `test/mpi_tests.jl` holds a run with neutrinos to the serial run ("Distributed
+tests").
 
 `Nτ` has one ghost layer, not the matter's three: the sweep reads one, and
 three would triple the fill of twelve variables (step 17, **(proposed)**).
@@ -5374,7 +5382,7 @@ at one, two and three ranks of two threads ([Distributed tests](#distributed-tes
   exchange). The coupled script's fill key skips a fill (collective) only where every
   rank's segment repeats (`rank_reduce(&, …)`).
 - **The scripts** in `bin/` that run studies (`tov_cowling.jl`, `tov_study.jl`,
-  `benchmark.jl`) and `coupled/tov_coupled.jl` and `coupled/tov_coupled_study.jl` take
+  `benchmark.jl`, `neutrino_star.jl`) and `coupled/tov_coupled.jl` and `coupled/tov_coupled_study.jl` take
   `mpi=true` (`bin/mpi.jl`), which loads MPI by `Core.eval`, as `bin/backend.jl` loads a
   device package, initializes it, builds over `MPI.COMM_WORLD`, and has rank 0 write
   (below). They run under `mpiexec` in an environment that has MPI. Every rank computes
@@ -5387,7 +5395,8 @@ at one, two and three ranks of two threads ([Distributed tests](#distributed-tes
 **Already global.** Every number the driver acts on is a `mesh_mapreduce`: the light-speed
 rate that sets `Δt` (`max_rate`), the conserved totals, the reset's tallies and the stage
 solve's counts (`ohm_tally`), `∇·B`, the refinement scales (`indicator_scales`),
-`central_density` and `l1_errors`. A count summed as a float is exact while below `2⁵³`
+`central_density` and `l1_errors`, and with neutrinos the optical depth's convergence
+measure, `neutrino_totals`, `neutrino_luminosity` and `neutrino_tally`. A count summed as a float is exact while below `2⁵³`
 (`2²⁴` in `Float32`), the rank-order fold included.
 
 **`src/distributed.jl`** carries TreeHydro's helpers (copied, as `src/device.jl` is: the
@@ -5495,12 +5504,20 @@ which no other rank count could read and which carried no device array:
   gathered `profile_1d`; the wave on two blocks, so that at three ranks one rank holds none;
   the magnetized atmosphere tube, whose reset injects; the 2D adaptive rotor, adapted and
   regridded, and restarted after one chunk from the three-rank group's checkpoint; the 3D
-  magnetized star on its boxes with every host diagnostic; and a restart from a missing
-  file, refused on every rank. 202 checks; the launch takes 140 s on the laptop.
+  magnetized star on its boxes with every host diagnostic; the 2D hot ball with neutrinos
+  (gray rates, feedback and an optical depth) on a static mesh and on an adaptive one that
+  regrids, the adaptive run restarted after one chunk from the three-rank group's
+  checkpoint, with `Nν`'s segment in the state's digest, `Nτ` gathered, the emission's
+  largest rate, the neutrino totals and the shell's luminosity, and the number of sweeps
+  `initial_depth!` takes to reconverge on the final state (step 21); and a restart from a
+  missing file, refused on every rank. 328 checks; the launch takes 164 s on the laptop.
 - **`test/checkpoint_tests.jl`**: the serial restart bit for bit, and the refusals.
 - **The coupled suite** gains `coupled/mpi_tests.jl` (`coupled/mpi_workload.jl` under
   `mpiexec -n 2`: the coupled star, the coupled regrid, and the coupled study resumed from
-  a two-rank checkpoint holding TreeGH's set, at two ranks, one and serially; 52 checks) and
+  a two-rank checkpoint holding TreeGH's set, at two ranks, one and serially, each once
+  more with neutrinos — gray rates with feedback and an optical depth on the polytrope,
+  `Nν` and `Nτ` in the digests, the regrid and the checkpoint (step 21); 112 checks, the
+  launch 127 s on the laptop) and
   `coupled/device_tests.jl` (the coupled star on a device against the host; the CPU stands
   in unless `TREEGRRMHD_TEST_BACKEND=cuda`; no coupled run has been made on a device yet,
   so its device tolerances are unmeasured).
@@ -5653,7 +5670,9 @@ default, runs everything; `quick` leaves out the `@full_tier` testsets (the
 finest curved runs, the 1000-step uniform flows, the vertex metric's and
 the magnetized star's convergence studies); `threaded` also the
 `@serial_tier` ones (the 1D studies); `mpi` runs `test/mpi_tests.jl` alone. The rules for a new testset are in
-`CLAUDE.md`, "Conventions".
+`CLAUDE.md`, "Conventions". At its end the suite prints each file's wall time, longest
+first, and the MPI workload's own (`the MPI workload took …`): the full suite on Symmetry
+has to fit `amddebugq`'s hour three ways side by side, and these say where to cut.
 
 - `test/prerequisite_tests.jl`: the names the scheme calls, the IMEX
   contract, and a probe per upstream ID still waiting ([Requests still
@@ -5729,15 +5748,19 @@ the magnetized star's convergence studies); `threaded` also the
 - `test/neutrino_star_tests.jl`: the tabulated rates in a kernel against the
   pointwise rates, on the synthetic table, and `M0Leakage`'s refusals; a run
   with neutrinos restarted from its checkpoint, bit for bit, on a static and
-  an adaptive mesh; the refusal of MPI ranks; the shell luminosity of the
+  an adaptive mesh; the same run over a one-rank communicator, bit for bit (the
+  distributed runs are `mpi_tests.jl`'s); the shell luminosity of the
   uniform medium against the radial solution; M0's absorbed share finite where
   the mean energy overflows, at the numbers of the cell that made the NaN; DD2's
   cold and hot stars with neutrinos at `h = 1` to 2M (DD2-gated) (step 20).
 - `test/threading_tests.jl`: the digests of three runs (`test/thread_workload.jl`: the
   magnetized atmosphere tube, the adaptive rotor, the magnetized star) against a
-  subprocess at another thread count, line for line ("Precision and devices").
+  subprocess at another thread count, line for line ("Precision and devices"). The
+  subprocess (`test/thread_jobs.jl`) starts at the start of the suite where the machine has
+  room for its threads beside the suite's, as the MPI job does, and the test collects it.
 - `test/device_tests.jl`: the same four kinds of run on a device and on the host, compared
-  ("Precision and devices"); in the suite the CPU stands in for the device. It also runs by
+  ("Precision and devices"); in the suite the CPU stands in for the device, and each run is
+  made once and compared with itself, the device run being the host run's very call. It also runs by
   itself, `TREEGRRMHD_TEST_BACKEND=cuda` or `metal` in an environment with the device
   package (`jobs/device-tests.toml`), and under MPI with `TREEGRRMHD_TEST_DEVICE_MPI=1`
   (`jobs/device-mpi.toml`).

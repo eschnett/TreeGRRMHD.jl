@@ -14,7 +14,8 @@
 # Unset, inside the suite, the CPU stands in for the device, which is what CI does: the
 # claims are then trivially exact, and what is exercised is the plumbing — the backend
 # reaching every field set and every array a kernel reads, and the state coming back on the
-# backend it was asked for. See "Precision and devices" in `CODE.md`.
+# backend it was asked for — with each run made once, the device run being the host run's
+# very call. See "Precision and devices" in `CODE.md`.
 #
 # Under MPI (`TREEGRRMHD_TEST_DEVICE_MPI=1`, standalone, launched by `mpiexec`; added with
 # "Running distributed" in `CODE.md`) every run is distributed over `MPI.COMM_WORLD`, each
@@ -222,7 +223,11 @@ function device_testsets()
         # to the tolerances above.
         for (name, case, vD, kw) in device_runs(T)
             host = device_run(T, case, vD, kw, CPU(), tp)
-            dev = device_run(T, case, vD, kw, DEVICE, tp)
+            # On the CPU stand-in the device run is the host run's very call, so it runs
+            # once and is compared with itself: what the stand-in exercises is the runs at
+            # the device's type and the comparison, and a second identical run added half
+            # the file's time (343 s of 686 at one thread on Symmetry; step 21).
+            dev = DEVICE_REAL ? device_run(T, case, vD, kw, DEVICE, tp) : host
             @test get_backend(dev.r.u) == DEVICE
             @test (dev.r.nsteps, dev.r.nregrids, dev.r.passes) ==
                   (host.r.nsteps, host.r.nregrids, host.r.passes)

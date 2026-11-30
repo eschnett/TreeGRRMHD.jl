@@ -61,7 +61,10 @@ function finish_mpi_workload(job)
               String(take!(err)))
     end
     success(proc) || error("the MPI workload failed; its stderr:\n" * String(take!(err)))
-    @info "the MPI workload ran for $(round(Int, time() - start)) s"
+    # Its own wall time (from `MPI.Init`), and when the suite collected it.
+    took = strip(read(joinpath(out, "elapsed.txt"), String))
+    @info "the MPI workload took $took s; the suite collected it " *
+          "$(round(Int, time() - start)) s after its launch"
     return Dict(n => readlines(joinpath(out, "n$n.txt")) for n in 0:3)
 end
 

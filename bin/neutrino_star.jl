@@ -27,6 +27,12 @@
 # `nanprobe` (`false`): after every step, report each cell whose step-limiter tally of the
 # chunk has turned non-finite, once, with its place and `P` there and at its neighbours.
 #
+# `mpi` (`false`; `true` over `MPI.COMM_WORLD` under `mpiexec`, in an environment that has
+# MPI, `bin/mpi.jl`; step 21): every rank runs the star, and rank 0 writes `out`, `profile`
+# and the summary; whether to resume is rank 0's view of `checkpoint`. The central
+# temperature and the profiles are combined over the ranks; `nanprobe`'s cells are each
+# rank's own, printed by it.
+#
 # The luminosity reads `P` as the last stage left it and does not refresh it, since with
 # neutrinos the next implicit stage reads it ("Sharp edges").
 
@@ -36,6 +42,7 @@ using Printf
 const MHD = TreeGRRMHD
 const E = MHD.EntropyEOS
 include(joinpath(@__DIR__, "tables.jl"))
+include(joinpath(@__DIR__, "mpi.jl"))
 
 function parse_args(args)
     kw = Dict{Symbol,Any}(:table => "dd2", :ρ_c => 9.4e-4, :ρ_min => 1e-10, :s => nothing,
@@ -44,20 +51,22 @@ function parse_args(args)
                           :r_core => 1.0, :limiter => :mc, :out => nothing,
                           :checkpoint => nothing, :every => 1,
                           :neutrinos => true, :profile => nothing, :profile_every => 10.0,
-                          :dr => 0.5, :nanprobe => false)
+                          :dr => 0.5, :nanprobe => false, :mpi => false)
     for a in args
         k, v = split(a, '='; limit=2)
         key = Symbol(k)
         haskey(kw, key) || error("neutrino_star.jl: unknown key `$k` ($(join(keys(kw), ", ")))")
         kw[key] = key in (:N, :levels, :roots, :every) ? parse(Int, v) :
                   key in (:table, :out, :checkpoint, :profile) ? String(v) :
-                  key in (:neutrinos, :nanprobe) ? parse(Bool, v) :
+                  key in (:neutrinos, :nanprobe, :mpi) ? parse(Bool, v) :
                   key == :limiter ? Symbol(v) : parse(Float64, v)
     end
     return (; kw...)
 end
 
-# The temperature at the owned cell nearest the centre, from `P` as it is.
+# The temperature at the cell nearest the centre, from `P` as it is: each rank's nearest
+# owned cell, then the nearest of those, the first in curve order on a tie, as the serial
+# loop keeps the first (collective).
 function central_temperature(p)
     P = MHD.hostcopy(p.f.P)
     G = P.G[1]
@@ -67,31 +76,43 @@ function central_temperature(p)
         r2 = sum(abs2, coordinates(P, b, s))
         r2 < best && ((best, Tc) = (r2, exp10(P.work[s..., MHD.P_UEOS, b])))
     end
-    return Tc
+    return MHD.rank_reduce((a, c) -> c[1] < a[1] ? c : a, p, (best, Tc))[2]
 end
 
-# The radial profiles of `P` as it is, in shells of width `dr` (the header's `profile`).
-function write_profile(io, p, t, dr)
+# The radial profiles of `P` as it is, in shells of width `dr` (the header's `profile`):
+# each rank's shells from its own cells, summed over the ranks (collective; the hottest
+# cell's temperature by a maximum), and written by rank 0.
+function write_profile(io, p, t, dr, L)
     P = MHD.hostcopy(p.f.P)
     G = P.G[1]
-    acc = Dict{Int,NTuple{7,Float64}}()       # Σρv, Σv, ΣρvT, max T, ΣρvYₑ, Σρvs, cells
+    # Every shell the box `(−L, L)³` reaches, the same count on every rank.
+    K = floor(Int, sqrt(3) * L / dr) + 1
+    acc = zeros(6K)                           # Σρv, Σv, ΣρvT, ΣρvYₑ, Σρvs, cells per shell
+    Tmax = fill(-Inf, K)
     for b in 1:nblocks(P)
         vol = spacing(Float64, P.forest, blockkey(P, b))^3
         for idx in CartesianIndices(ntuple(_ -> P.forest.N, 3))
             s = Tuple(idx) .+ G
-            k = floor(Int, sqrt(sum(abs2, coordinates(P, b, s))) / dr)
+            k = floor(Int, sqrt(sum(abs2, coordinates(P, b, s))) / dr) + 1
             q = P.work[s..., MHD.P_RHO, b] * vol
             Tc = exp10(P.work[s..., MHD.P_UEOS, b])
-            a = get(acc, k, (0.0, 0.0, 0.0, -Inf, 0.0, 0.0, 0.0))
-            acc[k] = (a[1] + q, a[2] + vol, a[3] + q * Tc, max(a[4], Tc),
-                      a[5] + q * P.work[s..., MHD.P_YE, b], a[6] + q * P.work[s..., MHD.P_S, b],
-                      a[7] + 1)
+            j = 6(k - 1)
+            acc[j + 1] += q
+            acc[j + 2] += vol
+            acc[j + 3] += q * Tc
+            acc[j + 4] += q * P.work[s..., MHD.P_YE, b]
+            acc[j + 5] += q * P.work[s..., MHD.P_S, b]
+            acc[j + 6] += 1
+            Tmax[k] = max(Tmax[k], Tc)
         end
     end
-    for k in sort!(collect(keys(acc)))
-        m, v, mT, Tmax, mY, ms, n = acc[k]
-        @printf(io, "%.6f %.4f %.6e %.6e %.6e %.6e %.6e %d\n", t, (k + 0.5) * dr, m / v,
-                mT / m, Tmax, mY / m, ms / m, Int(n))
+    MHD.rank_sum!(acc, p)
+    Tmax = vec(maximum(reshape(MHD.gather_cells(p, Tmax), K, :); dims=2))
+    for k in 1:K
+        m, v, mT, mY, ms, n = ntuple(i -> acc[6(k - 1) + i], 6)
+        n > 0 || continue
+        @printf(io, "%.6f %.4f %.6e %.6e %.6e %.6e %.6e %d\n", t, (k - 0.5) * dr, m / v,
+                mT / m, Tmax[k], mY / m, ms / m, Int(n))
     end
     println(io)
     flush(io)
@@ -109,6 +130,7 @@ function probe_tally(p, t, seen)
     X = MHD.hostcopy(p.f.X)
     P = MHD.hostcopy(p.f.P)
     GX, GP = X.G[1], P.G[1]
+    rank = TreeAMR.commrank(communicator(p.f.P))
     state(s, b) = @sprintf("ρ★ %.3e T %.3e Yₑ %.4f s %.3e flags %d", P.work[s..., MHD.P_RHO, b],
                            exp10(P.work[s..., MHD.P_UEOS, b]), P.work[s..., MHD.P_YE, b],
                            P.work[s..., MHD.P_S, b], Int(P.work[s..., MHD.P_FLAGS, b]))
@@ -120,7 +142,8 @@ function probe_tally(p, t, seen)
         sp = Tuple(idx) .+ GP
         x = coordinates(P, b, sp)
         h = spacing(Float64, P.forest, blockkey(P, b))
-        println("nanprobe: t = $t, block $b cell $(Tuple(idx)), h = $h, x = $x, " *
+        println("nanprobe: rank $rank, t = $t, block $b cell $(Tuple(idx)), h = $h, " *
+                "x = $x, " *
                 "r = $(sqrt(sum(abs2, x))); injected D, τ, DYₑ = " *
                 "$(map(v -> X.work[sx..., v, b], slots)), step resets " *
                 "$(X.work[sx..., MHD.X_STEP_RESETS, b]), ν rate $(X.work[sx..., MHD.X_NU_RATE, b])")
@@ -136,6 +159,10 @@ end
 
 function main(args)
     o = parse_args(args)
+    return withcomm(comm -> run_star(o, comm), o.mpi)
+end
+
+function run_star(o, comm)
     d = load_table(o.table)
     cv = E.CompositionView(E.CompositionTable(d.table, d.eos))
     units = EOSUnits(E.EOSTableView(d.eos); density=MSUN_DENSITY_CGS)
@@ -145,14 +172,18 @@ function main(args)
                                  r_core=o.r_core) : nothing
     ck = o.checkpoint
     ck !== nothing && isdir(ck) && (ck = joinpath(ck, "state.h5"))
-    restart = ck !== nothing && isfile(ck) ? ck : nothing
-    io = o.out === nothing ? stdout : open(o.out, restart === nothing ? "w" : "a")
+    # Whether to resume is rank 0's view of the file, the rank that reads its index.
+    root = MHD.isroot(comm)
+    restart = ck !== nothing && MHD.rank_reduce((a, b) -> a, comm, isfile(ck)) ? ck : nothing
+    io = !root ? devnull : o.out === nothing ? stdout :
+         open(o.out, restart === nothing ? "w" : "a")
     restart === nothing &&
         println(io, "# t  L_N L_E (nu_e, nu_e-bar, nu_x)  N E (the three)  T_c[MeV]")
     # The first sample after the checkpoint's time, on the same grid of times.
-    t_ck = restart === nothing ? 0.0 : Float64(MHD.load_run(restart).run.t)
+    t_ck = restart === nothing ? 0.0 : Float64(MHD.load_run(restart; comm).run.t)
     next = Ref(restart === nothing ? 0.0 : (floor(t_ck / o.sample + 1e-9) + 1) * o.sample)
-    pio = o.profile === nothing ? nothing : open(o.profile, restart === nothing ? "w" : "a")
+    pio = o.profile === nothing ? nothing : !root ? devnull :
+          open(o.profile, restart === nothing ? "w" : "a")
     pio === nothing || restart !== nothing ||
         println(pio, "# t  r  ρ★  T[MeV] (ρ★-weighted)  T_max  Yₑ  s  cells")
     pnext = Ref(restart === nothing ? 0.0 :
@@ -161,7 +192,7 @@ function main(args)
     function sample(p, u, t)
         o.nanprobe && probe_tally(p, t, seen)
         if pio !== nothing && t + 1e-9 ≥ pnext[]
-            write_profile(pio, p, t, o.dr)
+            write_profile(pio, p, t, o.dr, o.L)
             pnext[] += o.profile_every
         end
         t + 1e-9 ≥ next[] || return nothing
@@ -176,16 +207,17 @@ function main(args)
     t0 = time()
     r = evolve!(case, Val(3); N=o.N, t_end=o.t_end, chunk=o.chunk, limiter=o.limiter,
                 refine=f -> MHD.tov_boxes!(f, case; levels=o.levels), neutrinos=nu,
-                after_step=sample, checkpoint=ck, checkpoint_every=o.every, restart)
+                after_step=sample, checkpoint=ck, checkpoint_every=o.every, restart, comm)
     wall = time() - t0
     tot = conserved_totals(r.p, r.u)
     nt = o.neutrinos ? neutrino_totals(r.p, r.u) : ntuple(_ -> 0.0, 6)
     if pio !== nothing          # the end, unless the last sample was already there
-        r.t > pnext[] - o.profile_every + 1e-9 && write_profile(pio, r.p, r.t, o.dr)
-        close(pio)
+        r.t > pnext[] - o.profile_every + 1e-9 && write_profile(pio, r.p, r.t, o.dr, o.L)
+        pio === devnull || close(pio)
     end
     injY = sum(c -> c.tally.injected_DYₑ, r.chunks)
     net = tot[MHD.U_DYE] - r.totals0[MHD.U_DYE] + nt[1] - nt[3] - injY
+    root || return nothing
     println("neutrino_star: $(o.s === nothing ? "cold" : "hot, s = $(o.s)") star, N = $(o.N), " *
             "$(o.neutrinos ? "" : "no neutrinos, ")" *
             "t = $(r.t), $(r.nsteps) steps, $(nleaves(first(r.p.sets).forest)) blocks")
@@ -193,7 +225,7 @@ function main(args)
             "(of $(r.totals0[MHD.U_DYE])); √γ D Yₑ changed by $(tot[MHD.U_DYE] - r.totals0[MHD.U_DYE])")
     println("wall time $(round(wall; digits=1)) s, $(round(wall / max(r.nsteps, 1); digits=3)) s " *
             "per step over the whole run's steps (a resumed run: its own wall time)")
-    io === stdout || close(io)
+    io === stdout || io === devnull || close(io)
     return nothing
 end
 

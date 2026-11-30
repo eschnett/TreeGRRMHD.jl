@@ -1326,6 +1326,32 @@ scripts `bin/front_investigation.jl`, `bin/recovery_cost.jl` and `bin/recovery_c
 still use the removed API (`haswalls`, `walls_to_state!`, `restrict_interfaces!`,
 `closed = true`, `lowwall`); they were left as `main` has them.
 
+**2026-11-29, step 21: the neutrinos on MPI ranks.** Erik asked for step 21 after TreeAMR
+0.3. Mapping the neutrino code found nothing rank-dependent: `Nν`'s and `Nτ`'s fills, `Fν`'s
+`unify!` and the regrid of their sets are TreeAMR's; the optical depth's convergence
+measure, `neutrino_totals`, `neutrino_luminosity` and `neutrino_tally` were
+`mesh_mapreduce`s from the start (steps 17–20), so every rank takes the same number of
+sweeps; and the checkpoint's `Nν` and `Nτ` go through TreeIOHDF5 like the matter's sets.
+So the step removed `evolve!`'s refusal of `comm` with neutrinos (and the testset that
+asserted it, replaced by the same run over a one-rank communicator, bit for bit) and
+extended the MPI comparison. The first try took `m0_tests.jl`'s ball at rest for the
+adaptive run, and its mesh never moved after the initial adaptation: the gas is static, and
+on 2² roots the buffer refined every block. The workload's ball is hot instead (`p = 1`
+inside `r = 0.1`, a ramp to `r = 0.35`, on 4² roots), which regrids once by `t = 0.15`, 28
+blocks to 52, with no reset. On the laptop the MPI tier passed 328 of 328 checks, the
+launch 164 s (140 s before). `bin/neutrino_star.jl` gained `mpi=true`: its central
+temperature and profiles are combined over the ranks, rank 0 writes. On DD2's cold star
+(16³, `h = 3`, to `t = 2`), two ranks wrote the serial run's series and profiles digit
+for digit, the summary's lepton balance −1.7e−16 against −1.8e−16, and a two-rank
+checkpoint at `t = 1` resumed serially wrote them again.
+Erik then asked for a neutrino case in the coupled suite's MPI test as well: the coupled
+script's `main` takes `neutrinos` (passed to `problems`, `P` prepared from the state at
+each chunk boundary as the study does, and nothing without them, so the fills of a run
+without neutrinos are unchanged), and `study(; neutrinos)` takes an `M0Leakage` as given,
+on any star, so the polytrope runs with gray rates and no table. `coupled/mpi_workload.jl`
+runs its three cases a second time with neutrinos; 112 of 112 checks on the laptop (52
+before), the launch 127 s.
+
 ## Goals
 
 **Undated.** Three goals were marked (decided), decisions taken in review:
@@ -7466,3 +7492,35 @@ moved to `h200preq` from a full `h200q`): 470 of 470 in 32m54s, the hot DD2 star
 neutrinos included. The clean-checkout check at 1.13, quick tier, on the laptop: 38656 passing,
 the 16 left-out testsets (7 for DD2, 9 for the tier) as broken; TreeAMR 0.3.0, TreeIOHDF5
 0.2.0 and EntropyEOS 2.6.0 from General.
+
+**2026-11-29, step 21.** At 9d8ba6f (step 21, the neutrino MPI cases in both suites):
+**38892 tests, every run passing whole** with the tables (study `full-suite-9d8ba6fb3cc6`,
+not posted) — 56m11s at one thread and 40m13s at four side by side (job 620034 on cn092,
+EPYC 7532, `amddebugq`), whose bounds-checked run ran past the hour; rerun alone on `amdq`
+(job 620135 on cn107, EPYC 7543), 52m23s. The coupled suite (job 620037, cn083): 156 of 156
+at one thread (15m02s), four (10m07s) and with bounds checks (21m33s).
+
+**2026-11-29, where the suite's time goes.** The suite's log had said "the MPI workload ran
+for 3370 s", and that looked like the critical path; it was the time from the workload's
+launch to its collection at the end of the suite, so the suite's own length. Measured
+instead, with each file's wall time and the workload's own printed at the end (study
+`suite-timing-step21`, from the working tree on 9d8ba6f, job 620197 on an EPYC 7532,
+`amdq`): the workload took 304, 306 and 352 s beside the suite (and 6m40s–12m19s alone,
+job 620173), and the files took 56m10s at one thread, 38m32s at four and 67m12s with bounds
+checks, the longest `device_tests.jl` (686, 283 and 860 s), then `curved_tests.jl` (243 s at
+one thread), `m0_tests.jl` (219 s), `threading_tests.jl` (189 s at every count),
+`neutrino_star_tests.jl` (176 s), `multid_cases_tests.jl` (173 s) and
+`vertex_metric_tests.jl` (171 s; 356 s with bounds checks). Two cuts that drop no check: on
+the CPU stand-in the device tests' "device" run was the host run's very call, made twice, and
+is now made once and compared with itself (locally 118 of 118 standalone); and the thread
+test's subprocess, a second Julia that compiles three runs while the suite waited, starts at
+the start of the suite where the machine has room for it (`test/thread_jobs.jl`), as the MPI
+job does.
+
+**2026-11-29, the suite shortened.** At 6823c5e (the device runs once on the stand-in, the
+thread test's subprocess beside the suite): **38913 tests, every run passing whole** with the
+tables (Symmetry job 620400 on cn103, EPYC 7543, `amddebugq`; study
+`full-suite-6823c5ecf5b8`, not posted) — 36m48s at one thread, 26m31s at four, 45m49s with
+`--check-bounds=yes`, side by side, against 44m11s, 29m26s and 55m29s at step 20 on the same
+CPU type. `device_tests.jl` took 327, 167 and 410 s, `threading_tests.jl` 39, 11 and 51 s
+(189 s at every count before, on an EPYC 7532), the MPI workload 229–270 s.
