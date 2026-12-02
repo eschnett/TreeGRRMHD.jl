@@ -6454,6 +6454,47 @@ for both, the cube-only design's part of it marked. His answers to the six choic
   and whether they are stored or recomputed in each kernel, which is a measurement ("Open
   questions").
 
+**2026-12-02, every patch (Erik).** Later the same day Erik chose the every-patch design and
+asked for it to be built. His answers:
+
+- **Every set on every patch.** The cube-only design is set aside, and with it its request
+  AMR-15, a field set on some of a forest's patches, which is withdrawn; GH-11 keeps only
+  what every patch needs. What the cube-only design was, so that it need not be rebuilt
+  from the edits a third time (its full text is `CODE.md` at commit `85b80c8`, "Multi-patch:
+  the cube only (proposed)"): the matter, `𝔈`, `A` and `Φ̃` on patch 1 alone, through
+  AMR-15, by the brick's scheme with no kernel changed; the cube's glued faces outer faces
+  to those sets, under the case's Dirichlet atmosphere and a conducting wall to the fields;
+  the vertex metric on the cube, extrapolated cubically four planes beyond its faces from
+  TreeGH's owned vertices; `ADMMatter` zero in the shells, so that TreeGH saw `T_ab = 0`
+  there; and rungs M1 (the cube alone against the brick, bit for bit), M2 (the
+  extrapolated metric's smoothness and the budget through the cube's faces) and M3 (the
+  coupled star on a ball). Why it was set aside: nothing beyond the cube — no ejecta, no
+  field, no magnetosphere, no neutrino luminosity at a distance — and matter reaching a
+  face left the run, TreeGH's source with it; and none of its own work (AMR-15, the
+  extrapolation, the adapter's zero) would have been used by the every-patch design, so
+  the cube first and the shells later would have cost both.
+- **The geometry from the mapped vertices**: chords, half the diagonals' cross product, the
+  trilinear cell. Set aside: TreeMultiPatch's `patch_frame`, the map's derivatives at each
+  face's and cell's centre, the curved cells' areas and volumes to `O(h²)`, with which the
+  six areas of a cell do not sum to zero, and a uniform state and a uniform field are held
+  only to truncation error.
+- **AMR-16's shape stays open**, (proposed) in `CODE.md`.
+- **This session builds rungs P0–P3**, the ones that need nothing upstream, as `PLAN.md`'s
+  steps 23–27.
+
+Two facts were found while writing the plan, and `CODE.md` corrected. **TreeMultiPatch is not
+in the General registry** (0.1.2; `CODE.md` had said it was): it comes by URL in
+`[sources]` until its plan's M3. And a check of what TreeAMR 0.3.3 builds, with this
+package's own operators on `PolarAnnulus(1, 2, (4, 2))` and `SevenPatchBall(1, 4, (2, 1))`
+at `N = 8`, every set filled with ones and unified: on the annulus every centering builds
+under `:copy`; on the ball every `G = 3` set is refused under `:copy` at the patch corners,
+and every set builds under `:interpolate`, the edge and face sets and the `G = 0` flux
+sets' `UnifySchedule`s included, although at a glue that exchanges two axes it then takes
+member `e` across for member `e`. So rung P3 needs nothing upstream after all, claiming
+nothing at a glue, and AMR-16 gained a line: a lone member is refused there. Erik asked
+which upstream items should come first; the answer, recorded in `PLAN.md`'s "Upstream
+requirements", is none before step 23, and AMR-16 and MP-1 before step 28 (P4).
+
 ## Validation ladder
 
 **2026-10-14, step 5 — The staggered scheme in 1D: smooth problems (rung 1a).**
