@@ -116,7 +116,8 @@ state vector `u` of `p`, which must have been built on `ck.forest` (refused othe
 state vector is laid out by its forest's blocks). With neutrinos, `Nν`'s segment too, and
 the optical depth into its set, not reconverged, so that the restart is the run that never
 stopped; a checkpoint with neutrinos for a problem without them, or the other way round,
-is refused.
+is refused. The state is unified after it ([`unify_state!`](@ref)), which changes nothing
+in a checkpoint written under the rule and settles an older one.
 """
 function restore_run!(u, p::MHDProblem, ck)
     first(p.sets).forest === ck.forest || throw(ArgumentError(
@@ -127,6 +128,9 @@ function restore_run!(u, p::MHDProblem, ck)
         copyto!(stateview(u, p.sets, i), ck.states[CHECKPOINT_SETS[i]])
     end
     restore_neutrinos!(u, p.neutrinos, p, ck)
+    # A checkpoint written since 2026-12-01 holds a unified state, and this changes no
+    # bit of it; an older one is unified here ("Every state is unified" in `CODE.md`).
+    unify_state!(u, p)
     return u
 end
 

@@ -139,7 +139,13 @@ end
 # that every problem without one runs the code it ran before step 9.
 @inline paste_in_role!(u, p, ::Nothing, t, ::Val) = nothing
 function paste_in_role!(u, p, it::InteriorTarget, t, ::Val{STEP}) where {STEP}
-    (STEP ? it.hole.step : it.hole.stage) && paste_interior!(u, p, t)
+    if STEP ? it.hole.step : it.hole.stage
+        paste_interior!(u, p, t)
+        # A writer unifies what it wrote ("Every state is unified" in `CODE.md`): a
+        # coarse edge of `A_j` on a coarse-fine face is the mean of its fine edges, not
+        # the potential at its own point.
+        unify_state!(u, p)
+    end
     return nothing
 end
 

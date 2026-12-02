@@ -213,6 +213,11 @@ function regrid_all(p, u, sets, forest, t; mhd_flags)
     p = (; gh=gh_rebuild(p.gh, t), mhd, vm=MHD.rebuild(p.vm), am,                # GH-7
          s, key=p.key === nothing ? nothing : FillKey(u, s[1]))
     gather!(u, sets)
+    # Every state is unified ("Every state is unified" in `CODE.md`): the transfer leaves a
+    # coarse copy on a coarse-fine face, and a refined block's new wall points, as its
+    # operators made them, so each package's segment goes through a fill with its hooks.
+    GH.settle!(p.gh, view(u, s[1]), t)
+    MHD.gather_state!(view(u, s[2]), p.mhd, t)
     MHD.clear_tally!(p.mhd)
     step_limit!(u, nothing, p, t)
     return (; moved=true, p, u)

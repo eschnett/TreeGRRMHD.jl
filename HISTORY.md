@@ -77,6 +77,7 @@ requirements".
   - [Gauge for the TOV milestones](#gauge-for-the-tov-milestones)
 - [The right-hand side](#the-right-hand-side)
 - [Conservation at coarse-fine faces](#conservation-at-coarse-fine-faces)
+- [Every state is unified](#every-state-is-unified)
 - [Boundaries](#boundaries)
 - [The interior](#the-interior)
 - [Refinement](#refinement)
@@ -5671,6 +5672,51 @@ proposed in step 8. "Not at an outer face" was measured in step 8 and
 proposed there as accepted and recorded; **AMR-11** was added to `PLAN.md`
 in step 8.
 
+## Every state is unified
+
+**2026-12-01. Every stored state is unified, by construction** (Erik's decision,
+for TreeAMR and every application of it, TreeAMR's `docs/src/unified.md`; it
+replaced TreeAMR's of 2026-11-27, "TreeAMR does not unify a state for you … one
+`unify!` per read is the cheapest"). Until then `l1_errors` unified a copy of
+`u` before its norm, and every other reader of `u` — the outputs, the
+checkpoints, the coupled script — read the copies
+as the integrator left them. The matter's cells have no shared point, and
+`A_j`'s copies on a coarse-fine face stayed close through the EMFs' `unify!`, so
+the drift was `Φ̃`'s: 0.59 of its scale in ten steps of the gauge pulse with half
+its box refined. And the potentials' prescribed walls followed the scheme's own
+`du`, leaving the hook by the truncation error: 2.2e−5 of `A_z`'s scale in
+twenty steps of the current sheet on `[−0.3, 0.3]`.
+
+Now `rhs!` writes the walls' `du` as the hook's rate and ends with
+`unify!(du)`; the initial data, the interior's paste and a restart unify after
+they write; a regrid gathers through a fill with the hooks (`gather_state!`,
+also in `coupled/tov_coupled.jl`'s regrid, with TreeGH's `settle!` for its
+segment); `l1_errors` no longer unifies. TreeAMR 0.3.3 is the floor, for
+`isunified` and `unified_deviation`, which `test/unified_tests.jl` and the MPI
+workload use; beside it the package resolved only once TreeIOHDF5 0.2.2, the
+first to admit 0.3.3, was registered the same day. The relative hook's rate was a choice among three, put to Erik:
+`du(x_r)` alone, exact wherever the case's difference `f(x_w) − f(x_r)` does
+not move (every case but the current sheet); `du(x_r)` plus that difference's
+`∂ₜ` by a centred difference in `t`, exact to the integrator's error
+everywhere at the cost of rounding's `ε/δ` where the difference is constant;
+or zero, exact only for the absolute hook. **Erik chose the centred difference.**
+Bits changed where copies had drifted (the potentials on coarse-fine faces and
+at the walls), and with them any number read from `u` directly there; numbers
+from the filled working arrays changed at rounding. See `CODE.md`, "Every
+state is unified".
+
+Two assertions changed with it. The regrid's comparison with step 8's first
+arrangement (`refinement_tests.jl`) gathered that arrangement's state with a
+plain `gather!`, which now leaves 18 points of `A_z` 2.4e−7 off (of 1.1e−2):
+the coarse copies and the refined root's wall row as the transfer made them.
+The reference is gathered through `gather_state!` too, and the two agree bit
+for bit as before. The interior's count of points outside equal to the
+solution (`curved_tests.jl`, 2103 of 56808 under TreeAMR 0.3.0, held to 2200)
+rose to 4894 of 61808: every one a potential's prescribed wall, whose rate is
+the absolute hook's, zero for the stationary Bondi flow. The count is now
+split at the walls: none of the 56914 points off them equals the solution
+(held to 100), and all 4894 on them do.
+
 ## Boundaries
 
 **2026-10-14.** Outflow conditions were waiting for AMR-6; TreeAMR 0.2.1 has
@@ -7895,3 +7941,13 @@ CPU type. `device_tests.jl` took 327, 167 and 410 s, `threading_tests.jl` 39, 11
 7543, `amddebugq`; study `full-suite-dde652617fe5`, from the commit's clean snapshot, not
 posted) — 36m43s at one thread, 28m04s at four, 45m28s with `--check-bounds=yes`, side by
 side.
+
+**2026-12-01, every state unified.** On dde6526's successor in the working tree (TreeAMR's
+rule, TreeAMR 0.3.3 and TreeIOHDF5 0.2.2 from the registry): **38959 tests, every run passing
+whole** with the tables (Symmetry job 622899 on cn103, EPYC 7543, `amddebugq`; study
+`unified-rule-wt1`, a snapshot of the uncommitted tree, not posted) — 39m11s at one thread,
+32m01s at four, 48m28s with `--check-bounds=yes`, side by side. The 46 tests more than
+at step 22 are the checks added with the rule: `unified_tests.jl`'s 12 (48 s), the
+prerequisite names, the split interior count and the MPI workload's `unified=` lines. The
+MPI workload took 253–293 s. The measurements `unified_tests.jl` prints are the laptop's bit
+for bit.

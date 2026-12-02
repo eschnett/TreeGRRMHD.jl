@@ -168,7 +168,7 @@ export save_run, load_run, restore_run!, checkpoint_recipe, check_recipe
 # have the same names, makes nothing ambiguous.
 public prepare!, rhs!, stage_solve!, stage_limit!, step_limit!, max_rate, initial_state!,
        chunk_count, default_cfl, central_density, rebuild, vertex_metric!, regrid_pairs,
-       flags
+       flags, unify_state!, gather_state!, wall_rates!
 
 include("precision.jl")
 include("device.jl")

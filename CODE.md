@@ -112,6 +112,7 @@ rather than diverging silently.
   - [Gauge for the TOV milestones](#gauge-for-the-tov-milestones)
 - [The right-hand side](#the-right-hand-side)
 - [Conservation at coarse-fine faces](#conservation-at-coarse-fine-faces)
+- [Every state is unified](#every-state-is-unified)
 - [Boundaries](#boundaries)
 - [The interior](#the-interior)
 - [Refinement](#refinement)
@@ -354,11 +355,12 @@ with their GitHub remotes; nothing resolves from a sibling checkout.
 This is a **physics package** in TreeAMR's sense (its `CODE.md`,
 "Companion interface"): it uses TreeAMR's exports and its `public`
 communicator verbs, with one exception — `tov_boxes!` reads `Forest`'s
-field `leaves` —, and bounds TreeAMR by a minor series,
-`TreeAMR = "0.3"`, the release of closed blocks (M22), taken until it is
-registered from the checkout beside this one through a `[sources]` path
-entry, as TreeIOHDF5 is; 0.2.11 had the landed items (the public
-communicator verbs, AMR-13, the last). The prerequisite tests check the
+field `leaves` —, and bounds TreeAMR from below within a minor series,
+`TreeAMR = "0.3.3"`: 0.3 is the release of closed blocks (M22), and 0.3.3 the
+first with `isunified` and `unified_deviation`, which check that every
+stored state is unified ([Every state is unified](#every-state-is-unified)).
+Beside it the resolver takes TreeIOHDF5 0.2.2, the first to admit 0.3.3 (0.2.1
+takes TreeAMR 0.3.0–0.3.1). The prerequisite tests check the
 names it calls against the exports and the public names, and `src/device.jl` uploads its own metadata with
 `KernelAbstractions.allocate` rather than reaching for TreeAMR's internal
 `todevice`.
@@ -3974,6 +3976,9 @@ In the order the explicit part of each stage evaluates it:
 7. Divergence of `F_d` plus the explicit sources into `du` for the matter
    set; `−EMF − ∂(αΦ − β·A)` into `du` for `A_d`; the gauge equation into
    `du` for `Φ̃`.
+8. At the potentials' prescribed walls `du` the hook's rate; then
+   `unify!(du)` over every evolved set ([Every state is
+   unified](#every-state-is-unified)).
 
 The implicit stage solve then runs on owned cells between explicit
 evaluations, and the atmosphere stage limiter after it. The same reset runs
@@ -4122,6 +4127,90 @@ faces"](HISTORY.md#conservation-at-coarse-fine-faces)):
   the hook) would make it exact — **AMR-11** ([Requests still waiting](#requests-still-waiting); wanted,
   nothing blocked).
 
+## Every state is unified
+
+**Every state this package stores is unified**: every copy of every shared point
+holds the value the fill would give it. This is TreeAMR's rule (its
+`docs/src/unified.md`; Erik's decision of 2026-12-01, for TreeAMR and every
+application of it), which replaced "settle or `unify!` a state before reading
+it". A reader of a state — an error norm, a limiter, an output, a checkpoint, a
+comparison, the coupled script's other package — never sees a stale copy and
+settles nothing. The record is in [HISTORY.md, "Every state is
+unified"](HISTORY.md#every-state-is-unified).
+
+**Why it has to be kept.** Under closed blocks (TreeAMR 0.3) a point on a block
+face has a copy on every block that holds it, and the state vector stores every
+copy. Only the potentials have such points — `A_j` on its edges, `Φ̃` at the
+vertices; the cell sets (`U`, `Nν`) have none. The integrator moves each copy
+with its own block's `du`, and the fill makes the copies one number in the
+working array, never in `u`. On a coarse-fine face the copies of `Φ̃` then part
+by the coarse grid's truncation error: on the gauge pulse with half its box
+refined, 0.59 of `Φ̃`'s scale in ten steps. `A_j`'s copies part only by rounding
+there, since `unify!` on the EMFs (the CT correction, "Conservation at
+coarse-fine faces") already gives the coarse edge its fine edges' EMF.
+
+**How it is kept**, by construction:
+
+- **`rhs!` ends with `unify!(du, p.sets, p.schedules)`**, after the walls'
+  rates (below). An IMEX Runge–Kutta step forms pointwise linear combinations of
+  states and explicit tendencies; the implicit stage and both limiters write
+  only cells. So a unified state stays unified through every stage and step.
+  `unify!` is linear and the right-hand side reads only the filled working
+  array, so the trajectory is the one it was, to rounding, and only the copies
+  nobody should read change.
+- **A prescribed wall's `du` is the hook's rate** (`wall_rates!`, before the
+  `unify!`). The potentials' hooks prescribe both walls (`wall = :prescribed`,
+  "Boundaries"), and TreeAMR leaves `du` there to the application, since
+  `unify!` runs no hook. The relative hook, `f(x_w) + (u(x_r) − f(x_r))` with
+  `f` the case's potential and `x_r` one plane in along each outer face the
+  wall point lies on (TreeAMR's stage W), has the rate `du(x_r) + ∂ₜ[f(x_w) −
+  f(x_r)]`; the absolute hook of a static potential has `∂ₜ f(x_w)`, zero. `∂ₜ`
+  is a centred difference of `f` at `t ± δ`, `δ = ∛ε · max(1, |t|)` *(decided
+  by Erik 2026-12-01, over `du(x_r)` alone and over zero)*: exactly zero where
+  `f` is static (the explosions, the rotor, every curved case), rounding's `ε/δ`
+  where only the difference is (the shock tubes, `A = A₀ − tE`), and the hook's
+  rate where the difference moves (the current sheet). The wall then follows
+  the hook to rounding and the integrator's error in time, where the scheme's
+  own `du` made it drift by the truncation error. A potential's hook other than
+  a `DirichletBoundary` is refused, its rate unknown.
+- **Every other writer unifies what it wrote** (`unify_state!`): the initial
+  data (`case_state!`, so `exact_state` and `initial_state!` too) — a coarse
+  edge of `A_j` on a coarse-fine face is the mean of its fine edges, not the
+  potential at its own point —, the interior's paste (in either limiter's
+  role, where it pastes), and a restart (`restore_run!`; a no-op on a
+  checkpoint written under the rule). A regrid's state is gathered through a
+  fill of the potentials with their hooks instead (`gather_state!`, in
+  `regrid_state!` and the coupled script's regrid): TreeAMR's transfer leaves a
+  refined block's new wall points interpolated, and a `unify!` runs no hook.
+  The atmosphere reset and the stage solve write cells only, which have no
+  shared point.
+
+**The check.** TreeAMR's `isunified(u, p.sets, p.schedules)` (0.3.3) compares
+`u` with its unified self bit for bit, saving and restoring only the face
+planes, and `unified_deviation` returns the largest difference. Every set but
+`A_j` is unified exactly. `A_j` is cell-like along its own direction, and on a
+coarse-fine face parallel to it a coarse edge is the restriction `R` of two
+fine edges, so `R(u + Δt k)` and `R(u) + Δt R(k)` round apart: 3.7e−16 of
+`A_y`'s scale over ten steps of the refined gauge pulse, within 4 ulp
+(TreeAMR measured 0.4–0.7 ulp over 40 RK4 steps). `test/unified_tests.jl`
+checks after every step, each against the right-hand side as it was before
+the rule:
+
+| claim | with the rule | without |
+|---|---|---|
+| the refined gauge pulse, 10 steps: largest deviation of `Φ̃`, of `A_y` | 0, 3.7e−16 | 0.59, 6.1e−16 |
+| the narrow current sheet, extruded, half refined, 20 steps: the walls from the hook, of `A_z`'s scale | 2.2e−13 | 2.2e−5 |
+| the same, after a regrid refining the other wall: deviation, distance from the fill | 0, 0 | — |
+
+and the MPI workload asserts every run's final state unified within 8 ulp
+over every rank count.
+
+**What it costs.** `wall_rates!` and `unify!(du)` together are 0.3% of a
+right-hand side at one thread and 1.7% at four (0.4–0.8 ms of 69 ms; the
+closed spherical blast in 3D, `N = 16` on 2³ roots with one refined, 15
+blocks, the laptop, best of seven), and 0.2–0.5% in the periodic box, which
+has no wall. Neither is worth optimizing.
+
 ## Boundaries
 
 Dirichlet from the initial or analytic state for everything up to the
@@ -4195,15 +4284,14 @@ and one fill of working arrays prefilled with `NaN` writes the same — every
 stored point, from the state alone; a hookless fill leaves it.
 
 **The walls in the state**. A wall is an own point, so it is in the
-integrator's state vector, and the right-hand side evolves it like any
-other; every fill then overwrites it from the hook, in the working array,
-not in `u`. So `u`'s wall entries are never read: one step from a state
-whose wall entries are all perturbed by 1 gives the same state off the
-walls, bit for bit, as from the true one (tested, uniform and with a wall
-root refined). Everything that reads `u` without a fill — output, error
-norms, a checkpoint — sees the evolved wall, not the condition's, as it
-sees a stale secondary copy of a shared point (TreeAMR's migration note,
-"Unify a state before measuring it"); `l1_errors` unifies `u` first.
+integrator's state vector; every fill overwrites it from the hook, in the
+working array, not in `u`. So `u`'s wall entries are never read by the
+scheme: one step from a state whose wall entries are all perturbed by 1
+gives the same state off the walls, bit for bit, as from the true one
+(tested, uniform and with a wall root refined). The right-hand side writes
+the hook's rate there (`wall_rates!`), so that `u`'s walls follow the hook
+for everything that reads `u` without a fill — output, error norms, a
+checkpoint ([Every state is unified](#every-state-is-unified)).
 
 *Measured* (with TreeAMR's symmetric walls and relative hook): the explosion
 in a box its precursors reach — `[−2, 2]²` at 32², minmod, `t = 1/4` — and
@@ -5634,9 +5722,16 @@ it names has the reasons.
   drops out — hence the potentials' Dirichlet data in the field
   ("Boundaries").
 - **The RHS never mutates `u`.** The stage limiter writes only atmosphere
-  cells. A potential's wall is an own point, evolved by the right-hand side
-  and overwritten by every fill from the hook (`wall = :prescribed`), so
-  `u`'s wall entries are never read ("Boundaries").
+  cells. A potential's wall is an own point, overwritten by every fill from
+  the hook (`wall = :prescribed`), so the scheme never reads `u`'s wall
+  entries; the right-hand side writes the hook's rate there ("Boundaries").
+- **Every state is unified, and every writer keeps it so.** `rhs!` writes the
+  prescribed walls' rate and unifies `du`; anything else that writes a state —
+  initial data, the interior's paste, a restart, a new writer — calls
+  `unify_state!` after it wrote, and a regrid's state is gathered through
+  `gather_state!`. Never settle a state before reading it; a new writer that
+  forgets fails `test/unified_tests.jl`'s kind of check, `isunified` ("Every
+  state is unified").
 - **Masks branch, never multiply**, because `0·NaN = NaN`.
 - **An adapter is a snapshot of its producer's prepared state.** The
   `(ρ, S_i, S_ij)` that TreeGH's RHS and ADM monitor read, and the metric
@@ -5715,6 +5810,10 @@ has to fit `amddebugq`'s hour three ways side by side, and these say where to cu
   `test/multid_runs.jl`).
 - `test/refinement_tests.jl` and `test/refinement_cases_tests.jl` (use
   `multid_runs.jl` and `test/refinement_meshes.jl`).
+- `test/unified_tests.jl`: every state unified after every step, the
+  prescribed walls following their hook, a regrid's state the fill's, each
+  against the right-hand side without the rule ([Every state is
+  unified](#every-state-is-unified)).
 - `test/curved_tests.jl`: the right-hand side's truncation error, the
   drift to `t = M/2` at `h = M/4`, `M/8`, the interior, the curved-space
   bit identity; its boundary testset holds a gauge offset out of `𝔅`.
@@ -5877,9 +5976,10 @@ bit-identically to the host; "Precision and devices"):
 - `src/evolution.jl`: `MHDProblem` (which carries the step cache, the
   hand-off and the kernels' `workgroupsize`), the kernels, `mhd_rhs!` and its
   phases (`fill_potentials!`, `curl_A!`, `recover_cells!`, `fill_primitives!`,
-  `face_fluxes!`, `edge_emfs!`, `tendencies!`), `ohm_solve!`,
+  `face_fluxes!`, `edge_emfs!`, `tendencies!`, `wall_rates!`), `ohm_solve!`,
   `reset_atmosphere!`, `ohm_tally`, `max_light_rate`, the conserved totals ("The
-  right-hand side", "Precision and devices");
+  right-hand side", "Precision and devices"); `unify_state!`, `gather_state!`
+  and `outer_faces` ("Every state is unified");
 - `src/driver.jl`: `MHDCase`, exact initial data and references,
   `l1_errors`, `mhd_integrator`, `evolve!` (a static mesh, `refine`, or an
   adaptive one, `maxlevel`, `refine_tol`, `coarsen_tol`, `buffer`;
@@ -5911,6 +6011,7 @@ bit-identically to the host; "Precision and devices"):
 - The public verbs, which a script that owns the loop calls ("The coupling
   contract", "Two scripts"): `prepare!`, `rhs!`, `stage_solve!`,
   `stage_limit!`, `step_limit!`, `max_rate`, `initial_state!`, `flags`,
+  `unify_state!`, `gather_state!`, `wall_rates!`,
   `MHDProblem(fields, case; …)`; `mhd_rhs!`, `ohm_solve!`, the resets,
   `mhd_integrator` and `evolve!` are compositions of them, bit for bit.
 

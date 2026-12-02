@@ -269,13 +269,25 @@ end
     @test r.u[inside] == uref[inside]
     # Outside the ball the state is the evolution's: a paste that wrote there would leave
     # those points at the solution. `!=` on the two vectors, the check until the review of
-    # 2026-11-24, passed if a single entry differed. Measured: 2103 of the 56808 points
-    # outside equal the solution, against 536 pasted inside, so a paste one layer too wide
-    # would add hundreds.
-    same = count(r.u[.!inside] .== uref[.!inside])
-    @info "The interior: $(count(inside)) points pasted, $same of $(count(.!inside)) " *
-          "outside equal to the solution"
-    @test same ≤ 2200
+    # 2026-11-24, passed if a single entry differed. The potentials' prescribed walls are
+    # the exception: their rate is the absolute hook's, zero for a stationary solution
+    # ("Every state is unified"), so every wall point stays the solution bit for bit, and
+    # they are counted apart, marked by a rate of one at every wall. Measured: none of the
+    # 56914 points outside off the walls equals the solution, against 536 pasted inside, so
+    # a paste one layer too wide would add hundreds; all 4894 wall points outside do.
+    mark = zeros(length(r.u))
+    for i in CV.SEG_A:CV.SEG_Φ
+        CV.launch_wall_rate!(CV.statearray(mark, p.sets, i), p, p.sets[i], Returns(0.0),
+                             Returns(1.0), 1 / 2, true)
+    end
+    wall = mark .== 1
+    same = r.u .== uref
+    off = count(same .& .!wall .& .!inside)
+    on, walls = count(same .& wall .& .!inside), count(wall .& .!inside)
+    @info "The interior: $(count(inside)) points pasted, $off of $(count(.!wall .& .!inside)) " *
+          "outside off the walls equal to the solution, $on of $walls on them"
+    @test off ≤ 100
+    @test walls == 4894 && on == walls
     # Without an interior the evolution reaches the singularity's neighbourhood within a
     # few steps; with the interior in the step limiter alone the stages run there too.
     # Both measured in `bin/curved_stationarity.jl` ("The interior" in `CODE.md`).
