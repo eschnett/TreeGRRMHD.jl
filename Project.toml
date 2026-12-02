@@ -26,7 +26,9 @@ TreeIOHDF5 = "49af10b2-b28a-4989-bafa-527ac30d3246"
 # (EOS-15), with which the recovery skips level 1 in the atmosphere
 # ("Upstream prerequisites" in `CODE.md`). Since step 16 the neutrino rates read the
 # composition on the device (EOS-12, in 2.4.0), with O'Connor–Ott LS220's `μ̂` and `μ_ν`
-# right since 2.4.1.
+# right since 2.4.1. TreeAMR 0.3.3 is the first release with `isunified` and
+# `unified_deviation`, which check that every stored state is unified ("Every state is
+# unified" in `CODE.md`).
 [sources]
 IMEXRungeKutta = {rev = "main", url = "https://github.com/eschnett/IMEXRungeKutta.jl"}
 
@@ -37,6 +39,6 @@ IMEXRungeKutta = "1.4"
 KernelAbstractions = "0.9.42"
 SpacetimeMetrics = "1.7"
 StaticArrays = "1"
-TreeAMR = "0.3"
+TreeAMR = "0.3.3"
 TreeIOHDF5 = "0.2"
 julia = "1.13"

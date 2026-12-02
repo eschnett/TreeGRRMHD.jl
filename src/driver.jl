@@ -186,7 +186,9 @@ end
 The case's solution at time `t` written into the state vector `u` over
 `p.sets`: the exact cell averages of the conserved matter variables (Gauss,
 three points per dimension), and the exact point values of `A_j` at the edges
-and of `Φ̃` at the vertices.
+and of `Φ̃` at the vertices, unified ([`unify_state!`](@ref)): a coarse edge on a
+coarse-fine face takes the mean of its fine edges' values, as every stored state
+holds it.
 """
 function case_state!(u, p::MHDProblem{T,D}, case::MHDCase, t) where {T,D}
     sets = p.sets
@@ -201,6 +203,10 @@ function case_state!(u, p::MHDProblem{T,D}, case::MHDCase, t) where {T,D}
     map_blocks!(potential_kernel!, sets[SEG_Φ], statearray(u, sets, SEG_Φ), case.potential,
                 T(t), p.origins, p.spacings, Val(D), Val(staggers(sets[SEG_Φ])), Val(4))
     p.neutrinos === nothing || fill!(statearray(u, sets, SEG_NU), 0)   # no neutrinos yet
+    # Every state is unified ("Every state is unified" in `CODE.md`): a coarse edge on a
+    # coarse-fine face is the mean of its fine edges, not the potential at its own
+    # point, and across a periodic wrap a point's copies sit at different positions.
+    unify_state!(u, p)
     return u
 end
 
@@ -382,6 +388,12 @@ boundary_at(hook::DirichletBoundary, t) =
     CellBoundary(AllVariables(AbsolutePotentialAt(DirichletAt(hook, t))); wall=:prescribed) :
     CellBoundary(Relative(DirichletAt(hook, t)); wall=:prescribed)
 
+# The prescribed walls' `du`, the hook's rate ([`wall_rates!`](@ref)): the case's
+# potential at `t ∓ δ`, relative or absolute as the hook is.
+wall_rate!(dui, p, s, hook::DirichletBoundary, t, δ) =
+    launch_wall_rate!(dui, p, s, DirichletAt(hook, t - δ), DirichletAt(hook, t + δ), δ,
+                      hook.absolute)
+
 """
     case_boundary(case::MHDCase) -> NTuple{5,DirichletBoundary} or nothing
 
@@ -415,13 +427,12 @@ end
 The volume-weighted L1 norm of `u − uref`, per variable of every evolved
 set, each normalized by the domain volume: the mean absolute error of each
 of the ten cell variables, of each `A_j` and of `Φ̃`. Each point counts
-once, at its primary copy, and `u` is unified first (TreeAMR's `unify!`):
-a block holds both face planes of a vertex-like dimension (TreeAMR 0.3),
-and the integrator carries each copy with its own right-hand side, which
-only the next fill makes one number.
+once, at its primary copy. Both states are read as they are: every state is
+unified ("Every state is unified" in `CODE.md`), so no copy is stale. *(Until
+2026-12-01 it unified a copy of `u` first.)*
 """
 function l1_errors(p::MHDProblem{T,D}, u, uref) where {T,D}
-    diff = unify!(copy(u), p.sets, p.schedules) .- uref
+    diff = u .- uref
     forest = p.sets[SEG_U].forest
     vol = prod(e -> forest.extents[e][2] - forest.extents[e][1], 1:D)
     l1(i, v) = mesh_mapreduce(abs, +, zero(T), p.sets[i], stateview(diff, p.sets, i);
@@ -633,8 +644,8 @@ MP5 ([`default_cfl`](@ref), step 7).
   `ε`, `ε_g` the indicator's floors.
 - `ops_U`, `ops_A`, `ops_Φ` are the operators of the matter, of `A_j` and of
   `Φ̃`, and `ops_W` those of the primitives' ghost fill ([`MHDProblem`](@ref)),
-  `fixup = false` skips `unify!` (the
-  negative control).
+  `fixup = false` skips the fluxes' and the EMFs' `unify!` (the
+  negative control); `du`'s is not skipped ("Every state is unified" in `CODE.md`).
 """
 function evolve!(::Type{T}, case::MHDCase{T,D}, ::Val{D}; N::Integer, t_end, chunk=t_end,
                  cfl=nothing, limiter=nothing, riemann::Symbol=:hlle, ξ=nothing,
@@ -696,7 +707,8 @@ function evolve!(::Type{T}, case::MHDCase{T,D}, ::Val{D}; N::Integer, t_end, chu
         end
         p = build(f)
         # The exact potentials satisfy the walls' condition already: the relative
-        # hook gives `f(x_w) + (f(x_r) − f(x_r)) = f(x_w)` bit for bit.
+        # hook gives `f(x_w) + (f(x_r) − f(x_r)) = f(x_w)` bit for bit. Unified by
+        # `case_state!` ("Every state is unified" in `CODE.md`).
         u = exact_state(p, case, zero(T))
         initial_depth!(p, u, zero(T))      # the neutrinos' `P` and optical depth
         totals0 = conserved_totals(p, u)

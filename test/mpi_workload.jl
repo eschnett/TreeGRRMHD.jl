@@ -65,6 +65,16 @@ function mpi_result!(lines, tag, r)
                         repr(conserved_totals(p, r.u))))
     push!(lines, string(tag, " divB=", repr(max_div_B(p, r.u, r.t)), " ρ_max=",
                         repr(MHD.central_density(p, r.u, r.t))))
+    # Every state is unified ("Every state is unified" in `CODE.md`), over the ranks too:
+    # per set `unified_deviation` (collective, a maximum) within 8 ulp of the set's largest
+    # magnitude, exactly zero but for `A_j`'s coarse copies on a coarse-fine face, which are
+    # the restriction of fine values and round apart. `mpi_tests.jl` asserts it holds.
+    ok = all(eachindex(p.sets)) do i
+        v = stateview(r.u, p.sets, i)
+        scale = MHD.rank_reduce(max, p, isempty(v) ? 0.0 : Float64(maximum(abs, v)))
+        unified_deviation(v, p.sets[i], p.schedules[i]) ≤ 8 * eps(scale)
+    end
+    push!(lines, string(tag, " unified=", ok))
     return r
 end
 

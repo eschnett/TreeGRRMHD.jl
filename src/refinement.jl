@@ -177,9 +177,10 @@ Regrid every field set of `p` as `flags` asks, at time `t`: scatter the
 state `u` into the evolved sets, `regrid!` them all ([`regrid_pairs`](@ref),
 each with its own hook, so that `regrid!`'s fill before its transfer applies
 the complete outer boundary condition), and where the mesh moved,
-[`rebuild`](@ref) the problem, gather the state into a new vector, and run
-the reset once as the step limiter ([`reset_step!`](@ref), which also
-writes the potentials' prescribed low walls into the new state) — so that a
+[`rebuild`](@ref) the problem, gather the state into a new vector through
+a fill of the potentials with their hooks ([`gather_state!`](@ref), so that
+it is unified and its walls are the hooks'), and run
+the reset once as the step limiter ([`reset_step!`](@ref)) — so that a
 newly prolongated conserved state the recovery repairs is repaired in the
 state, and what that injects is
 counted in `X` like any step limiter's write (proposed in step 8, as
@@ -191,8 +192,7 @@ function regrid_state!(p::MHDProblem{T}, u, t; flags, buffer::Integer=0) where {
     moved = regrid!(first(p.sets).forest, regrid_pairs(p, t); flags=flags, buffer=buffer)
     moved || return (; moved, p, u)
     p = rebuild(p)
-    u = statevector(p.sets)
-    gather!(u, p.sets)
+    u = gather_state!(statevector(p.sets), p, t)
     # `X` was resized without transfer, so its tallies start again here; the
     # driver regrids at the start of a chunk, after clearing them anyway.
     clear_tally!(p)

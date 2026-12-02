@@ -479,8 +479,12 @@ rf_refine_wall!(forest) =
     # `regrid!` fills with the hooks, transfers exactly what step 8's first
     # arrangement (a complete fill, then `regrid!` with no hook for the
     # potentials) transfers, bit for bit — a regrid refining the next wall
-    # root. Before the complete condition (step 8's first form, the hook
-    # alone) the transfer was 1.8e−10 off (of 1.2e−2) in the potentials.
+    # root — each state then gathered through a fill with the hooks
+    # (`gather_state!`, "Every state is unified" in `CODE.md`). Before the
+    # complete condition (step 8's first form, the hook alone) the transfer
+    # was 1.8e−10 off (of 1.2e−2) in the potentials; a plain `gather!` after
+    # the transfer, the arrangement before the rule, leaves 18 points of
+    # `A_z` (coarse copies and the refined root's wall row) 2.4e−7 off.
     flags(p) = [block_origin(p.f.U.forest, blockkey(p.f.U, b)) == (0.0, -2.0) ? Refine : Keep
                 for b in 1:nblocks(p.f.U)]
     run() = evolve!(RF_BOX, Val(2); N=8, t_end=1 // 4, limiter=:minmod, refine=rf_refine_wall!)
@@ -516,8 +520,7 @@ rf_refine_wall!(forest) =
                   5)..., RF.regrid_pairs(q, t)[6:end]...)
     regrid!(first(q.sets).forest, old; flags=flags(q))
     q = RF.rebuild(q)
-    uold = statevector(q.sets)
-    gather!(uold, q.sets)
+    uold = RF.gather_state!(statevector(q.sets), q, t)
     clear_tally!(q)
     reset_step!(uold, nothing, q, t)
     @info "Complete boundary condition: one fill is its fixed point $fixed (from NaN $fromnan); " *

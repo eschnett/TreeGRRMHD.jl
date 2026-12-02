@@ -18,6 +18,8 @@
 #      `unify!` on both.
 #   7. `du`: the flux divergence plus the explicit sources for the matter;
 #      `−EMF_j − ∂_j(αΦ − βᵏA_k)` for `A_j`; the gauge equation for `Φ̃`.
+#   8. The prescribed walls' `du`, the hook's rate; `unify!(du)` over every
+#      evolved set ("Every state is unified").
 #
 # The implicit stage solve runs on the owned cells between explicit
 # evaluations and writes only `𝔈` (step 3; "The implicit stage solve"), and
@@ -87,6 +89,31 @@ position from, as TreeAMR's `nodeposition` does.
 """
 block_corners(forest::Forest, ::Type{T}) where {T} =
     collect(zip(block_lows(forest, T), block_bases(forest)))
+
+"""
+    outer_faces(fs::FieldSet) -> Vector{NTuple{D,NTuple{2,Bool}}}
+
+Per block this rank stores, whether its low and its high face along each
+dimension lies on an outer face of the domain, where a boundary hook writes:
+a dimension that is not periodic, at either end of the brick: the block's root at
+that end of the roots (`root_position`) and the block at that end of its root
+(its Morton coordinates at its level). What [`wall_rates!`](@ref) reads to find a
+potential's prescribed walls. Every forest of this package is one brick without
+reflecting or outflow faces, so every non-periodic end is an outer face.
+"""
+function outer_faces(fs::FieldSet{T,D}) where {T,D}
+    forest = fs.forest
+    return map(1:nblocks(fs)) do b
+        k = blockkey(fs, b)
+        r = root_position(forest, k.root)
+        last = (1 << level(k)) - 1
+        ntuple(Val(D)) do d
+            hooked = !forest.periodic[d]
+            (hooked && r[d] == 0 && k.coords[d] == 0,
+             hooked && r[d] == forest.roots[d] - 1 && k.coords[d] == last)
+        end
+    end
+end
 
 @inline cell_staggers(::Val{D}) where {D} = ntuple(_ -> 0, Val(D))
 @inline vertex_staggers(::Val{D}) where {D} = ntuple(_ -> 1, Val(D))
@@ -197,7 +224,9 @@ own): a hook TreeAMR's `fill_ghosts!` takes, or a time-dependent one that
 case's Dirichlet data, [`DirichletBoundary`](@ref) (step 6). `boundary_W` is
 the hook of `W`, by default derived from the matter's
 ([`primitive_boundary`](@ref)). `fixup = false`
-skips the fluxes' `unify!`, the negative control of step 8.
+skips the fluxes' and the EMFs' `unify!`, the negative control of step 8; the
+`unify!(du)` that ends [`rhs!`](@ref) is not skipped ("Every state is unified" in
+`CODE.md`).
 
 The problem also owns the **step cache** *(added 2026-10-24; "The step
 cache" in `CODE.md`)*: a cell set over the owned cells, `G = 0`, of
@@ -236,7 +265,7 @@ default, leaves the choice to the backend. The CPU ignores it, since there the w
 the block ("Precision and devices" in `CODE.md`).
 """
 struct MHDProblem{T,D,FS,ST,SC,OU,OA,OΦ,SW,OW,BW,ISF,ISE,OR,SP,EOS,OPT,PRJ,POL,MOD,MET,BC,
-                  LIM,RS,FC,HO,IN,WG,NUS}
+                  LIM,RS,FC,HO,IN,WG,NUS,OF}
     f::FS
     sets::ST                     # evolved_sets(f): the state vector's segments
     schedules::SC                # one GhostSchedule per evolved set
@@ -269,6 +298,7 @@ struct MHDProblem{T,D,FS,ST,SC,OU,OA,OΦ,SW,OW,BW,ISF,ISE,OR,SP,EOS,OPT,PRJ,POL,
     interior::IN                 # a black hole's interior, or `nothing` (step 9)
     workgroupsize::WG            # the kernels' workgroup on a device, or `nothing` (step 14)
     neutrinos::NUS               # M0's sets and the optical depth, or `nothing` (step 18)
+    outer::OF                    # per block, (low, high) outer per dimension (`outer_faces`)
 end
 
 function MHDProblem(f::MHDFields{D}; eos::EntropyEOS.AbstractEOS, opts, proj, pol,
@@ -351,6 +381,7 @@ function MHDProblem(f::MHDFields{D}; eos::EntropyEOS.AbstractEOS, opts, proj, po
     w = cache.work
     handoff = two_phase ? Handoff(T, backend, (ntuple(d -> size(w, d), D)..., size(w, ndims(w)))) :
               nothing
+    outer = to_backend(backend, outer_faces(f.U))
     return MHDProblem{T,D,typeof(f),typeof(sets),typeof(schedules),typeof(ops_U),
                       typeof(ops_A),typeof(ops_Φ),typeof(schedule_W),typeof(ops_W),typeof(bW),
                       typeof(ischeds_F),
@@ -358,10 +389,10 @@ function MHDProblem(f::MHDFields{D}; eos::EntropyEOS.AbstractEOS, opts, proj, po
                       typeof(eos),typeof(opts),typeof(proj),typeof(pol),typeof(model),
                       typeof(provider),
                       typeof(boundary),limiter,riemann,typeof(cache),typeof(handoff),
-                      typeof(interior),typeof(workgroupsize),typeof(nu)}(
+                      typeof(interior),typeof(workgroupsize),typeof(nu),typeof(outer)}(
         f, sets, schedules, ops_U, ops_A, ops_Φ, schedule_W, ops_W, bW, ischeds_F, ischeds_EMF, origins, spacings,
         eos, opts, proj, pol, model, provider, B̄, T(ξ), st, boundary, fixup, Val(limiter),
-        Val(riemann), cache, Ref(false), handoff, interior, workgroupsize, nu)
+        Val(riemann), cache, Ref(false), handoff, interior, workgroupsize, nu, outer)
 end
 
 """
@@ -395,6 +426,45 @@ makes the state vector from, `statevector(evolved_sets(p))` (added in step
 10).
 """
 evolved_sets(p::MHDProblem) = p.sets
+
+"""
+    unify_state!(u, p::MHDProblem) -> u
+
+Make every copy of every shared point of the state `u` hold the value the fill
+would give it: TreeAMR's `unify!` on the state vector, each evolved set with its
+own schedule ("Every state is unified" in `CODE.md`). **Every state this package
+stores is unified** (TreeAMR's rule, decided by Erik 2026-12-01): [`rhs!`](@ref)
+unifies `du`, and every other writer calls this after it wrote — the initial data
+([`case_state!`](@ref)), the interior's paste, a restart. A cell set has no shared
+point, so only the potentials' copies move: a coarse edge of `A_j` on a coarse-fine
+face takes the mean of its fine edges, a shared vertex of `Φ̃` its primary's value.
+It runs no hook, so a prescribed wall keeps what it holds. TreeAMR's
+`isunified(u, p.sets, p.schedules)` checks it. Collective over a distributed forest.
+Public, not exported.
+"""
+function unify_state!(u, p::MHDProblem)
+    unify!(u, p.sets, p.schedules)
+    return u
+end
+
+"""
+    gather_state!(u, p::MHDProblem, t) -> u
+
+The evolved sets' working arrays gathered into the state vector `u` through a fill
+of the potentials with their hooks at `t` (`fill_potentials!`): the state as
+the fill makes it, unified and with the hooks' values on the prescribed walls. What
+follows a `regrid!` ([`regrid_state!`](@ref), and a coupled script's own regrid):
+TreeAMR's transfer leaves a coarse copy on a coarse-fine face its fine values'
+restriction only to the operators' order, and a refined block's new wall points
+interpolated, and a `unify!` would run no hook (TreeAMR's recipe after `regrid!`;
+"Every state is unified" in `CODE.md`). The matter's cells have no shared point and
+are gathered as the transfer left them. Collective. Public, not exported.
+"""
+function gather_state!(u, p::MHDProblem, t)
+    fill_potentials!(p, t)
+    gather!(u, p.sets)
+    return u
+end
 
 """
     boundary_at(hook, t)
@@ -757,8 +827,9 @@ end
 # edges along `j`. The edge `n` lies between the vertices `n` and `n + e_j`;
 # along a missing direction there is no gradient. Over every own edge, both
 # face planes of a block (TreeAMR 0.3), a wall's included: at an outer face
-# the boundary hook prescribes the wall (`wall = :prescribed`), and every
-# fill overwrites what this writes there.
+# the boundary hook prescribes the wall (`wall = :prescribed`), every fill
+# overwrites it, and `wall_rates!` replaces what this writes there by the
+# hook's rate.
 @kernel function potential_rhs_kernel!(du, @Const(EMFj), @Const(A1), @Const(A2), @Const(A3),
                                        @Const(Φw), @Const(origins), @Const(spacings),
                                        provider, t, ::Val{D}, ::Val{j},
@@ -845,6 +916,42 @@ end
     m = point_metric(provider, tt, x, Val(vertex_staggers(Val(D))), v, b)
     Φ̃ = @inbounds Φw[stored(v, GΦ)..., 1, b]
     @inbounds du[v..., 1, b] = -div / h + gauge_damping(oftype(h, ξ), m, Φ̃)
+end
+
+# A potential's prescribed walls (`wall = :prescribed`): `du` there is the hook's rate,
+# which TreeAMR leaves to the application ("Every state is unified" in `CODE.md`). Over
+# every own point; a point on an outer face along a vertex-like dimension of the set
+# (`C[d] == 1`) is a wall point, and `x_r` is the point one plane in along each such
+# dimension, local `2` or `N`, as TreeAMR's relative hook reads it. The relative hook
+# `f(x_w) + (u(x_r) − f(x_r))` has the rate `du(x_r) + ∂ₜ[f(x_w) − f(x_r)]`, the
+# absolute one `f(x_w)` the rate `∂ₜ f(x_w)`; `∂ₜ` is the centred difference of `flo`
+# and `fhi`, the case's potential at `t ∓ δ`, so exactly zero for a static one. `x_r`
+# lies on no wall, so no thread reads what another writes.
+@kernel function wall_rate_kernel!(du, @Const(outer), @Const(origins), @Const(spacings),
+                                   flo, fhi, inv2δ, absolute::Bool, N::Int, ::Val{D},
+                                   ::Val{C}) where {D,C}
+    I = @index(Global, NTuple)                       # local, own
+    b = I[D + 1]
+    n = ntuple(e -> I[e], Val(D))
+    ob = @inbounds outer[b]
+    s = ntuple(Val(D)) do e
+        C[e] == 1 && n[e] == 1 && ob[e][1] ? 1 : C[e] == 1 && n[e] == N + 1 && ob[e][2] ? -1 : 0
+    end
+    if any(!=(0), s)
+        r = ntuple(e -> n[e] + s[e], Val(D))
+        h = @inbounds spacings[b]
+        o = @inbounds origins[b]
+        xw3 = point_x(o, h, n, Val(C))
+        xw = ntuple(e -> xw3[e], Val(D))
+        if absolute
+            @inbounds du[n..., 1, b] = (fhi(xw) - flo(xw)) * inv2δ
+        else
+            xr3 = point_x(o, h, r, Val(C))
+            xr = ntuple(e -> xr3[e], Val(D))
+            rate = ((fhi(xw) - fhi(xr)) - (flo(xw) - flo(xr))) * inv2δ
+            @inbounds du[n..., 1, b] = du[r..., 1, b] + rate
+        end
+    end
 end
 
 # The implicit stage of Ohm's law at the owned cells (step 3's
@@ -1172,6 +1279,53 @@ function rhs!(du, p::MHDProblem, t; metric=p.provider)
     edge_emfs!(p, t; metric)
     tendencies!(du, p, t; metric)
     m0_rhs!(p.neutrinos, du, p, t; metric)
+    # **Every state is unified** (TreeAMR's rule, Erik 2026-12-01; "Every state is
+    # unified" in `CODE.md`): the prescribed walls' `du` is the hook's rate, and then the
+    # copies of every shared point get one `du`, so that a step, a pointwise linear
+    # combination of states and right-hand sides, keeps a unified state unified.
+    wall_rates!(du, p, t)
+    unify!(du, p.sets, p.schedules)
+    return nothing
+end
+
+"""
+    wall_rates!(du, p::MHDProblem, t) -> du
+
+`du` at the potentials' prescribed walls (`wall = :prescribed`, [`boundary_at`](@ref)):
+the hook's rate, which TreeAMR leaves to the application, written before the
+`unify!(du, …)` that ends [`rhs!`](@ref). For the relative hook, `f(x_w) + (u(x_r) −
+f(x_r))` with `f` the case's potential, it is `du(x_r) + ∂ₜ[f(x_w) − f(x_r)]`, with `x_r`
+the point one plane in along each outer face the wall point lies on, as the hook reads
+it; for the absolute hook of a static potential `∂ₜ f(x_w)`. `∂ₜ` is a centred difference
+of the case's potential at `t ± δ`, `δ = ∛ε · max(1, |t|)`: exactly zero where the
+potential does not depend on `t`, and rounding's `ε/δ` where only the difference does not
+(the shock tubes, `A = A₀ − tE` with the same `E` at both points). Without it the wall's
+state followed the scheme's own `du` and drifted from the hook, which every fill
+overwrites in the working array and nothing overwrites in `u` ("Every state is unified"
+in `CODE.md`). Nothing on a periodic domain. Public, not exported.
+"""
+function wall_rates!(du, p::MHDProblem{T}, t) where {T}
+    p.boundary === nothing && return du
+    tt = T(t)
+    δ = cbrt(eps(T)) * max(one(T), abs(tt))
+    for i in SEG_A:SEG_Φ
+        wall_rate!(statearray(du, p.sets, i), p, p.sets[i], p.boundary[i], tt, δ)
+    end
+    return du
+end
+
+# A potential's hook of another kind: its rate is not known here, so it is refused rather
+# than its walls left to drift.
+wall_rate!(dui, p, s, hook, t, δ) = throw(ArgumentError(
+    "a potential's boundary hook must be a DirichletBoundary, got $(typeof(hook)): " *
+    "TreeAMR leaves `du` at a prescribed wall to the application, the hook's time " *
+    "derivative, and only a DirichletBoundary's is known here (CODE.md, \"Every state is " *
+    "unified\")."))
+
+function launch_wall_rate!(dui, p::MHDProblem{T,D}, s, flo, fhi, δ, absolute) where {T,D}
+    map_blocks!(wall_rate_kernel!, s, dui, p.outer, p.origins, p.spacings, flo, fhi,
+                inv(2δ), absolute, s.forest.N, Val(D), Val(staggers(s));
+                workgroupsize=p.workgroupsize)
     return nothing
 end
 
@@ -1279,9 +1433,12 @@ atmosphere alone: every repaired state is exactly invertible, and is what
 the next right-hand side would recover anyway.
 
 Until TreeAMR 0.3 it also copied the potentials' prescribed low walls into
-`u` after its own fill of `Φ̃` (`walls_to_state!`, step 8); closed blocks
-evolve the wall like any own point, and every fill overwrites it from the
-hook, so nothing is copied ("Boundaries" in `CODE.md`).
+`u` after its own fill of `Φ̃` (`walls_to_state!`, step 8); under closed
+blocks every fill overwrites the wall from the hook, and the right-hand side
+moves `u`'s wall at the hook's rate ([`wall_rates!`](@ref)), so nothing is
+copied ("Boundaries", "Every state is unified" in `CODE.md`). It writes
+matter cells only, which have no shared point, so it leaves a unified state
+unified; the interior's paste, which writes the potentials, unifies after it.
 
 This method counts its writes as the stage limiter's; [`reset_step!`](@ref)
 is the same reset in the step limiter's role.

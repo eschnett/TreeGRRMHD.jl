@@ -45,6 +45,10 @@ function mpi_compare(files)
     amr = only(filter(startswith("ballamr nsteps="), serial))
     @test !occursin("passes=0", amr) && !occursin("nregrids=0", amr)
     @test count(l -> occursin(r"^ball(amr)?( restarted)? sweeps=[1-9]", l), serial) == 3
+    # Every run's final state is unified (`mpi_workload.jl`'s `unified=`; "Every state is
+    # unified" in `CODE.md`); the other groups' lines are the serial ones.
+    unified = filter(l -> occursin(" unified=", l), serial)
+    @test !isempty(unified) && all(l -> endswith(l, " unified=true"), unified)
     # The restarted rotor and ball are the uninterrupted ones, in every group: their state,
     # mesh, steps and counts bit for bit (the ball's `Nν` and `Nτ` too), and their sums to
     # rounding — `totals0` comes from the three-rank group's checkpoint, summed at three

@@ -99,6 +99,9 @@ else
     timed_include("refinement_meshes.jl")
     timed_include("refinement_tests.jl")
     timed_include("refinement_cases_tests.jl")
+    # TreeAMR's rule of 2026-12-01: every state is unified, the prescribed walls' `du` is
+    # the hook's rate, a regrid's state is the fill's. Uses `refinement_meshes.jl`'s `RF`.
+    timed_include("unified_tests.jl")
     # Step 9: analytic curved backgrounds — the Wald solution and the magnetized Bondi
     # flow on a Kerr-Schild hole, with its interior.
     timed_include("curved_tests.jl")
