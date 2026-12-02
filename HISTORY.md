@@ -83,6 +83,7 @@ requirements".
 - [Refinement](#refinement)
 - [Julia version](#julia-version)
 - [Precision and devices](#precision-and-devices)
+- [Multi-patch domains](#multi-patch-domains)
 - [Validation ladder](#validation-ladder)
 - [Open questions](#open-questions)
 - [Known risks](#known-risks)
@@ -6361,6 +6362,97 @@ found and changed:
   `Float64`, 147.7 at `Float32`; the DD2 star's 275.1 at `Float32`; on one laptop thread
   (N = 8) the table makes a right-hand side 4.8 times the polytrope's. What remains is in
   `CODE.md`, "Where a device's step goes".
+
+## Multi-patch domains
+
+**2026-12-01, the matter in the cube only (Erik).** On TreeGH's thirteen-patch ball this
+package evolves its sets — the matter, `𝔈`, `A`, `Φ̃` — in the Cartesian cube, patch 1, and the
+shells hand TreeGH `T_ab = 0`. The alternative was the matter on every patch: a curvilinear
+finite-volume scheme in the shells, the edge-centered `A` and its electromotive force across
+kinked glues that permute the axes, and at least two upstream items (variable maps across a
+glue, and a staggered set that survives one). It was set aside, not ruled out, because a
+binary's matter stays inside a cube of `±60–80 M` through its merger, and the cube keeps the
+scheme as it is. The price is no ejecta, no fields and no magnetosphere beyond the cube. The
+occasion was the star under `H ≡ 0` on a brick, whose Dirichlet faces at `L = 24` and `48`
+reflect the gauge's transient into the star (the study is on the binary's branch,
+`claude/bns-initial-data`); Erik's two fallbacks were faces far away under coarse levels, and
+TreeGH's ball with the star confined to its central box.
+
+**2026-12-02, the first design.** `CODE.md`, "Multi-patch domains (proposed)", was first
+written from that decision, TreeAMR 0.3.3's and TreeMultiPatch 0.1's designs and TreeGH's step
+B5: every set on patch 1 through a restricted field set (AMR-15), the cube's faces as outer
+faces under the brick's Dirichlet hooks, the cube's affine map applied once in the problems'
+per-block geometry, the vertex metric extrapolated beyond the cube's faces, `ADMMatter` zero in
+the shells, and what a coupled script needs of TreeGH there (GH-11). It was never committed
+and nothing of it was built.
+
+**2026-12-02, a new approach (Erik).** The same day Erik asked for the design again, with
+every earlier multi-patch decision for this package set aside. The cube-only design and its
+request AMR-15, a field set on some of a forest's patches, are withdrawn; GH-11 keeps its
+number and is rewritten. `CODE.md`'s section is now the scheme on every patch, proposed and
+not built. What it chose, and against what:
+
+- **Cartesian components at points, integrals on mesh elements.** The cell and vertex sets
+  hold Cartesian tensor components, which TreeAMR interpolates across a kinked glue as scalars,
+  as it does TreeGH's state; `A_d`, `EMF_d` and the fluxes are numbers of logical edges and
+  faces, shared on a glue up to a sign. Set aside: patch-local components with the map in the
+  metric (no free stream, and vectors to turn at every glue); and a Cartesian `A` at the
+  vertices (it needs nothing upstream, and gives up the edge-centred curl).
+- **The mesh through the mapped vertices**: chords, half the diagonals' cross product, the
+  trilinear cell. Over TreeMultiPatch's analytic frame at a face's centre, because the six
+  areas of a cell then sum to zero and a uniform state and a uniform field are exact.
+- **One upstream item that blocks, AMR-16**, the family of sets an axis map permutes. TreeAMR
+  0.3.3's `check_glue_layout` refuses an edge or a face set at a glue that exchanges two axes,
+  for a set that copies and for one that interpolates alike (read in its `src/schedule.jl`),
+  so no staggered set of this package builds a schedule on a ball.
+- **`𝔅` beyond a kinked glue is interpolated as `𝔅`**, in `W`. The alternative weighed was
+  the curl of `A`'s ghosts, interpolated by TreeAMR as a covector, which keeps "`𝔅` is the
+  curl of `A`" in every ghost. The argument against, reasoned and not measured: two patches'
+  solutions differ at a point by their truncation errors, so a
+  difference across the line between own points and interpolated ghosts loses an order, and
+  a curl there is first order. With `𝔅` in `W`, `A`'s ghosts beyond a kinked glue are read
+  by the gauge only, and the covector interpolation became AMR-17, later.
+- **Width 2 for the cells' ghosts across a glue**, bounded by construction but for the half
+  cell beside the source patch's face; the bounded glue is AMR-18.
+- **Reisswig et al. (2013, arXiv:1212.1191)** is the precedent for a finite-volume scheme
+  between interpolated patches. As read on 2026-12-02 (its Sections II.3–II.4): cell-centred,
+  the matter's ghosts between patches by second-order ENO interpolation, the matter in each
+  patch's local basis and turned with Jacobian factors at the interpolation, the spacetime in
+  the global Cartesian basis, refluxing at refinement boundaries and none described between
+  patches.
+
+Its six choices waited for Erik.
+
+**2026-12-02, two designs, and three answers (Erik).** Erik read the every-patch design and
+answered the same day: he has not decided between it and the cube-only design, and asked for
+it to be written up as an alternative. So the decision of 2026-12-01 and the withdrawal above
+are both set aside, and `CODE.md` holds two designs with the choice between them open: what
+they share ("Multi-patch domains (proposed)"), "Multi-patch: the cube only" and "Multi-patch:
+every patch". The cube-only text is the first design's, which had never been committed and
+was rebuilt from the edits of the session that wrote it. AMR-15 is asked again, for that
+design alone; AMR-16 to AMR-19 and MP-1 are the every-patch design's; GH-11 is one request
+for both, the cube-only design's part of it marked. His answers to the six choices:
+
+- **`𝔅` beyond a kinked glue interpolated, not curled: yes** (the every-patch design).
+- **TreeMultiPatch as a dependency: yes.** The answer was to the every-patch design's
+  question. The cube-only design had taken the cube's map from the script as an origin and a
+  scale (`frame = (o, s)`), for the one reason of keeping TreeMultiPatch out of this
+  package's dependencies, and had asked Erik to choose between that and the layout as the
+  keyword. It now takes the layout as the every-patch design does. That is Claude's reading
+  of the answer and not a separate decision of Erik's.
+- **Refinement in affine patches only: yes.** In the cube-only design it holds by
+  construction.
+- **Every set on every patch**: not decided, as above.
+- **`A`'s ghosts beyond a kinked glue, from `W` now and from TreeAMR as a covector later**:
+  Erik asked why in that order. The reason is in `CODE.md`, "Across a glue": the covector
+  needs a variable map across a glue from TreeAMR, a larger request than AMR-16, for ghosts
+  that only the gauge reads, where `W`'s route needs nothing upstream. With that reason
+  before him he answered **yes, from `W`**: AMR-17 stays a later request.
+- **"Vertex-based geometry evaluated in the kernels"**: Erik asked what it meant. It was two
+  questions in one item, now apart: where the areas, chords and volumes come from (the mapped
+  vertices' positions, or the map's derivatives), which is a choice of design and still his;
+  and whether they are stored or recomputed in each kernel, which is a measurement ("Open
+  questions").
 
 ## Validation ladder
 
