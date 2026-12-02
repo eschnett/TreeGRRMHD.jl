@@ -248,9 +248,13 @@ end
 
 const SEG_NU = 6
 
-m0_state(::Nothing, f, ops, backend, eos) = nothing
-function m0_state(c0::M0Leakage, f::MHDFields{D}, ops, backend, eos) where {D}
+m0_state(::Nothing, f, ops, backend, eos, geom) = nothing
+function m0_state(c0::M0Leakage, f::MHDFields{D}, ops, backend, eos, geom) where {D}
     T = eltype(f.U.work)
+    geom isa Cartesian || throw(ArgumentError(
+        "M0Leakage on a forest of patches is rung P7 (PLAN.md, step 31): its outer faces, " *
+        "through which the neutrinos escape, are rung P2's (CODE.md, \"The outer " *
+        "boundary\")"))
     c = placed(c0, T, eos, backend)
     forest = f.U.forest
     any(forest.periodic) && throw(ArgumentError(
@@ -267,7 +271,7 @@ function m0_state(c0::M0Leakage, f::MHDFields{D}, ops, backend, eos) where {D}
 end
 # After a regrid the sets are the same, resized; the schedules and the
 # buffer are new.
-m0_state(s::M0State, f::MHDFields{D}, ops, backend, eos) where {D} =
+m0_state(s::M0State, f::MHDFields{D}, ops, backend, eos, geom) where {D} =
     M0State(s.config, s.Nν, s.Fν, ntuple(d -> UnifySchedule(s.Fν[d]), D),
             s.od === nothing ? nothing : rebuild(s.od), s.hook,
             shifted_buffer(s.config, f, backend))
@@ -299,14 +303,16 @@ end
 # around it, densitized with the face's √γ, carried upwind at the closure's
 # velocity on each side, from that side's fluid velocity and the face
 # metric and position.
-@kernel function m0_flux_kernel!(Fw, @Const(Nw), @Const(Pw), @Const(origins), @Const(spacings),
+@kernel function m0_flux_kernel!(Fw, @Const(Nw), @Const(Pw), @Const(origins),
+                                 @Const(spacings), geom, patches,
                                  provider, t, center, r_core, ::Val{D}, ::Val{d}, ::Val{GF},
                                  ::Val{GN}, ::Val{GP}) where {D,d,GF,GN,GP}
     I = @index(Global, NTuple)
     b = I[D + 1]
     n = ntuple(e -> I[e], Val(D))
     h = @inbounds spacings[b]
-    x = point_x(@inbounds(origins[b]), h, n, Val(face_staggers(Val(D), Val(d))))
+    x = point_position(geom, patches, @inbounds(origins[b]), h, n,
+                       Val(face_staggers(Val(D), Val(d))), b)
     m = point_metric(provider, oftype(h, t), x, Val(face_staggers(Val(D), Val(d))), n, b)
     # The fluid's uⁱ = W vⁱ at the four cells, reconstructed to each side of
     # the face by the same MC as N and 𝓔, so that the neutrinos' velocity is
@@ -342,7 +348,8 @@ end
 # `|d ln(√γ D Yₑ)/dt|` from the emission goes into `X` (its largest in the
 # chunk).
 @kernel function m0_rhs_kernel!(du, duU, Xw, @Const(Pw), Tw, Fs, @Const(origins),
-                                @Const(spacings), model, center, r_core, ::Val{D},
+                                @Const(spacings), geom, patches, model, center, r_core,
+                                ::Val{D},
                                 ::Val{GP}, ::Val{GT}, ::Val{GF}) where {D,GP,GT,GF}
     I = @index(Global, NTuple)
     b = I[D + 1]
@@ -351,7 +358,8 @@ end
     T = typeof(h)
     Pc = read_vars(Pw, stored(n, GP), b, Val(NP))
     m = aux_metric(Pc)
-    x = point_x(@inbounds(origins[b]), h, n, Val(cell_staggers(Val(D))))
+    x = point_position(geom, patches, @inbounds(origins[b]), h, n,
+                       Val(cell_staggers(Val(D))), b)
     cl = m0_closure(m, cell_u(Pc, m), x, center, r_core)
     r = cell_rates(model, Pc)
     on = sources_on(Pc)
@@ -401,7 +409,8 @@ end
 # `Σ a 𝓔★ k_j/χ`, into `U` and into the shifted u★ Ohm's solve then reads
 # (`Sh`, a copy of u★'s matter).
 @kernel function m0_absorb_kernel!(Uw, @Const(Sw), UU, Sh, @Const(Pw), Tw, @Const(origins),
-                                   @Const(spacings), model, center, r_core, γΔt, ::Val{D},
+                                   @Const(spacings), geom, patches, model, center, r_core,
+                                   γΔt, ::Val{D},
                                    ::Val{GP}, ::Val{GT}) where {D,GP,GT}
     I = @index(Global, NTuple)
     b = I[D + 1]
@@ -410,7 +419,8 @@ end
     T = typeof(h)
     Pc = read_vars(Pw, stored(n, GP), b, Val(NP))
     m = aux_metric(Pc)
-    x = point_x(@inbounds(origins[b]), h, n, Val(cell_staggers(Val(D))))
+    x = point_position(geom, patches, @inbounds(origins[b]), h, n,
+                       Val(cell_staggers(Val(D))), b)
     cl = m0_closure(m, cell_u(Pc, m), x, center, r_core)
     r = cell_rates(model, Pc)
     on = sources_on(Pc)
@@ -466,14 +476,16 @@ function m0_rhs!(s::M0State, du, p, t; metric=p.provider)
     ntuple(Val(D)) do d
         Fd = s.Fν[d]
         map_blocks!(m0_flux_kernel!, Fd, Fd.work, s.Nν.work, f.P.work, p.origins,
-                    p.spacings, metric, t, c.center, c.r_core, Val(D), Val(d), Val(Fd.G),
+                    p.spacings, p.geometry, p.patches, metric, t, c.center, c.r_core,
+                    Val(D), Val(d), Val(Fd.G),
                     Val(s.Nν.G), Val(f.P.G); workgroupsize=p.workgroupsize)
         p.fixup && unify!(Fd, s.ischeds[d])
         nothing
     end
     duU = c.feedback ? statearray(du, p.sets, SEG_U) : nothing
     map_blocks!(m0_rhs_kernel!, s.Nν, statearray(du, p.sets, SEG_NU), duU, f.X.work, f.P.work,
-                depth_work(s), map(F -> F.work, s.Fν), p.origins, p.spacings, rate_model(c),
+                depth_work(s), map(F -> F.work, s.Fν), p.origins, p.spacings, p.geometry,
+                p.patches, rate_model(c),
                 c.center, c.r_core, Val(D), Val(f.P.G), depth_G(s), Val(first(s.Fν).G);
                 workgroupsize=p.workgroupsize)
     return nothing
@@ -495,7 +507,8 @@ function m0_stage!(s::M0State, U, ustar, γΔt, p, t)
     end
     map_blocks!(m0_absorb_kernel!, s.Nν, statearray(U, p.sets, SEG_NU),
                 statearray(ustar, p.sets, SEG_NU), UU, Sh, f.P.work, depth_work(s),
-                p.origins, p.spacings, rate_model(c), c.center, c.r_core, γΔt, Val(D), Val(f.P.G),
+                p.origins, p.spacings, p.geometry, p.patches, rate_model(c), c.center,
+                c.r_core, γΔt, Val(D), Val(f.P.G),
                 depth_G(s); workgroupsize=p.workgroupsize)
     return c.feedback ? s.shifted : us
 end
@@ -575,7 +588,8 @@ function neutrino_totals(p, u)
     D = length(s.Fν)
     uN = stateview(u, p.sets, SEG_NU)
     return ntuple(v -> mesh_mapreduce(identity, +, zero(T), s.Nν, uN; vars=v,
-                                      weight=key -> spacing(T, forest, key)^D), Val(NNU))
+                                      weight=key -> geometry_spacing(p.geometry, T, forest,
+                                                                     key)^D), Val(NNU))
 end
 
 # The window of the shell luminosity, `∫ W dr = 1` over `|r − r_L| < width`.
@@ -589,14 +603,16 @@ end
 # at the closure's velocity from the cell's own `uⁱ`, `r̂` the coordinate radial
 # unit vector about the centre.
 @kernel function luminosity_kernel!(Lw, @Const(Nw), @Const(Pw), @Const(origins),
-                                    @Const(spacings), center, r_core, r_L, width, ::Val{D},
+                                    @Const(spacings), geom, patches, center, r_core, r_L,
+                                    width, ::Val{D},
                                     ::Val{GP}) where {D,GP}
     I = @index(Global, NTuple)
     b = I[D + 1]
     n = ntuple(e -> I[e], Val(D))
     h = @inbounds spacings[b]
     T = typeof(h)
-    x = point_x(@inbounds(origins[b]), h, n, Val(cell_staggers(Val(D))))
+    x = point_position(geom, patches, @inbounds(origins[b]), h, n,
+                       Val(cell_staggers(Val(D))), b)
     d = x - center
     r = sqrt(sum(d .* d))
     w = shell_window(r, r_L, width)
@@ -638,8 +654,10 @@ function neutrino_luminosity(p, u; r_L, width)
                     backend=get_backend(s.Nν.work))
     c = s.config
     map_blocks!(luminosity_kernel!, L, L.work, statearray(u, p.sets, SEG_NU), p.f.P.work,
-                p.origins, p.spacings, c.center, c.r_core, T(r_L), T(width), Val(D),
+                p.origins, p.spacings, p.geometry, p.patches, c.center, c.r_core, T(r_L),
+                T(width), Val(D),
                 Val(p.f.P.G); workgroupsize=p.workgroupsize)
     return ntuple(v -> mesh_mapreduce(identity, +, zero(T), L; vars=v,
-                                      weight=key -> spacing(T, forest, key)^D), Val(NNU))
+                                      weight=key -> geometry_spacing(p.geometry, T, forest,
+                                                                     key)^D), Val(NNU))
 end

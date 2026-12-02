@@ -162,20 +162,27 @@ struct MHDFields{D,FU,FA,FΦ,FP,FB,FF,FE,FX}
 end
 
 """
-    mhd_fields(T, forest; G=3, backend=CPU()) -> MHDFields
+    mhd_fields(T, forest; G=3, backend=CPU(), layout=nothing, glue=:copy) -> MHDFields
 
 The field sets of the scheme over `forest`, in the element type `T` and on
 `backend`, with ghost width `G` for every ghosted set (see
 [`MHDFields`](@ref)). Requires `N ≥ 2G + 2` (TreeAMR's invariant for a
 vertex-like dimension), which a staggered set imposes in every dimension.
+
+`layout` *(step 23)*: `nothing` for a brick, or the TreeMultiPatch layout whose forest
+`forest` is, which is checked (`check_layout`); `glue` is how every set takes its
+ghosts across the layout's glues, TreeAMR's `:copy` (the default) or `:interpolate`
+("Across a glue" in `CODE.md`). Pass the same `layout` to [`MHDProblem`](@ref).
 """
 function mhd_fields(::Type{T}, forest::Forest{D}; G::Integer=3,
-                    backend=CPU()) where {T,D}
+                    backend=CPU(), layout=nothing, glue::Symbol=:copy) where {T,D}
+    layout === nothing || TreeMultiPatch.check_layout(layout, forest)
     G ≥ 2 || throw(ArgumentError(
         "the ghosted sets need G ≥ 2: the piecewise-linear reconstruction reads " *
         "two cells beyond a face, and the curl reads one edge beyond a stored face; " *
         "got G = $G. CODE.md's table reserves G = 3 for PPM, WENO-Z and MP5 (step 7)."))
-    fs(nvars, g, c) = FieldSet{T}(forest, nvars; G=g, centering=c, backend=backend)
+    fs(nvars, g, c) = FieldSet{T}(forest, nvars; G=g, centering=c, glue=glue,
+                                   backend=backend)
     vD = Val(D)
     U = fs(NU, G, cellcentered(D))
     # The potentials. A block owns both face planes of a vertex-like
