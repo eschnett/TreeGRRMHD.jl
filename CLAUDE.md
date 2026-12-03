@@ -90,9 +90,9 @@ julia --project=. -e 'using Pkg; Pkg.test(; julia_args = ["--check-bounds=yes"])
 
 At 1.13 `Pkg.test()` runs with bounds checks at `auto`, so the third run
 is not the first (`CODE.md`, "Julia version"). Each full run takes roughly
-15–40 minutes on Symmetry's AMD nodes, side by side as
-`jobs/full-suite.toml` runs them (at four threads the shortest, with bounds
-checks the longest, Zen 2 nodes the slowest; `HISTORY.md`, "The test
+40–70 minutes on Trillium's nodes, and longer on Symmetry's AMD nodes, side
+by side as `jobs/full-suite.toml` runs them (at four threads the shortest,
+with bounds checks the longest, Zen 2 nodes the slowest; `HISTORY.md`, "The test
 suite", has the measurements). The log names every upstream ID still probed as waiting;
 grep it for `waiting:` (a landed item guaranteed by `[compat]` has no
 probe, so `landed:` should not appear).

@@ -6865,7 +6865,8 @@ an **(open)** above.
   metric's gradient converges towards fourth order (3.17, 3.75).
   `test/mapped_cells_tests.jl`; the measurements in [HISTORY.md, "Multi-patch
   domains"](HISTORY.md#multi-patch-domains). `bin/bitwise_compare.jl` still
-  holds every case to `main` (6c692ba) bit for bit; the suite, 43485 tests,
+  holds every case to `main` (6c692ba) bit for bit, a right-hand side
+  allocating the same bytes as at P1a; the suite, 47980 tests,
   passes whole at one and four threads, with bounds checks and from a clean
   checkout (HISTORY.md, "The test suite").
 - **P2, the annulus.** The same on `PolarAnnulus`, whose glue copies: a

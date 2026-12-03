@@ -6737,7 +6737,13 @@ Trillium, "The test suite"):
 - **P0 still holds.** `bin/bitwise_compare.jl` against step 24 (9ce49dc) on the laptop:
   every `du` and state of the four cases equal to the bit, a right-hand side allocating
   the same bytes (97168, 122096, 2208528, 2691136 on aarch64): the curl's and the charge's
-  new `origins` argument is `nothing` on the brick.
+  new `origins` argument is `nothing` on the brick. On Trillium, in the suite's job
+  (3008060, AMD EPYC 9655, the same CPU type as step 24's job 3007392), against `main`
+  (6c692ba): every `du` and state of the four cases equal to the bit, and a right-hand
+  side allocating 183200, 285696, 4362304 and 4989104 bytes (Balsara 1, the rotor, the
+  Cowling star with the vertex metric, the star with M0's neutrinos), step 24's bytes on
+  Trillium to the byte; `main` 183200, 285696, 4361296 and 4989104, the vertex metric's
+  1008 bytes more since P1a.
 
 **The tests' bounds, set before the measurement and changed after it** (this step's own
 assertions, before any commit): the wave rates had been asserted at 1.6 on every pair of
@@ -8408,4 +8414,33 @@ on the laptop at one thread. The quick tier of the whole suite, one thread,
 `--check-bounds=yes`, on Trillium (job 3007792 on tri0001, AMD EPYC 9655, Julia 1.13.4):
 43359 tests passing and 20 left out, 26m53s, the file 73 s of it. The full tier is as on
 the step's run, 43485 tests.
+
+**2026-12-03, step 25.** At 5d472c1 (the mapped fields, rung P1b; run as 5f3afc0, whose
+tree differs only in `CODE.md` and `HISTORY.md`): **47980 tests, every run passing
+whole** with the tables, on Trillium (job 3008060 on tri0288, AMD EPYC 9655, `compute`,
+Julia 1.13.4; Symmetry's AMD nodes were allocated or reserved, and the job started after
+hours behind a maintenance drain) — side by side on one node:
+
+```
+Test Summary: |  Pass  Total      Time
+TreeGRRMHD.jl | 47980  47980  58m04.3s
+TreeGRRMHD.jl | 47980  47980  38m34.9s
+TreeGRRMHD.jl | 47980  47980  66m44.6s
+TreeGRRMHD.jl | 47980  47980  38m28.5s
+```
+
+at one thread, at four, with `--check-bounds=yes`, and the clean-checkout check at four
+threads (the commit's `git archive`, resolved afresh on a login node without a
+`Manifest.toml`, its test environment run by `test/runtests.jl` in the job): 58m13s,
+38m43s, 66m53s and 38m37s of wall time, against step 24's 37m38s, 29m08s, 45m34s and
+30m00s on the same CPU type. The 4495 tests more are `test/mapped_fields_tests.jl`'s 4496
+and one refusal fewer in `mapped_cells_tests.jl`. The time more is these two files:
+`mapped_fields_tests.jl` took 812, 464 and 869 s (one thread, four, bounds checks), and
+`mapped_cells_tests.jl` 850, 391 and 931 s against step 24's 419, 290 and 515 s, its
+tests unchanged but for that refusal (not measured apart; presumably the fields' half,
+which now runs through the mapped arithmetic on its non-affine blocks). The one-thread and bounds-checked runs now exceed
+an hour, `debug`'s and `amddebugq`'s limit. The log names `waiting: AMR-20` and
+`AMR-21 waiting`. The MPI workload took 177–202 s. `bin/bitwise_compare.jl` in the same
+job, against `main` (6c692ba): every `du` and state of the four cases equal to the bit,
+a right-hand side allocating step 24's bytes ("Multi-patch domains", step 25).
 
