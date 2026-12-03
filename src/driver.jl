@@ -175,15 +175,49 @@ end
     return gauss3_average(f₋, f₀, f₊)
 end
 
+@inline gauss3_weight(::Type{T}, q::Int) where {T} = q == 2 ? T(8 // 18) : T(5 // 18)
+
+"""
+    case_cell_average(geom, patches, o, h, n, b, fields, eos, provider, t) -> NTuple{10}
+
+The case's conserved state averaged over the cell `n` of block `b`: the three-point
+Gauss rule along each dimension around the cell's centre ([`cell_average`](@ref)) on a
+brick and an affine patch; on a non-affine patch (step 24) the `3ᴰ`-point tensor rule
+over the mapped cell, each node at its mapped position and weighted by `|𝒥|` there,
+`Σ w 𝒥 U / Σ w 𝒥`, written as the centre's value plus the weighted differences so that
+a uniform state is its own average bit for bit ("The scheme on a mapped patch" in
+`CODE.md`, positions).
+"""
+@inline function case_cell_average(geom, patches, o, h::T, n::NTuple{D,Int}, b, fields,
+                                   eos, provider, t) where {T,D}
+    xc = point_position(geom, patches, o, h, n, Val(cell_staggers(Val(D))), b)
+    brick_block(geom, patches, b) &&
+        return cell_average(fields, eos, provider, xc, t, h, Val(D))
+    p = block_patch(patches, b)
+    ζc = point_x(o, h, n, Val(cell_staggers(Val(D))))
+    f₀ = case_cons(fields, eos, provider, xc, t)
+    acc = ntuple(_ -> zero(T), Val(NU))
+    W = zero(T)
+    for k in 0:(3^D - 1)
+        qs = ntuple(e -> (k ÷ 3^(e - 1)) % 3 + 1, Val(D))
+        w = prod(ntuple(e -> gauss3_weight(T, qs[e]), Val(D)))
+        ζ = ζc + SVector(ntuple(e -> e ≤ D ? gauss3_node(h, qs[e]) : zero(T), Val(3)))
+        wJ = w * abs(det3(chart_J(geom, p, ζ, Val(D))))
+        f = case_cons(fields, eos, provider, chart_position(geom, p, ζ, Val(D)), t)
+        W += wJ
+        acc = ntuple(v -> @inbounds(acc[v] + wJ * (f[v] - f₀[v])), Val(NU))
+    end
+    return ntuple(v -> @inbounds(f₀[v] + acc[v] / W), Val(NU))
+end
+
 @kernel function cell_average_kernel!(uU, fields, eos, provider, t, @Const(origins),
                                       @Const(spacings), geom, patches, ::Val{D}) where {D}
     I = @index(Global, NTuple)                       # local, owned
     b = I[D + 1]
     n = ntuple(e -> I[e], Val(D))
     h = @inbounds spacings[b]
-    xc = point_position(geom, patches, @inbounds(origins[b]), h, n,
-                        Val(cell_staggers(Val(D))), b)
-    acc = cell_average(fields, eos, provider, xc, oftype(h, t), h, Val(D))
+    acc = case_cell_average(geom, patches, @inbounds(origins[b]), h, n, b, fields, eos,
+                            provider, oftype(h, t))
     @inbounds for v in 1:NU
         uU[n..., v, b] = acc[v]
     end
@@ -227,6 +261,14 @@ function case_state!(u, p::MHDProblem{T,D}, case::MHDCase, t) where {T,D}
                 T(t), p.origins, p.spacings, p.geometry, p.patches, Val(D),
                 Val(staggers(sets[SEG_Φ])), Val(4))
     p.neutrinos === nothing || fill!(statearray(u, sets, SEG_NU), 0)   # no neutrinos yet
+    # A field on a non-affine patch is step 25's (rung P1b): refused, from the largest
+    # potential and electric field over every rank's points (collective).
+    if nonaffine_blocks(p.geometry, sets[SEG_U].forest)
+        peak(i, vars) = mesh_mapreduce(abs, max, zero(T), sets[i], stateview(u, sets, i);
+                                       vars, primaries=i == SEG_U ? nothing : false)
+        field = max(peak(SEG_U, U_E:(U_E + 2)), maximum(i -> peak(i, 1), SEG_A:SEG_Φ))
+        check_mapped_fields(p.geometry, sets[SEG_U].forest; potential=field)
+    end
     # Every state is unified ("Every state is unified" in `CODE.md`): a coarse edge on a
     # coarse-fine face is the mean of its fine edges, not the potential at its own
     # point, and across a periodic wrap a point's copies sit at different positions.
@@ -419,6 +461,56 @@ wall_rate!(dui, p, s, hook::DirichletBoundary, t, δ) =
                       hook.absolute)
 
 """
+    MappedBoundary(hook, layout)
+
+A boundary hook on a forest of patches (step 24, "The scheme on a mapped patch" in
+`CODE.md`, positions): the [`DirichletBoundary`](@ref) `hook` handed the physical
+position `chart_map(layout, ξ, p)` of TreeAMR's logical position `ξ` on the ghost's
+patch `p`, through TreeAMR's `WithPatch`. [`case_boundary`](@ref) wraps every hook of a
+case on a layout so. The matter's, the primitives' and an absolute potential's take the
+patch; TreeAMR 0.3.3's relative hook does not, and a relative potential's hook on a
+layout is refused, waiting for AMR-21. Until rung P2 (step 26) a layout's forest has no
+outer face, so no hook runs there.
+"""
+struct MappedBoundary{H,L}
+    hook::H
+    layout::L
+end
+
+# A position callback of logical `ξ` on patch `p`: `f` at the mapped point.
+struct MappedAt{F,L}
+    f::F
+    layout::L
+end
+@inline function (m::MappedAt)(ξ::NTuple{D,T}, p, δ) where {D,T}
+    x = TreeAMR.chart_map(m.layout, ξ, p)
+    return m.f(ntuple(e -> T(x[e]), Val(D)), δ)
+end
+
+Adapt.adapt_structure(to, m::MappedBoundary) =
+    MappedBoundary(Adapt.adapt(to, m.hook), m.layout)
+Adapt.@adapt_structure MappedAt
+
+boundary_at(m::MappedBoundary{<:DirichletBoundary{:U}}, t) =
+    CellBoundary(WithPatch(AllVariables(MappedAt(DirichletAt(m.hook, t), m.layout))))
+boundary_at(m::MappedBoundary{<:DirichletBoundary{:W}}, t) =
+    CellBoundary(WithPatch(AllVariables(MappedAt(DirichletAt(m.hook, t), m.layout))))
+function boundary_at(m::MappedBoundary{<:DirichletBoundary}, t)
+    m.hook.absolute || throw(ArgumentError(
+        "a potential's relative hook on a forest of patches needs the ghost's patch to " *
+        "map its position, and TreeAMR's relative form takes a position alone (waiting: " *
+        "AMR-21); a static potential's absolute hook takes it (CODE.md, \"Requests " *
+        "still waiting\")"))
+    return CellBoundary(WithPatch(AllVariables(MappedAt(AbsolutePotentialAt(
+                            DirichletAt(m.hook, t)), m.layout))); wall=:prescribed)
+end
+
+primitive_boundary(m::MappedBoundary) = MappedBoundary(primitive_boundary(m.hook), m.layout)
+
+# The walls' positions are the kernel's own, physical through the geometry provider.
+wall_rate!(dui, p, s, m::MappedBoundary, t, δ) = wall_rate!(dui, p, s, m.hook, t, δ)
+
+"""
     case_boundary(case::MHDCase) -> NTuple{5,DirichletBoundary} or nothing
 
 `nothing` for a case periodic in every dimension, and otherwise one
@@ -442,7 +534,10 @@ function case_boundary(case::MHDCase; static_potential::Bool=case.static_potenti
                                    absolute=static_potential)
     mk(R) = DirichletBoundary{R}(nothing, case.potential, nothing, nothing;
                                  absolute=static_potential)
-    return (matter, mk(1), mk(2), mk(3), mk(4))
+    hooks = (matter, mk(1), mk(2), mk(3), mk(4))
+    # On a layout each hook maps TreeAMR's logical position through the atlas (step 24).
+    case.layout === nothing && return hooks
+    return map(h -> MappedBoundary(h, case.layout), hooks)
 end
 
 """
@@ -459,7 +554,12 @@ function l1_errors(p::MHDProblem{T,D}, u, uref) where {T,D}
     diff = u .- uref
     forest = p.sets[SEG_U].forest
     vol = domain_volume(p.geometry, p, forest)
-    l1(i, v) = mesh_mapreduce(abs, +, zero(T), p.sets[i], stateview(diff, p.sets, i);
+    # The cells' differences weighted by their volumes (step 24); the points of the
+    # potentials by the block's `hᴰ` alone, the fields' half of a mapped patch being step
+    # 25's.
+    seg(i) = i == SEG_U ? cell_weighted(p, p.sets[i], stateview(diff, p.sets, i)) :
+             stateview(diff, p.sets, i)
+    l1(i, v) = mesh_mapreduce(abs, +, zero(T), p.sets[i], seg(i);
                               vars=v,
                               weight=key -> geometry_spacing(p.geometry, T, forest, key)^D,
                               primaries=true) / T(vol)
@@ -468,12 +568,19 @@ function l1_errors(p::MHDProblem{T,D}, u, uref) where {T,D}
 end
 
 # The domain's volume: the brick's extents, or on a layout's forest the sum of its
-# owned cells' `hᴰ` (step 23; on an affine patch, the only kind rung P0 runs on).
+# owned cells' `V hᴰ` (step 23; `V` from step 24, 1 on an affine patch).
 domain_volume(::Cartesian, p::MHDProblem{T,D}, forest) where {T,D} =
     prod(e -> forest.extents[e][2] - forest.extents[e][1], 1:D)
-domain_volume(g::Mapped, p::MHDProblem{T,D}, forest) where {T,D} =
-    mesh_mapreduce(_ -> one(T), +, zero(T), p.sets[SEG_U]; vars=1,
-                   weight=key -> geometry_spacing(g, T, forest, key)^D)
+function domain_volume(g::Mapped, p::MHDProblem{T,D}, forest) where {T,D}
+    U = p.sets[SEG_U]
+    nonaffine_blocks(g, forest) ||
+        return mesh_mapreduce(_ -> one(T), +, zero(T), U; vars=1,
+                              weight=key -> geometry_spacing(g, T, forest, key)^D)
+    w = statevector(U)
+    fill!(w, one(T))
+    return mesh_mapreduce(identity, +, zero(T), U, cell_weighted(g, p, U, w); vars=1,
+                          weight=key -> geometry_spacing(g, T, forest, key)^D)
+end
 
 """
     central_density(p::MHDProblem, u, t; metric = p.provider) -> ρ

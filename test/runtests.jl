@@ -107,6 +107,11 @@ else
     # Uses `recovery_states.jl`'s `rec_allocations`.
     timed_include("helpers/affine_box.jl")
     timed_include("geometry_tests.jl")
+    # Step 24, rung P1a: the cells on a mapped patch — a brick under a smooth periodic
+    # displacement (`helpers/wavy_box.jl`, a layout for the tests only), with no field.
+    # Uses `recovery_states.jl`'s `rec_allocations`.
+    timed_include("helpers/wavy_box.jl")
+    timed_include("mapped_cells_tests.jl")
     # Step 9: analytic curved backgrounds — the Wald solution and the magnetized Bondi
     # flow on a Kerr-Schild hole, with its interior.
     timed_include("curved_tests.jl")

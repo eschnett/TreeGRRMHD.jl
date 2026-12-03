@@ -69,22 +69,29 @@ bits_equal(a, b) = size(a) == size(b) && reinterpret(UInt64, a) == reinterpret(U
         @test rec_allocations(GEO.face_area, g, patches, o, h, n, Val(1), 1) == 0
     end
     # The scale of a layout: its affine patch's (the ball's cube, `2Lc/n`), 1 without one
-    # (the annulus); on a non-affine patch every query is rung P1's, NaN until step 24.
+    # (the annulus); the per-block branch takes the cube's constants and a shell's mapped
+    # numbers (rung P1, step 24; `mapped_cells_tests.jl`), never the other's.
     ball = SevenPatchBall(1.0, 4.0, (4, 2))
     @test GEO.layout_scale(ball) === 0.5
     @test GEO.layout_scale(PolarAnnulus(1.0, 2.0, (4, 2))) === 1.0
     g = GEO.geometry(Float64, ball)
     @test isbits(g) && sizeof(g) ≤ 64
-    @test GEO.cell_volume(g, Int32[1, 2], o, h, n, 1) === 1.0
-    @test isnan(GEO.cell_volume(g, Int32[1, 2], o, h, n, 2))
-    @test all(isnan, GEO.point_position(g, Int32[1, 2], o, h, n, vc, 2))
+    o3, n3, vc3 = ((0.25, -0.5, 0.5), (3, 5, 1)), (2, 7, 3), Val((1, 0, 0))
+    @test GEO.cell_volume(g, Int32[1, 2], o3, h, n3, 1) === 1.0
+    @test GEO.point_position(g, Int32[1, 2], o3, h, n3, vc3, 1) ==
+          GEO.point_x(o3, h, n3, vc3)
+    @test GEO.brick_block(g, Int32[1, 2], 1) && !GEO.brick_block(g, Int32[1, 2], 2)
+    ζ = GEO.point_x(o3, h, n3, vc3)
+    @test GEO.point_position(g, Int32[1, 2], o3, h, n3, vc3, 2) ≈
+          collect(TreeAMR.chart_map(ball, Tuple(ζ ./ 0.5), 2))
+    @test GEO.cell_volume(g, Int32[1, 2], o3, h, n3, 2) > 0
 end
 
 @testset "A layout the scheme cannot run on yet is refused, saying why" begin
-    # Guards `check_geometry`: a forest with a block on a non-affine patch (rung P1, step
-    # 24) or with an outer face (whose hooks would read TreeAMR's logical positions; rung
-    # P2, step 26) running silently with wrong positions; a layout case refining or
-    # checkpointing before rung P5; and neutrinos on a layout before rung P7.
+    # Guards `check_geometry`: a forest with an outer face (the walls and hooks of a
+    # forest of patches are rung P2's, step 26; the annulus has two) running silently; a
+    # layout case refining or checkpointing before rung P5; and neutrinos on a layout
+    # before rung P7. (Until step 24 a non-affine patch was refused too.)
     case = geo_case2()
     annulus = PolarAnnulus(1.0, 2.0, (4, 2))
     fa = layout_forest(Float64, annulus; N=8)

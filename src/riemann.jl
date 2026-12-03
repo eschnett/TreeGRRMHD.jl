@@ -39,25 +39,30 @@ UCT–HLL EMF puts on `𝔅` ([`uct_hll_emf`](@ref)).
 Both are consistent: with `L == R` each returns [`physical_flux`](@ref) of
 that state, exactly for `:llf` and to rounding for `:hlle`. See "Riemann
 solver" in `CODE.md`.
+
+With a covector `n::SVector{3}` in place of `Val(d)` (step 24), the flux through a
+mapped face, `F̂ = nᵢFⁱ`, with the light cone of `n`: the speeds and the flux scale with
+`n` alike, so the dissipation acts on `U_R − U_L` as on a brick ("The scheme on a
+mapped patch" in `CODE.md`).
 """
 @inline function riemann_flux(::Val{:llf}, m::Metric3{T}, L::Tuple, R::Tuple,
-                              ::Val{d}) where {T,d}
-    λm, λp = light_cone(m, Val(d))
+                              dir) where {T}
+    λm, λp = light_cone(m, dir)
     λ = max(abs(λm), abs(λp))
-    F_L = physical_flux(m, L..., Val(d))
-    F_R = physical_flux(m, R..., Val(d))
+    F_L = physical_flux(m, L..., dir)
+    F_R = physical_flux(m, R..., dir)
     U_L, U_R = L[1], R[1]
     return ntuple(v -> @inbounds((F_L[v] + F_R[v] - λ * (U_R[v] - U_L[v])) / 2), Val(NU))
 end
 
 @inline function riemann_flux(::Val{:hlle}, m::Metric3{T}, L::Tuple, R::Tuple,
-                              ::Val{d}) where {T,d}
-    s_L, s_R = light_cone(m, Val(d))
-    F_L = physical_flux(m, L..., Val(d))
+                              dir) where {T}
+    s_L, s_R = light_cone(m, dir)
+    F_L = physical_flux(m, L..., dir)
     # A superluminal shift: every wave leaves through one side, and the face
     # sees one state alone.
     s_L ≥ zero(T) && return F_L
-    F_R = physical_flux(m, R..., Val(d))
+    F_R = physical_flux(m, R..., dir)
     s_R ≤ zero(T) && return F_R
     U_L, U_R = L[1], R[1]
     return ntuple(v -> @inbounds((s_R * F_L[v] - s_L * F_R[v] +
@@ -73,7 +78,9 @@ The fluid's acoustic characteristic speeds along `d` in the 3+1 metric `m`
 
     λ± = α/(1 − v²c²) [vᵈ(1 − c²) ± c √((1 − v²)(γ^{dd}(1 − v²c²) − vᵈvᵈ(1 − c²)))] − βᵈ
 
-within the light cone, which they reach as `c → 1` (added in step 10).
+within the light cone, which they reach as `c → 1` (added in step 10). With a covector
+`n` in place of `Val(d)` (step 24), `vᵈ → vⁱnᵢ`, `βᵈ → βⁱnᵢ` and `γ^{dd} → γ^{ij}nᵢnⱼ`:
+the speeds through a mapped face, which scale with `n` as the flux does.
 """
 @inline function fluid_speeds(m::Metric3{T}, prim::Tuple, ::Val{d}) where {T,d}
     v = prim_v(prim)
@@ -85,6 +92,18 @@ within the light cone, which they reach as `c → 1` (added in step 10).
     root = sqrt(c² * max(disc, zero(T)))
     β = @inbounds m.β[d]
     return m.α * (vd * (1 - c²) - root) / den - β, m.α * (vd * (1 - c²) + root) / den - β
+end
+
+@inline function fluid_speeds(m::Metric3{T}, prim::Tuple, n::SVector{3,T}) where {T}
+    v = prim_v(prim)
+    c² = clamp(prim_cs²(prim), zero(T), one(T))
+    v² = dot_up(m, v, v)
+    vn = sum(v .* n)
+    den = 1 - v² * c²
+    disc = (1 - v²) * (dot_down(m, n, n) * den - vn * vn * (1 - c²))
+    root = sqrt(c² * max(disc, zero(T)))
+    βn = sum(m.β .* n)
+    return m.α * (vn * (1 - c²) - root) / den - βn, m.α * (vn * (1 - c²) + root) / den - βn
 end
 
 # One variable's HLLE flux with the signal speeds `s_L ≤ s_R`.
@@ -105,13 +124,13 @@ where the light cone's dissipation is largest against the flow's. With
 `L == R` it is [`physical_flux`](@ref) to rounding.
 """
 @inline function riemann_flux(::Val{:hlle_split}, m::Metric3{T}, L::Tuple, R::Tuple,
-                              ::Val{d}) where {T,d}
-    c_L, c_R = light_cone(m, Val(d))
-    l₋, l₊ = fluid_speeds(m, L[2], Val(d))
-    r₋, r₊ = fluid_speeds(m, R[2], Val(d))
+                              dir) where {T}
+    c_L, c_R = light_cone(m, dir)
+    l₋, l₊ = fluid_speeds(m, L[2], dir)
+    r₋, r₊ = fluid_speeds(m, R[2], dir)
     f_L, f_R = min(l₋, r₋), max(l₊, r₊)
-    F_L = physical_flux(m, L..., Val(d))
-    F_R = physical_flux(m, R..., Val(d))
+    F_L = physical_flux(m, L..., dir)
+    F_R = physical_flux(m, R..., dir)
     U_L, U_R = L[1], R[1]
     return ntuple(Val(NU)) do v
         fluid = v == U_D || v == U_DYE || v == U_DS

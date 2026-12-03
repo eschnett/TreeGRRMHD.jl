@@ -578,7 +578,7 @@ resume_neutrinos!(p, u, t; metric=p.provider) =
     neutrino_totals(p::MHDProblem, u) -> NTuple{6}
 
 `Σ N` and `Σ 𝓔` of ν_e, ν̄_e, ν_x over the owned cells, volume-weighted (the
-`N, 𝓔` order of `Nν`), as `conserved_totals` sums the matter.
+`N, 𝓔` order of `Nν`), as `conserved_totals` sums the matter, `Σ V hᴰ`.
 """
 function neutrino_totals(p, u)
     s = p.neutrinos
@@ -586,7 +586,7 @@ function neutrino_totals(p, u)
     T = eltype(s.Nν.work)
     forest = s.Nν.forest
     D = length(s.Fν)
-    uN = stateview(u, p.sets, SEG_NU)
+    uN = cell_weighted(p, s.Nν, stateview(u, p.sets, SEG_NU))
     return ntuple(v -> mesh_mapreduce(identity, +, zero(T), s.Nν, uN; vars=v,
                                       weight=key -> geometry_spacing(p.geometry, T, forest,
                                                                      key)^D), Val(NNU))
