@@ -401,9 +401,15 @@ end
     # the Cartesian `∂_j = K^a_j ∂_a`, with `K` at the cell.
     K = inverse_jacobian(p.geometry, p.patches, @inbounds(p.origins[b]), h, n,
                          Val((0, 0, 0)), b)
-    dj(j) = @inbounds K[1, j] * d1 + K[2, j] * d2 + K[3, j] * d3
-    return gradient_from_adm(v, (dj(1), dj(2), dj(3)))
+    return gradient_from_adm(v, contract_K(K, d1, d2, d3))
 end
+
+# `∂_j = K^a_j ∂_a` for the three `j`. A function rather than a closure: `d1 … d3` are
+# assigned twice above, and a closure over them would box them on every path.
+@inline contract_K(K, d1, d2, d3) =
+    @inbounds (K[1, 1] * d1 + K[2, 1] * d2 + K[3, 1] * d3,
+               K[1, 2] * d1 + K[2, 2] * d2 + K[3, 2] * d3,
+               K[1, 3] * d1 + K[2, 3] * d2 + K[3, 3] * d3)
 
 """
     gradient_from_adm(v, (∂₁v, ∂₂v, ∂₃v)) -> MetricGradient

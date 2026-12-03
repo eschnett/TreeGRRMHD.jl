@@ -207,6 +207,12 @@ end
     @test bits_equal(Array(vl.spacings), Array(vb.spacings))
     mb = GEO.vertex_metric!(vb, SampledADM(case.provider.metric, vb, 0.0), 0.0)
     ml = GEO.vertex_metric!(vl, SampledADM(case.provider.metric, vl, 0.0), 0.0)
+    # The gradient in a kernel allocates nothing, on the brick and under the atlas (step
+    # 24 found a closure that boxed its derivatives on every path, 13 times the right-hand
+    # side's launches).
+    x3 = SVector(1.1, 0.1, 0.1)
+    @test rec_allocations(GEO.metric_gradient, mb, 0.0, x3, Val((0, 0, 0)), (3, 3, 3), 1) == 0
+    @test rec_allocations(GEO.metric_gradient, ml, 0.0, x3, Val((0, 0, 0)), (3, 3, 3), 1) == 0
     wb, wl = Array(vb.M.work), Array(vl.M.work)
     G = vl.M.G[1]
     bases = [last(c) for c in Array(vl.origins)]

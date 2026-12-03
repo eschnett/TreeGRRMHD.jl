@@ -205,10 +205,17 @@ a uniform state is its own average bit for bit ("The scheme on a mapped patch" i
         wJ = w * abs(det3(chart_J(geom, p, ζ, Val(D))))
         f = case_cons(fields, eos, provider, chart_position(geom, p, ζ, Val(D)), t)
         W += wJ
-        acc = ntuple(v -> @inbounds(acc[v] + wJ * (f[v] - f₀[v])), Val(NU))
+        acc = weighted_difference(acc, wJ, f, f₀)
     end
-    return ntuple(v -> @inbounds(f₀[v] + acc[v] / W), Val(NU))
+    return weighted_mean(f₀, acc, W)
 end
+
+# Functions rather than closures: `acc` and `W` are assigned in the loop, and a closure
+# over them would box them (an allocation in a kernel, and no kernel on a device).
+@inline weighted_difference(acc::NTuple{N}, w, f, f₀) where {N} =
+    ntuple(v -> @inbounds(acc[v] + w * (f[v] - f₀[v])), Val(N))
+@inline weighted_mean(f₀::NTuple{N}, acc, W) where {N} =
+    ntuple(v -> @inbounds(f₀[v] + acc[v] / W), Val(N))
 
 @kernel function cell_average_kernel!(uU, fields, eos, provider, t, @Const(origins),
                                       @Const(spacings), geom, patches, ::Val{D}) where {D}

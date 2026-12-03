@@ -10,9 +10,9 @@
 using TreeMultiPatch: SevenPatchBall, layout_forest
 using SpacetimeMetrics: KerrSchild, Minkowski, boost
 using StaticArrays: SVector
-import EntropyEOS
 
 const MC = TreeGRRMHD
+const MC_EOS = TreeGRRMHD.EntropyEOS
 const MC_GAS = MC.case_gas(Float64, 5 // 3)
 
 # A plane wave on the ideal gas, with no field, on the box `[0, 1]ᴰ`: `k` the wave
@@ -21,7 +21,10 @@ const MC_GAS = MC.case_gas(Float64, 5 // 3)
 # uniform pressure `p₀`, an exact solution at any amplitude; the sound wave is the linear
 # acoustic wave about a fluid at rest, `ρ = ρ₀(1 + A sin φ)`, `v = c_s A sin φ k̂`,
 # isentropic, `φ = k·x − c_s|k|t`, `c_s² = Γp₀/(ρ₀h₀)`, exact to `O(A²)`. `A = 0` is a
-# uniform flow. In the gas's entropy window for `p₀ = ρ₀ = 1` and `A ≤ 1/10`.
+# uniform flow. In the gas's entropy window for `p₀ = ρ₀ = 1` and `A ≤ 1/10`. The entropy
+# is the ideal gas's `s(K) = s(K₀) + ln(K/K₀)/(Γ − 1)` (checked against EntropyEOS's
+# `polytropic_entropy`, which allocates, at construction), so that the callback allocates
+# nothing in a kernel.
 struct MCPlaneWave{T}
     k::SVector{3,T}
     v₀::SVector{3,T}
@@ -31,7 +34,10 @@ struct MCPlaneWave{T}
     A::T
     c_s::T
     sound::Bool
+    s₀::T
 end
+
+@inline mc_entropy(w::MCPlaneWave, K) = w.s₀ + log(K * w.ρ₀^w.Γ / w.p₀) / (w.Γ - 1)
 
 @inline function (w::MCPlaneWave{T})(x::SVector{3,T}, t) where {T}
     kn = sqrt(sum(w.k .* w.k))
@@ -43,7 +49,7 @@ end
         K, v = w.p₀ / ρ^w.Γ, w.v₀
     end
     z = zero(SVector{3,T})
-    return ρ, v, EntropyEOS.polytropic_entropy(MC_GAS, K), T(1 // 2), z, z
+    return ρ, v, mc_entropy(w, K), T(1 // 2), z, z
 end
 
 struct MCNoPotential end
@@ -54,7 +60,9 @@ function mc_wave_case(D; sound=false, A=0.0, k=ntuple(_ -> 1, D), v₀=(0.0, 0.0
     ρ₀, p₀, Γ = 1.0, 1.0, 5 / 3
     c_s = sqrt(Γ * p₀ / (ρ₀ + Γ / (Γ - 1) * p₀))
     kv = SVector{3}(ntuple(i -> i ≤ D ? 2π * k[i] : 0.0, 3))
-    w = MCPlaneWave(kv, SVector{3}(Float64.(v₀)), ρ₀, p₀, Γ, Float64(A), c_s, sound)
+    s₀ = MC_EOS.polytropic_entropy(MC_GAS, p₀ / ρ₀^Γ)
+    w = MCPlaneWave(kv, SVector{3}(Float64.(v₀)), ρ₀, p₀, Γ, Float64(A), c_s, sound, s₀)
+    @assert mc_entropy(w, 0.8) ≈ MC_EOS.polytropic_entropy(MC_GAS, 0.8) rtol = 1e-14
     return MHDCase(Float64, Val(D); fields=w, potential=MCNoPotential(), eos=MC_GAS,
                    MC.recovery_options(MC_GAS, 1e-9)..., model=Vacuum(), provider, 𝔅̄,
                    periodic=true, extents=ntuple(_ -> (0.0, 1.0), D),
@@ -127,6 +135,10 @@ mc_cells(p::MHDProblem{T,D}) where {T,D} =
     @test rec_allocations(MC.face_area, g, pa, o[b], h, n, Val(1), b) == 0
     @test rec_allocations(MC.cell_volume, g, pa, o[b], h, n, b) == 0
     @test rec_allocations(MC.inverse_jacobian, g, pa, o[b], h, n, vc, b) == 0
+    # The initial cell average over the mapped cell runs in a kernel too.
+    w = mc_wave_case(D; A=0.1, roots=2).fields
+    @test rec_allocations(MC.case_cell_average, g, pa, o[b], h, n, b, w, MC_GAS, Flat(),
+                          0.0) == 0
 end
 
 @testset "A left-handed patch's normals point along its axes and its volumes are positive" begin
@@ -320,6 +332,11 @@ end
             da = MC.metric_gradient(Analytic(metric), 0.0, x)
             worst = max(worst, maximum(abs, dm.dg .- da.dg))
         end
+        # In a kernel: nothing allocated, here or on a brick's block (where `K` is not
+        # read and must not cost anything either).
+        x1 = MC.point_position(g, pa, o[1], hs[1], (3, 3, 3), Val((0, 0, 0)), 1)
+        @test rec_allocations(MC.metric_gradient, prov, 0.0, x1, Val((0, 0, 0)), (3, 3, 3),
+                              1) == 0
         worst
     end
     rate = log2(errs[1] / errs[2])
