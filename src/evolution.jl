@@ -340,6 +340,7 @@ function MHDProblem(f::MHDFields{D}; eos::EntropyEOS.AbstractEOS, opts, proj, po
     # selected by type; `Mapped` on a layout's forest, checked first.
     geom = geometry(T, layout)
     check_geometry(geom, f.U.forest)
+    check_mapped_fields(geom, f.U.forest; 𝔅̄)
     limiter === nothing && throw(ArgumentError(
         "MHDProblem has no default limiter: pass `limiter`, one of $(MHD_LIMITERS). " *
         "The choice is the case's — :none keeps a clean O(h²) truncation error for a " *
@@ -685,7 +686,14 @@ end
     𝔅n = @inbounds Bd[stored(n, GB)..., 1, b]
     L = face_state(eos, m, rL, 𝔅n, prim_ueos(P₋₁), Val(d))
     R = face_state(eos, m, rR, 𝔅n, prim_ueos(P₀), Val(d))
-    F = riemann_flux(solver, m, L, R, Val(d))
+    # On a non-affine patch (step 24) the flux through the face's covector `n_a = s_p 𝐒_a`,
+    # per logical area; on a brick and an affine patch the brick's arithmetic.
+    F = if brick_block(geom, patches, b)
+        riemann_flux(solver, m, L, R, Val(d))
+    else
+        nd = face_normal(geom, patches, @inbounds(origins[b]), h, n, Val(d), b)
+        riemann_flux(solver, m, L, R, nd)
+    end
     f = stored(n, GF)
     @inbounds for v in 1:NU
         Fw[f..., v, b] = F[v]
@@ -824,7 +832,9 @@ end
     face_difference(F[3], c, v, b, Val(3))
 
 # Step 7, the matter: `du = −Σ_d ΔF_d/h + S`, the explicit sources from the
-# cell's `P` and the provider's metric derivatives (`src/sources.jl`).
+# cell's `P` and the provider's metric derivatives (`src/sources.jl`). On a non-affine
+# patch (step 24) the fluxes are per logical area and the divergence is over the cell's
+# volume, `du = −Σ_d ΔF̂_d/(V h) + S`.
 @kernel function matter_rhs_kernel!(du, @Const(Pw), Fs, @Const(origins), @Const(spacings),
                                     geom, patches, provider, t, ::Val{D}, ::Val{GP},
                                     ::Val{GF}) where {D,GP,GF}
@@ -839,9 +849,17 @@ end
     dm = metric_gradient(provider, oftype(h, t), x, Val(cell_staggers(Val(D))), n, b)
     S = explicit_source(m, dm, Pc, aux_E(Pc), aux_B(Pc), aux_q(Pc))
     c = stored(n, GF)
-    for v in 1:NU
-        acc = flux_difference_sum(zero(h), Fs, c, v, b)
-        @inbounds du[n..., v, b] = -acc / h + S[v]
+    if brick_block(geom, patches, b)
+        for v in 1:NU
+            acc = flux_difference_sum(zero(h), Fs, c, v, b)
+            @inbounds du[n..., v, b] = -acc / h + S[v]
+        end
+    else
+        Vh = cell_volume(geom, patches, @inbounds(origins[b]), h, n, b) * h
+        for v in 1:NU
+            acc = flux_difference_sum(zero(h), Fs, c, v, b)
+            @inbounds du[n..., v, b] = -acc / Vh + S[v]
+        end
     end
 end
 
@@ -1100,14 +1118,17 @@ end
         end
         xi = stored(n, GX)
         @inbounds if STEP
+            # The injected totals per logical volume, `V Δ(√γ …)` (step 24): `V = 1` on a
+            # brick and an affine patch, where the product is exact.
+            V = cell_volume(geom, patches, @inbounds(origins[b]), h, n, b)
             Xw[xi..., X_STEP_RESETS, b] += one(h)
-            Xw[xi..., X_INJECTED_D, b] += c[U_D] - cons[U_D]
-            Xw[xi..., X_INJECTED_TAU, b] += c[U_TAU] - cons[U_TAU]
-            Xw[xi..., X_INJECTED_DYE, b] += c[U_DYE] - cons[U_DYE]
+            Xw[xi..., X_INJECTED_D, b] += V * (c[U_D] - cons[U_D])
+            Xw[xi..., X_INJECTED_TAU, b] += V * (c[U_TAU] - cons[U_TAU])
+            Xw[xi..., X_INJECTED_DYE, b] += V * (c[U_DYE] - cons[U_DYE])
             if flags & EntropyEOS.FLAG_POL_S_FLOORED != 0 &&
                flags & EntropyEOS.FLAG_POL_ATMOSPHERE == 0
                 Xw[xi..., X_S_FLOORS, b] += one(h)
-                Xw[xi..., X_S_FLOOR_TAU, b] += c[U_TAU] - cons[U_TAU]
+                Xw[xi..., X_S_FLOOR_TAU, b] += V * (c[U_TAU] - cons[U_TAU])
             end
         else
             Xw[xi..., X_RESETS, b] += one(h)
@@ -1160,7 +1181,8 @@ end
 end
 
 # The fastest coordinate speed of light at the owned cells, over the present
-# directions, into `X`: `max_d max |−βᵈ ± α√γ^{dd}|`.
+# directions, into `X`: `max_d max |−βᵈ ± α√γ^{dd}|`. On a non-affine patch (step 24)
+# along each logical axis, the light cone of `∇ζ^a` (`logical_light_cone`).
 @kernel function light_kernel!(Xw, @Const(origins), @Const(spacings), geom, patches,
                                provider, t, ::Val{D},
                                ::Val{GX}) where {D,GX}
@@ -1171,8 +1193,10 @@ end
     x = point_position(geom, patches, @inbounds(origins[b]), h, n,
                        Val(cell_staggers(Val(D))), b)
     m = point_metric(provider, oftype(h, t), x, Val(cell_staggers(Val(D))), n, b)
+    o = @inbounds origins[b]
     λ = maximum(ntuple(Val(D)) do d
-        λm, λp = light_cone(m, Val(d))
+        λm, λp = logical_light_cone(geom, patches, o, h, m, n, Val(cell_staggers(Val(D))),
+                                    Val(d), b)
         max(abs(λm), abs(λp))
     end)
     @inbounds Xw[stored(n, GX)..., X_LIGHT, b] = λ
@@ -1181,6 +1205,10 @@ end
 # --- the passes -------------------------------------------------------------------
 
 GB_of(f::MHDFields) = (f.B[1].G, f.B[2].G, f.B[3].G)
+
+# The per-block patches on the host, for a host diagnostic's positions: `nothing` on a
+# brick.
+host_patches(p) = p.patches === nothing ? nothing : Array(p.patches)
 GA_of(f::MHDFields) = (f.A[1].G, f.A[2].G, f.A[3].G)
 
 """
@@ -1648,8 +1676,8 @@ flagged, counted, and reduced per chunk):
 - `resets`: the cells the reset wrote back as the stage limiter;
 - `step_resets`: the cells it wrote back as the step limiter (added in step
   6);
-- `injected_D`, `injected_τ`: the volume integrals `Σ hᴰ Δ(√γ D)` and
-  `Σ hᴰ Δ(√γ τ)` of those step-limiter writes — the rest mass and the
+- `injected_D`, `injected_τ`: the volume integrals `Σ V hᴰ Δ(√γ D)` and
+  `Σ V hᴰ Δ(√γ τ)` of those step-limiter writes — the rest mass and the
   energy the reset put into the state (negative where it took some out);
 - `injected_DYₑ` *(added in step 13)*: likewise `Σ hᴰ Δ(√γ D Yₑ)`, the
   lepton number;
@@ -1759,18 +1787,50 @@ function max_div_B(p::MHDProblem{T,D}, u, t) where {T,D}
     return scale > 0 ? div / scale : div
 end
 
+# Each owned cell's values times its volume `V`, in place (step 24).
+@kernel function volume_weight_kernel!(w, @Const(origins), @Const(spacings), geom, patches,
+                                       ::Val{D}, ::Val{NV}) where {D,NV}
+    I = @index(Global, NTuple)                       # local, owned
+    b = I[D + 1]
+    n = ntuple(e -> I[e], Val(D))
+    V = cell_volume(geom, patches, @inbounds(origins[b]), @inbounds(spacings[b]), n, b)
+    @inbounds for v in 1:NV
+        w[n..., v, b] *= V
+    end
+end
+
+"""
+    cell_weighted(p::MHDProblem, fs, seg) -> seg′
+
+The state-vector segment `seg` of the cell set `fs` with each owned cell's values
+times the cell's volume `V` per logical volume ("The mapped patch" in `CODE.md`; step
+24), so that a reduction weighted by the block's `hᴰ` is the integral `Σ V hᴰ`. On a
+brick, and on a layout whose blocks all lie on affine patches, `V = 1`, and `seg`
+itself comes back, so that every total there is what it was.
+"""
+cell_weighted(p::MHDProblem, fs, seg) = cell_weighted(p.geometry, p, fs, seg)
+cell_weighted(::Cartesian, p, fs, seg) = seg
+function cell_weighted(g::Mapped, p, fs::FieldSet{T,D}, seg) where {T,D}
+    nonaffine_blocks(g, fs.forest) || return seg
+    w = copy(seg)
+    map_blocks!(volume_weight_kernel!, fs, statearray(w, fs), p.origins, p.spacings, g,
+                p.patches, Val(D), Val(fs.nvars); workgroupsize=p.workgroupsize)
+    return w
+end
+
 """
     conserved_totals(p::MHDProblem, u) -> NTuple{10}
 
-The domain integral `Σ hᴰ U_v` of each of the ten cell variables of the
+The domain integral `Σ V hᴰ U_v` of each of the ten cell variables of the
 state vector `u`: rest mass `√γ D`, the total momentum `√γ S_i`, the total
 energy `√γ τ`, `√γ D Yₑ`, `√γ D s`, and `𝔈`. Through TreeAMR's
-volume-weighted `mesh_mapreduce`, combined in block order.
+volume-weighted `mesh_mapreduce`, combined in block order; `V`, the cell's volume
+per logical volume, is 1 on a brick and an affine patch ([`cell_weighted`](@ref)).
 """
 function conserved_totals(p::MHDProblem{T,D}, u) where {T,D}
     U = p.sets[SEG_U]
     forest = U.forest
-    uU = stateview(u, p.sets, SEG_U)
+    uU = cell_weighted(p, U, stateview(u, p.sets, SEG_U))
     return ntuple(v -> mesh_mapreduce(identity, +, zero(T), U, uU; vars=v,
                                       weight=key -> geometry_spacing(p.geometry, T, forest,
                                                                      key)^D), Val(NU))
@@ -1779,13 +1839,13 @@ end
 """
     conserved_scales(p::MHDProblem, u) -> NTuple{10}
 
-`Σ hᴰ |U_v|` for each cell variable: the scale a drift in
+`Σ V hᴰ |U_v|` for each cell variable: the scale a drift in
 [`conserved_totals`](@ref) is rounding against.
 """
 function conserved_scales(p::MHDProblem{T,D}, u) where {T,D}
     U = p.sets[SEG_U]
     forest = U.forest
-    uU = stateview(u, p.sets, SEG_U)
+    uU = cell_weighted(p, U, stateview(u, p.sets, SEG_U))
     return ntuple(v -> mesh_mapreduce(abs, +, zero(T), U, uU; vars=v,
                                       weight=key -> geometry_spacing(p.geometry, T, forest,
                                                                      key)^D), Val(NU))

@@ -34,6 +34,21 @@ the wave speeds of every variable of the Riemann solver and of the EMF
     return -m.β[d] - c, -m.β[d] + c
 end
 
+"""
+    light_cone(m::Metric3, n::SVector{3}) -> (λ₋, λ₊)
+
+The light cone of the covector `n`, `λ± = −βⁱnᵢ ± α √(γ^{ij}nᵢnⱼ)` (step 24, "The
+scheme on a mapped patch" in `CODE.md`): on a mapped patch `n` is a face's `n_a =
+s_p 𝐒_a`, per logical area, and the speeds scale with it as the flux does. With `n =
+e_d` it is the light cone along `d`; the `Val(d)` method is kept for the brick, whose
+arithmetic it is.
+"""
+@inline function light_cone(m::Metric3{T}, n::SVector{3,T}) where {T}
+    c = m.α * sqrt(dot_down(m, n, n))
+    βn = sum(m.β .* n)
+    return -βn - c, -βn + c
+end
+
 # The unit vector along `d`, and `[kdl] w_l` for every `k`: the symbol cross
 # product of `e_d` with `w`.
 @inline unit3(::Type{T}, ::Val{d}) where {T,d} = SVector(ntuple(i -> i == d ? one(T) : zero(T),
@@ -73,6 +88,39 @@ equal. `𝔈`'s flux reads `E`, not `cons`'s `𝔈` slots: the same field, as
     # −[kdl] α B_l = α [dkl] B_l, i.e. −α (e_d × B_low) in symbols, and the
     # shift's transport of 𝔈 = √γ E.
     F_𝔈 = -α * symbol_cross(e_d, B_low) + sg * (E[d] * β - β[d] * E)
+
+    return pack_cons(cons_D(cons) * ṽ, F_S, F_τ, cons_DYₑ(cons) * ṽ, cons_Ds(cons) * ṽ, F_𝔈)
+end
+
+"""
+    physical_flux(m::Metric3, cons, prim, E, B, n::SVector{3}) -> NTuple{10}
+
+The flux of the same state through a face of covector `n`, `F̂ = nᵢ Fⁱ` (step 24, "The
+scheme on a mapped patch" in `CODE.md`): every flux of [`physical_flux`](@ref)`(…,
+Val(d))` is linear in `e_d`, so `vᵈ → vⁱnᵢ`, `βᵈ → βⁱnᵢ`, `Eᵈ → Eⁱnᵢ`, `Bᵈ → Bⁱnᵢ`,
+`δᵈ_j → n_j` and `γ^{dj} → nᵢγ^{ij}`. On a mapped patch `n` is the face's `n_a = s_p
+𝐒_a`, per logical area. The `Val(d)` method is the brick's arithmetic, kept for it.
+"""
+@inline function physical_flux(m::Metric3{T}, cons::NTuple{NU,T}, prim::NTuple{N,T},
+                               E::SVector{3,T}, B::SVector{3,T},
+                               n::SVector{3,T}) where {N,T}
+    α, β, sg = m.α, m.β, m.sqrtγ
+    v = prim_v(prim)
+    vn = sum(v .* n)
+    βn = sum(β .* n)
+    ṽ = α * vn - βn
+
+    E_low = lower(m, E)
+    B_low = lower(m, B)
+    u = (sum(E .* E_low) + sum(B .* B_low)) / 2
+
+    S = cons_S(cons)                                  # √γ S_j, total
+    S_fluid = S - sg * cross_down(m, E, B)            # √γ ρhW² v_j
+    En, Bn = sum(E .* n), sum(B .* n)
+    Sn_j = S_fluid * vn + sg * ((prim_p(prim) + u) * n - En * E_low - Bn * B_low)
+    F_S = α * Sn_j - βn * S
+    F_τ = α * (dot_down(m, n, S) - cons_D(cons) * vn) - βn * cons_τ(cons)
+    F_𝔈 = -α * symbol_cross(n, B_low) + sg * (En * β - βn * E)
 
     return pack_cons(cons_D(cons) * ṽ, F_S, F_τ, cons_DYₑ(cons) * ṽ, cons_Ds(cons) * ṽ, F_𝔈)
 end

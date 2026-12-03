@@ -25,7 +25,7 @@ function cell_profile(p::MHDProblem{T,3}, u, t; metric=p.provider) where {T}
     P = update_primitives!(p, u, T(t); metric)
     a = Array(P.work)
     uU = Array(statearray(u, p.sets, SEG_U))
-    o, hs = Array(p.origins), Array(p.spacings)
+    o, hs, pa = Array(p.origins), Array(p.spacings), host_patches(p)
     N, G = P.forest.N, P.G
     x, h, ms, ρ, E, B, q, flags, τ = (SVector{3,T}[], T[], Metric3{T}[], T[], SVector{3,T}[],
                                       SVector{3,T}[], T[], UInt32[], T[])
@@ -34,7 +34,8 @@ function cell_profile(p::MHDProblem{T,3}, u, t; metric=p.provider) where {T}
         k = stored(n, G)
         P_at = ntuple(v -> a[k..., v, b], Val(NP))
         m = aux_metric(P_at)
-        push!(x, point_x(o[b], hs[b], n, Val(cell_staggers(Val(3)))))
+        push!(x, point_position(p.geometry, pa, o[b], hs[b], n, Val(cell_staggers(Val(3))),
+                                b))
         push!(h, hs[b])
         push!(ms, m)
         push!(ρ, P_at[P_RHO])
@@ -175,7 +176,7 @@ tallies are summed over the ranks (collective).
 """
 function ohm_map(p::MHDProblem{T,D}, region, nregions::Integer) where {T,D}
     X = Array(p.f.X.work)
-    o, hs = Array(p.origins), Array(p.spacings)
+    o, hs, pa = Array(p.origins), Array(p.spacings), host_patches(p)
     N, GX = p.f.X.forest.N, p.f.X.G
     cells = zeros(Int, nregions)
     acc = zeros(T, nregions, N_OHM_BITS + 4)
@@ -183,7 +184,8 @@ function ohm_map(p::MHDProblem{T,D}, region, nregions::Integer) where {T,D}
              X_RECOVERIES)
     for b in axes(X, D + 2), I in CartesianIndices(ntuple(_ -> N, Val(D)))
         n = Tuple(I)
-        r = region(point_x(o[b], hs[b], n, Val(cell_staggers(Val(D)))))
+        r = region(point_position(p.geometry, pa, o[b], hs[b], n,
+                                  Val(cell_staggers(Val(D))), b))
         cells[r] += 1
         k = stored(n, GX)
         for (j, s) in enumerate(slots)

@@ -90,10 +90,11 @@ end
     b = I[D + 1]
     n = ntuple(e -> I[e], Val(D))
     h = @inbounds spacings[b]
-    xc = point_position(geom, patches, @inbounds(origins[b]), h, n,
-                        Val(cell_staggers(Val(D))), b)
+    o = @inbounds origins[b]
+    xc = point_position(geom, patches, o, h, n, Val(cell_staggers(Val(D))), b)
     if in_hole(hole, xc)
-        acc = cell_average(fields, eos, provider, xc, oftype(h, t), h, Val(D))
+        acc = case_cell_average(geom, patches, o, h, n, b, fields, eos, provider,
+                                oftype(h, t))
         @inbounds for v in 1:NU
             uU[n..., v, b] = acc[v]
         end
@@ -169,7 +170,7 @@ combined over the ranks (collective; "Running distributed" in `CODE.md`).
 """
 function outside_l1(p::MHDProblem{T,D}, d, r_min) where {T,D}
     sets = p.sets
-    o, hs = Array(p.origins), Array(p.spacings)
+    o, hs, pa = Array(p.origins), Array(p.spacings), host_patches(p)
     one_set(i) = begin
         s = sets[i]
         a = Array(statearray(d, sets, i))
@@ -178,9 +179,11 @@ function outside_l1(p::MHDProblem{T,D}, d, r_min) where {T,D}
         acc, vol = zeros(T, nv), zero(T)
         for b in axes(a, D + 2), I in CartesianIndices(ntuple(_ -> N, Val(D)))
             n = Tuple(I)
-            x = point_x(o[b], hs[b], n, Val(C))
+            x = point_position(p.geometry, pa, o[b], hs[b], n, Val(C), b)
             sum(abs2, x) ≥ T(r_min)^2 || continue
-            w = hs[b]^D
+            # A cell's volume `V hᴰ` (step 24); a point of a potential its block's `hᴰ`.
+            w = i == SEG_U ? cell_volume(p.geometry, pa, o[b], hs[b], n, b) * hs[b]^D :
+                hs[b]^D
             vol += w
             for v in 1:nv
                 acc[v] += w * abs(a[n..., v, b])
@@ -208,7 +211,7 @@ function field_l1(p::MHDProblem{T,D}, u, uref, t, r_min) where {T,D}
     update_fields!(p, uref, t)
     ref = map(B -> Array(B.work), f.B)
     update_fields!(p, u, t)
-    o, hs = Array(p.origins), Array(p.spacings)
+    o, hs, pa = Array(p.origins), Array(p.spacings), host_patches(p)
     return ntuple(Val(3)) do d
         s = f.B[d]
         a = Array(s.work)
@@ -216,7 +219,7 @@ function field_l1(p::MHDProblem{T,D}, u, uref, t, r_min) where {T,D}
         acc, vol = zero(T), zero(T)
         for b in axes(a, D + 2), I in CartesianIndices(ntuple(_ -> N, Val(D)))
             n = Tuple(I)
-            x = point_x(o[b], hs[b], n, Val(C))
+            x = point_position(p.geometry, pa, o[b], hs[b], n, Val(C), b)
             sum(abs2, x) ≥ T(r_min)^2 || continue
             k = stored(n, G)
             acc += hs[b]^D * abs(a[k..., 1, b] - ref[d][k..., 1, b])
@@ -240,16 +243,16 @@ the ranks (collective).
 function charge_norms(p::MHDProblem{T,D}, u, t, r_min) where {T,D}
     P = update_primitives!(p, u, t)
     a = Array(P.work)
-    o, hs = Array(p.origins), Array(p.spacings)
+    o, hs, pa = Array(p.origins), Array(p.spacings), host_patches(p)
     N, G = P.forest.N, P.G
     l1, mx, tot, vol = zero(T), zero(T), zero(T), zero(T)
     for b in axes(a, D + 2), I in CartesianIndices(ntuple(_ -> N, Val(D)))
         n = Tuple(I)
-        x = point_x(o[b], hs[b], n, Val(cell_staggers(Val(D))))
+        x = point_position(p.geometry, pa, o[b], hs[b], n, Val(cell_staggers(Val(D))), b)
         sum(abs2, x) ≥ T(r_min)^2 || continue
         k = stored(n, G)
         q = a[k..., P_Q, b] * a[k..., P_SQRTG, b]
-        w = hs[b]^D
+        w = cell_volume(p.geometry, pa, o[b], hs[b], n, b) * hs[b]^D
         l1 += w * abs(q)
         mx = max(mx, abs(q))
         tot += w * q

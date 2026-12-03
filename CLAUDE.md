@@ -302,6 +302,8 @@ The sharp edges, each explained in `CODE.md`, "Sharp edges":
 - Masks branch, never multiply.
 - A kernel takes `(geom, patches)` beside `origins` and `spacings` and asks
   `point_position`; a weight or rate over the mesh reads `geometry_spacing`.
+- A mapped kernel branches on `brick_block` and keeps the brick's arithmetic where it
+  holds; a volume integral over the cells goes through `cell_weighted` (`Σ V hᴰ`).
 - An adapter is a snapshot of its producer's prepared state.
 - A kernel's sum over directions is written out, not `sum(ntuple(… Val(j) …))`.
 - A script picks the integrator's partition from the state's array type.

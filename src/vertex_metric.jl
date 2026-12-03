@@ -256,7 +256,9 @@ staggers and local index ("Metric at cells, faces and edges" in `CODE.md`).
   vertices — the vertices `n − 1 … n + 2` along each cell-like dimension.
 - **The derivatives** at the cells (the sources' only reader) are the same
   interpolant's: the staggered 4th-order derivative along `j`,
-  `(f₋₁ − 27 f₀ + 27 f₁ − f₂)/(24h)`, times the transverse interpolation.
+  `(f₋₁ − 27 f₀ + 27 f₁ − f₂)/(24h)`, times the transverse interpolation. On a
+  non-affine patch these are along the logical axes, and the Cartesian `∂_j` is their
+  contraction with `K^a_j` at the cell (step 24).
   `K_ij` is interpolated, not differentiated. The four-metric's `∂_j g_ab`
   is assembled from `∂α`, `∂β`, `∂γ` by the product rule
   ([`gradient_from_adm`](@ref)), so that the sources read
@@ -273,21 +275,22 @@ staggers and local index ("Metric at cells, faces and edges" in `CODE.md`).
 (`point_metric(prov, t, x)`) refuse it: the initial data, the boundary hooks
 and the interior take the case's own provider.
 """
-struct VertexMetric{W,SP,GE,PA} <: MetricProvider
+struct VertexMetric{W,SP,GE,PA,OR} <: MetricProvider
     w::W                           # `Mv`'s working array
     spacings::SP                   # per block
     G::NTuple{3,Int}
     geometry::GE                   # the set's geometry provider (step 23)
     patches::PA                    # per block its patch, `nothing` on a brick
+    origins::OR                    # per block its corner, for `K` at a cell (step 24)
 end
 
 VertexMetric(vm::VertexMetricSet) =
     VertexMetric(vm.M.work, vm.spacings, ntuple(e -> Int(vm.M.G[e]), 3), vm.geometry,
-                 vm.patches)
+                 vm.patches, vm.origins)
 
 Adapt.adapt_structure(to, p::VertexMetric) =
     VertexMetric(Adapt.adapt(to, p.w), Adapt.adapt(to, p.spacings), p.G, p.geometry,
-                 Adapt.adapt(to, p.patches))
+                 Adapt.adapt(to, p.patches), Adapt.adapt(to, p.origins))
 
 # --- the interpolation --------------------------------------------------------------
 
@@ -387,13 +390,26 @@ end
         "metric_gradient: the sources read the metric's derivatives at the cells only; " *
         "the vertex metric differentiates its interpolant there (CODE.md, \"Metric at " *
         "cells, faces and edges\")."))
-    inv_h = inv(@inbounds p.spacings[b])
+    h = @inbounds p.spacings[b]
+    inv_h = inv(h)
     v, d1, d2, d3 = interp_cell(p, n, b, inv_h, Val(4))
     if !admissible_adm(v)
         v, d1, d2, d3 = interp_cell(p, n, b, inv_h, Val(2))
     end
-    return gradient_from_adm(v, (d1, d2, d3))
+    brick_block(p.geometry, p.patches, b) && return gradient_from_adm(v, (d1, d2, d3))
+    # On a non-affine patch (step 24) the derivatives are along the logical axes `ζ^a`;
+    # the Cartesian `∂_j = K^a_j ∂_a`, with `K` at the cell.
+    K = inverse_jacobian(p.geometry, p.patches, @inbounds(p.origins[b]), h, n,
+                         Val((0, 0, 0)), b)
+    return gradient_from_adm(v, contract_K(K, d1, d2, d3))
 end
+
+# `∂_j = K^a_j ∂_a` for the three `j`. A function rather than a closure: `d1 … d3` are
+# assigned twice above, and a closure over them would box them on every path.
+@inline contract_K(K, d1, d2, d3) =
+    @inbounds (K[1, 1] * d1 + K[2, 1] * d2 + K[3, 1] * d3,
+               K[1, 2] * d1 + K[2, 2] * d2 + K[3, 2] * d3,
+               K[1, 3] * d1 + K[2, 3] * d2 + K[3, 3] * d3)
 
 """
     gradient_from_adm(v, (∂₁v, ∂₂v, ∂₃v)) -> MetricGradient
