@@ -30,6 +30,9 @@ if DEVICE_STANDALONE
     include(joinpath(@__DIR__, "tiers.jl"))
 end
 isdefined(@__MODULE__, :DD2_PRESENT) || include(joinpath(@__DIR__, "tables.jl"))
+# The cube of the seven-patch ball against the brick (step 27), the suite's
+# `cube_brick_tests.jl` on a device.
+isdefined(@__MODULE__, :cb_problems) || include(joinpath(@__DIR__, "cube_brick.jl"))
 using KernelAbstractions: CPU, Backend, get_backend
 
 const DEVICE_NAME = lowercase(get(ENV, "TREEGRRMHD_TEST_BACKEND", ""))
@@ -270,6 +273,43 @@ function device_testsets()
                   "$(host.divB); " *
                   "resets $(map(c -> c.tally.resets, dev.r.chunks)) against " *
                   "$(map(c -> c.tally.resets, host.r.chunks))"
+        end
+    end
+    @testset "The cube is the brick on $DEVICE_LABEL: a block whose stencils reach no glue has its du bit for bit" begin
+        # Guards rung P3 on a device ("Every patch: the ladder" in `CODE.md`): the cube of
+        # the seven-patch ball and the brick, both on the device, `cube_brick.jl`'s case,
+        # at `Float64` (the claim is bit for bit, and Metal has no `Float64`). Each mesh's
+        # kernels are compiled for their own provider (`Mapped`, its per-block branch
+        # taking the brick's arithmetic on the cube, and `Cartesian`), so a device that
+        # contracted the same arithmetic into other `fma`s in the two would show here. On
+        # a device also the step, as `cube_brick_tests.jl`'s full tier makes it. On the
+        # CPU stand-in the suite's own right-hand side, made once. Not under MPI: a ball
+        # over ranks is rung P5's.
+        if DEVICE_MPI || DEVICE_NAME == "metal"
+            @info "the cube against the brick is not run " *
+                  (DEVICE_MPI ? "under MPI (rung P5)" : "on Metal, which has no Float64")
+            @test_skip "the cube against the brick"
+        else
+            key = DEVICE_REAL ? :cb_problems_device : :cb_problems
+            P = computed_once(() -> cb_problems(; backend=DEVICE), key)
+            @test get_backend(P.pl.f.U.work) == DEVICE
+            blocks = cb_cube_blocks(P.pb, P.pl)
+            @test count(last, blocks) == 8
+            R = computed_once(() -> cb_rhs(P.pb, P.pl, P.case, P.lc),
+                              DEVICE_REAL ? :cb_rhs_device : :cb_rhs)
+            c = cb_compare(P.pb, P.pl, R.dub, R.dul, blocks)
+            @info "The cube against the brick on $DEVICE_LABEL, one right-hand side: the 8 " *
+                  "blocks equal: $(c.claimed); $(c.ndiff) numbers differ, the deepest " *
+                  "$(c.reach) cells from the cube's faces"
+            @test c.claimed
+            @test c.reach < 3
+            @test all(isfinite, Array(R.dul))
+            if DEVICE_REAL
+                s = cb_compare(P.pb, P.pl, cb_step(P.pb, R.ub), cb_step(P.pl, R.ul), blocks)
+                @info "The cube against the brick on $DEVICE_LABEL, one step: $(s.ndiff) " *
+                      "numbers differ, the deepest $(s.reach) cells from the cube's faces"
+                @test s.reach < 9
+            end
         end
     end
     return nothing

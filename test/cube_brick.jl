@@ -1,0 +1,178 @@
+# The cube of the seven-patch ball against the brick (step 27, rung P3 of "Every patch: the
+# ladder" in `CODE.md`): the case, the two problems and the comparison that
+# `cube_brick_tests.jl` makes on the CPU and `device_tests.jl` on a device. A helper, not a
+# test file: `runtests.jl` includes it before both, and `device_tests.jl` includes it when
+# it runs by itself.
+#
+# The ball is `SevenPatchBall(1, 4, (4, 1))`: the cube `[−1, 1]³` of `n = 4` roots a side
+# (patch 1, `affine_map(ball, 1)`, `s₀ = 2Lc/n = 1/2`), six shells of one radial root out
+# to the sphere `|x| = 4`, `N = 8` cells a block: 64 blocks in the cube and 96 in the
+# shells. The brick is `[−1, 1]³` of `4³` roots with the same leaves. `Lc` and `n` are
+# powers of two, so the cube's per-block corners `o + s·lo` and spacings `s·h` are the
+# brick's to the bit ("On a forest of patches" in `CODE.md`). Every set is interpolated
+# across the ball's glues (`glue = :interpolate`; `:copy` is refused at the patch
+# corners), at the default operators' orders ("Across a glue").
+#
+# **What is claimed, and where.** A block of the cube **whose stencils reach no glue** is
+# one whose stored points, its `G` ghost layers included, all lie inside the cube: then
+# every ghost it reads is a copy of another cube block's own point, as on the brick, and
+# every point it shares with another block is shared with a cube block. On the ball of
+# this file that is the cube's 8 inner blocks (of 64): a block `N = 8` cells wide whose
+# corner lies at `8` or `16` cells from the cube's low face along every axis, `G = 3`.
+# Everywhere else a block reads ghosts interpolated in the shells, or shares a point on a
+# glue, whose numbers are not the brick's: the cells' interpolated values, and the
+# staggered sets', whose members across a glue that exchanges two axes are taken for the
+# same members (TreeAMR 0.3.3 builds them so, without a word) — wrong until AMR-16.
+# Nothing is claimed there.
+
+using TreeMultiPatch: SevenPatchBall, layout_forest
+using SpacetimeMetrics: KerrSchild, translate
+using StaticArrays: SVector
+
+const CB = TreeGRRMHD
+const CB_BALL = SevenPatchBall(1.0, 4.0, (4, 1))
+const CB_N = 8
+
+# The case's fields: a smooth state with structure along every axis — density, pressure,
+# velocity and electric field varying, `Yₑ = 1/2` — and the magnetic field of the static
+# potential below with the background `𝔅̄`, `B = (𝔅̄ + curl A)/√γ` in the case's metric, so
+# that the cells' field and the potentials' curl agree. Not a solution of anything: what is
+# compared is the arithmetic, the same on the cube and on the brick.
+struct CBFields{P,T}
+    provider::P
+    k::T
+    a::T
+    s₀::T
+    Γ::T
+    𝔅̄::SVector{3,T}
+end
+
+@inline function (f::CBFields{P,T})(x::SVector{3,T}, t) where {P,T}
+    k = f.k
+    ρ = 1 + T(1 // 5) * sin(k * (x[1] + 2 * x[2] - x[3]) + T(1 // 3))
+    p = 1 + T(1 // 10) * cos(k * (x[1] - x[2] + 2 * x[3]))
+    v = T(1 // 5) * SVector(sin(k * x[2]), cos(k * x[3]), sin(k * (x[1] + x[2])))
+    s = f.s₀ + log(p / ρ^f.Γ) / (f.Γ - 1)      # the ideal gas's, `K₀ = 1`
+    m = CB.point_metric(f.provider, t, x)
+    curl = -f.a * k * SVector(cos(k * x[3] + T(7 // 10)), cos(k * x[1] + T(11 // 10)),
+                              cos(k * x[2] + T(3 // 10)))
+    E = T(1 // 10) * SVector(cos(k * x[1]), sin(k * x[2] + 1), cos(k * x[3] - 1))
+    return ρ, v, s, T(1 // 2), E, (f.𝔅̄ + curl) / m.sqrtγ
+end
+
+# The static potential `A = a (sin(k y + 3/10), sin(k z + 7/10), sin(k x + 11/10))`, whose
+# curl is the field above, and `Φ̃ = sin(k (x − z))/20`.
+struct CBPotential{T}
+    k::T
+    a::T
+end
+
+@inline function (q::CBPotential{T})(x::SVector{3,T}, t) where {T}
+    k = q.k
+    A = q.a * SVector(sin(k * x[2] + T(3 // 10)), sin(k * x[3] + T(7 // 10)),
+                      sin(k * x[1] + T(11 // 10)))
+    return A, T(1 // 20) * sin(k * (x[1] - x[3]))
+end
+
+const CB_GAS = CB.case_gas(Float64, 5 // 3)
+
+# The metric: a spinning Kerr-Schild hole (`M = 1/4`, `a = 0.15`) at `(6, 1, 1/2)`, outside
+# the ball, so that the lapse, the shift, a non-diagonal `γ_ij` and their derivatives vary
+# over every cell (`M/r` from 0.024 to 0.12 on the ball). On the ball the sphere is an
+# outer face, under the case's Dirichlet hooks, its potential static (AMR-21); on the
+# brick every face is.
+function cb_case(; layout=nothing)
+    provider = Analytic(translate(KerrSchild(0.25, 0.15), SVector(0.0, 6.0, 1.0, 0.5)))
+    𝔅̄ = SVector(0.3, -0.2, 0.25)
+    s₀ = CB.EntropyEOS.polytropic_entropy(CB_GAS, 1.0)
+    fields = CBFields(provider, Float64(π), 0.1, s₀, 5 / 3, 𝔅̄)
+    return MHDCase(Float64, Val(3); fields, potential=CBPotential(Float64(π), 0.1),
+                   eos=CB_GAS, CB.recovery_options(CB_GAS, 1e-9)..., model=Constant(10.0),
+                   provider, 𝔅̄, periodic=false, static_potential=true,
+                   extents=ntuple(_ -> (-1.0, 1.0), 3), roots=(4, 4, 4), layout)
+end
+
+# The brick's problem and the ball's, the same case on each, `:ppm`, on `backend`.
+function cb_problems(; backend=CB.CPU())
+    case = cb_case()
+    fb = Forest{Float64}(case.roots; N=CB_N, periodic=case.periodic, extents=case.extents)
+    fl = layout_forest(Float64, CB_BALL; N=CB_N)
+    lc = MHDCase(case; layout=CB_BALL)
+    pb = MHDProblem(mhd_fields(Float64, fb; backend), case; limiter=:ppm)
+    pl = MHDProblem(mhd_fields(Float64, fl; backend, layout=CB_BALL, glue=:interpolate), lc;
+                    limiter=:ppm)
+    return (; pb, pl, case, lc)
+end
+
+# The first owned cell's position of a block, from its corner and spacing.
+cb_first_cell(o, h) = CB.point_x(o, h, (1, 1, 1), Val((0, 0, 0)))
+
+# Each block of the cube, with the brick's block of the same first cell and spacing, and
+# whether its stencils reach no glue: its stored cells, `G` ghosts each way, inside the
+# cube `[−Lc, Lc]³`.
+function cb_cube_blocks(pb, pl)
+    ob, hb = Array(pb.origins), Array(pb.spacings)
+    ol, hl, pa = Array(pl.origins), Array(pl.spacings), Array(pl.patches)
+    G, N, Lc = pl.f.U.G[1], pl.f.U.forest.N, CB_BALL.Lc
+    blocks = Tuple{Int,Int,Bool}[]
+    for b in eachindex(ol)
+        pa[b] == 1 || continue
+        x, h = cb_first_cell(ol[b], hl[b]), hl[b]
+        c = findfirst(j -> hb[j] === h && cb_first_cell(ob[j], hb[j]) == x, eachindex(ob))
+        c === nothing && error("block $b of the cube has no block of the brick")
+        inside = all(d -> x[d] - (G + 1 // 2) * h ≥ -Lc && x[d] + (N - 1 + G + 1 // 2) * h ≤ Lc,
+                     1:3)
+        push!(blocks, (b, c, inside))
+    end
+    return blocks
+end
+
+# Whether two state vectors agree to the bit on the claimed blocks, set by set; and the
+# largest distance from the cube's faces of a point where they differ anywhere in the
+# cube, in units of the cube's root spacing (`−Inf` if none), with the count of numbers
+# that differ: how far into the cube the glue reached.
+function cb_compare(pb, pl, vb, vl, blocks)
+    vb, vl = Array(vb), Array(vl)
+    claimed, reach, ndiff = true, -Inf, 0
+    hl, ol = Array(pl.spacings), Array(pl.origins)
+    h₀, Lc = 2 * CB_BALL.Lc / (CB_BALL.roots[1] * CB_N), CB_BALL.Lc
+    for i in eachindex(pl.sets)
+        ab, al = statearray(vb, pb.sets, i), statearray(vl, pl.sets, i)
+        C = staggers(pl.sets[i])
+        for (b, c, inside) in blocks
+            sl, sb = selectdim(al, 5, b), selectdim(ab, 5, c)
+            same = reinterpret(UInt64, collect(sl)) == reinterpret(UInt64, collect(sb))
+            inside && (claimed &= same)
+            same && continue
+            for I in CartesianIndices(sl)
+                reinterpret(UInt64, sl[I]) == reinterpret(UInt64, sb[I]) && continue
+                x = CB.point_x(ol[b], hl[b], (I[1], I[2], I[3]), Val(C))
+                reach = max(reach, minimum(d -> (Lc - abs(x[d])) / h₀, 1:3))
+                ndiff += 1
+            end
+        end
+    end
+    return (; claimed, reach, ndiff)
+end
+
+# One right-hand side at `t = 0` on each problem from the case's exact state: the states and
+# the tendencies, with the primitives' NaN count in each block after it (`P` holds the
+# right-hand side's primitives in every stored cell, ghosts included; one of its slots is
+# not written in a ghost, on either mesh).
+function cb_rhs(pb, pl, case, lc)
+    ub, ul = exact_state(pb, case, 0.0), exact_state(pl, lc, 0.0)
+    dub, dul = similar(ub), similar(ul)
+    CB.mhd_rhs!(dub, ub, pb, 0.0)
+    nanb = [count(isnan, selectdim(Array(pb.f.P.work), 5, b)) for b in 1:nblocks(pb.f.P)]
+    CB.mhd_rhs!(dul, ul, pl, 0.0)
+    nanl = [count(isnan, selectdim(Array(pl.f.P.work), 5, b)) for b in 1:nblocks(pl.f.P)]
+    return (; ub, ul, dub, dul, nanb, nanl)
+end
+
+# One step of the integrator from `u`, `Δt = 1/256` on both meshes (the shells' light speed
+# binds the ball at `Δt ≈ 0.0065` under the CFL 2/5, the brick at 0.0083).
+function cb_step(p, u)
+    integ = mhd_integrator(p, copy(u), 0.0, 1 / 256, 1)
+    with_step_cache(() -> CB.IRK.solve!(integ), p)
+    return integ.u
+end

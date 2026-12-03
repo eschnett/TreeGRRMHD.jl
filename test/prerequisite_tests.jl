@@ -354,6 +354,17 @@ end
                   "the curve is split by leaf counts only; wanted for the tabulated star")
 end
 
+@testset "AMR-16: a family of sets that an axis map permutes (when landed)" begin
+    # Guards nothing yet (step 27 added the probe, its request's downstream check): without
+    # it the staggered sets' numbers at a glue that exchanges two axes are wrong on a ball
+    # (TreeAMR 0.3.3 takes member `e` there for member `e`), so `cube_brick_tests.jl` claims
+    # nothing at a glue, and rung P4 waits for it.
+    landed = isdefined(TreeAMR, :AxisFamily)
+    prereq_report("AMR-16", landed,
+                  landed ? "`AxisFamily`" :
+                  "no family of sets an axis map permutes; wanted by step 28 (P4)")
+end
+
 @testset "AMR-21: a relative hook handed the ghost's patch (when landed)" begin
     # Guards the potentials' relative hook on a forest of patches (step 24): with it, a
     # case on a layout whose potential depends on `t` maps each ghost's position through
