@@ -5,9 +5,11 @@
 #
 # The runs are `test/runtests.jl` in the test environment rather than
 # `Pkg.test`, which SimLaunch accepts for every suite: the environment holds
-# the package and `test/Project.toml` with its `[compat]`. Each run takes
-# 12–21 minutes on Symmetry's AMD nodes, so side by side they fit in
-# `amddebugq`'s hour.
+# the package and `test/Project.toml` with its `[compat]`. Since step 26 the
+# bounds-checked run takes an hour on Trillium's nodes and more on Symmetry's
+# Zen 2 and Zen 3, so the spec asks for two hours and runs in `amdq` and
+# `compute`, not the debug partitions (Erik, 2026-12-03; `HISTORY.md`, "The
+# test suite").
 #
 # The real tables (step 13): on Symmetry `ENTROPYEOS_TABLE_DIR` names
 # Erik's copies, so the testsets that read DD2 run (`test/tables.jl`); a
@@ -23,12 +25,12 @@ mode = "parallel"
 julia = "1.13"
 vars = { TREEGRRMHD_TEST_TIER = "full" }
 
-[site.symmetry]                     # amddebugq, by the profile's rule
-time = "1:00:00"
+[site.symmetry]                     # amdq, by the profile's rule
+time = "2:00:00"
 vars = { TREEGRRMHD_TEST_TIER = "full", ENTROPYEOS_TABLE_DIR = "/mnt/beegfs/eschnetter/EOS" }
 
-[site.trillium]                     # debug while no other job of ours is there
-time = "1:00:00"
+[site.trillium]                     # compute, by the profile's rule
+time = "2:00:00"
 
 [site.local]                        # the workstation, as `ci/full-suite.sh` runs it
 
