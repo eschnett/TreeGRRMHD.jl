@@ -6842,6 +6842,103 @@ Proposed by step 25 (each **(proposed)** in `CODE.md`, "The scheme on a mapped p
 - **A potential's point weighted by `|𝒥|`** in the volume integrals and means over the
   potentials (`point_weight`).
 
+**2026-12-03, step 26: the annulus (rung P2).** Built: a layout's unglued face is an
+outer face. `check_geometry` no longer refuses it (steps 23–25 did, every layout's forest
+glued on every face); `outer_faces` on a forest of patches, step 23's through
+`neighbor_keys`, now has true entries, which `wall_rates!` reads; `kinked_faces` beside it
+(uploaded as the problem's `kinked`, `nothing` on a brick, read by nothing until step 28);
+`has_outer_face`, with which `MHDProblem` and `VertexMetricSet` refuse a layout's forest
+with an outer face and no hooks, as they refuse a brick that is not periodic; the vertex
+metric's `boundary` provider at the mapped position (`metric_boundary`); `OpticalDepth` on
+a non-affine patch refused until P7. Nothing upstream was needed: TreeAMR 0.3.3 builds
+and unifies every set of the scheme on `PolarAnnulus(1, 2, (4, 2))` under `glue = :copy`,
+its fills reaching the walls' ghosts through `WithPatch` with the ghost's own patch, as
+the plan's check of 2026-12-02 had found for sets filled with ones. Tests:
+`test/annulus_tests.jl`.
+
+Measured (`test/annulus_tests.jl`, the laptop, aarch64, one thread):
+
+- **The geometry beyond the walls and at a glue.** TreeMultiPatch continues the annulus's
+  map past its circles (`r = r₀ + r′ ξ₂`); every stored cell's areas close it to 1.6e−16
+  of an area and its volume is positive, at radii from 0.844 to 2.156, each cell's centre
+  on the continued map to 4 ulp. The 64 faces on the four glues have one area from both
+  patches to 6.1e−17 (patch `p`'s high face at `θ′ n₁ = π/2`, whose cosine is 6e−17, and
+  patch `p + 1`'s low face at 0). No face of the annulus is kinked; every block of the
+  seven-patch ball has one, exactly where the block across lies on another patch.
+- **An open affine box is the brick.** The rotor (64², MC, Dirichlet hooks at every face,
+  its zero potential declared static) on `AffineBox(…; wraps = false)` against the brick,
+  to `t = 1/20`: the outer faces, the state, a right-hand side and the totals bit for bit.
+- **A uniform state with a uniform field** (`𝔅̄ = (0.3, −0.2, 0.25)`, `v = 0.4 𝔅̄/|𝔅̄|`,
+  so `E = 0` and the potential static) through both circles, to `t = 1/4`, MC: the cells
+  change by 7.2e−16 of the state's largest value in 25 steps, the faces' `𝔅` by 2.0e−16,
+  `∇·𝔅` below 3.8e−16 after every step, the totals by 0; every state unified.
+- **Every glued face cancels.** After one right-hand side, `Σ V hᴰ du` of `D, S_i, τ, DYₑ,
+  Ds` against the flux through the circles: 1.8e−16 and 2.9e−16 of the largest flux on the
+  rotor (at `t = 0` and `1/50`), 5.0e−15 and 6.5e−15 on the uniform state, 2.4e−15 on the
+  rotor at `t = 1/5` (`N = 16`). Without the unify (`fixup = false`) the two copies of a
+  glued face's flux agree to 1.7e−16 of the largest, and of an edge's electromotive force to
+  1.0e−16 of `|𝔅̄|`; with it they are one number.
+- **The plane waves across the ring**, `k = (π/2)(1, 1)` (one period over `[−2, 2]²`), to
+  `t = 1/2`, `:none`, L1 of `√γ D` against the exact solution: on the annulus of `(2R, R)`
+  roots a patch (512, 2048, 8192 cells) the entropy wave 2.29e−4, 3.82e−5, 7.32e−6, rates
+  2.58, 2.38, and the sound wave 3.41e−8, 8.49e−9, 2.17e−9, rates 2.01, 1.97; on the
+  periodic brick `[−2, 2]²` of 1024 to 16384 cells 2.91, 2.78 and 2.14, 2.04, its errors
+  2.2–3.7 times smaller. An earlier wavenumber, `(π/√2)(1, 1)`, which the periodic brick
+  does not fit, gave 2.78, 2.62 and 2.25, 2.09 on the annulus.
+- **The rotor off-centre.** `magnetic_rotor_case` twice its size (radius `1/5`, `Ω` halved),
+  centred at `(0, 3/2)` on the glue between the first two patches, on 64 × 32 cells a patch,
+  to `t = 1/5`: 41 steps, no reset, `D` from 0.9989 to 12.92, `∇·𝔅` below 2.1e−16 and
+  every state unified after every step. Against the same rotor on the brick `[−1/2, 1/2] ×
+  [1, 2]`, interpolated bilinearly to the annulus's cells within `0.4` of the centre, the
+  L1 difference of `D` relative to its departure from 1: 0.11 against the brick's `32²`
+  cells (a similar spacing), 0.30 against `64²` and 0.43 against `128²`; at twice the
+  annulus's resolution (`N = 32`, measured once) 0.047 against `64²` and 0.25 against
+  `128²`. The rotor's own error at these spacings is larger than the two meshes'
+  difference, which shrinks with them.
+- **The totals of the rotor are not conserved to rounding over the run**, and the test does
+  not claim it: the numerical domain of dependence reaches the circles ahead of the
+  physical fronts, changing cells 0.53 from the centre by more than 1e−12 by `t = 1/40`,
+  and the walls' fluxes then move the totals, 3.1e−16 of their scales at `t = 1/40`,
+  1.2e−11 at `1/10` and 3.1e−7 at `1/5` (the brick of `64²` cells 1.2e−11 at `1/5`). The
+  per-right-hand-side budget above is the claim: what crosses a glue is what the circles
+  do not see.
+
+Found: **the tests' "boosted Minkowski metric" is Minkowski.** `boost(Minkowski(), v)` is
+the Minkowski metric again, a Lorentz boost of flat space being an isometry: at `t = 0.3`,
+`x = (0.5, 0.2, 0.1)` its `β` is 6e−18 and `γ − I` 6e−17. The comments of steps 23–25's
+tests (`geometry_tests.jl`, `mapped_cells_tests.jl`, `mapped_fields_tests.jl`) call it
+"uniform, with a shift and a non-trivial `γ_ij`"; their runs went through the `Analytic`
+provider's code path with a shift of rounding. Not changed here; a metric with a uniform
+shift for those tests is the reviewer's call. The annulus's uniform state runs in flat
+space: with a shift `β` not along `𝔅`, `A` grows as `−t β × 𝔅`, a potential that moves,
+which waits for AMR-21.
+
+**The tests' bound changed after measuring** (before any commit): the budget of a right-hand
+side had been asserted at 64 eps of the largest flux through the circles, which the rotor
+missed, 2.4e−14 and 3.2e−14: its interior fluxes are about a hundred times its walls', and
+the sum cancels each face's flux against its neighbour's, so its rounding is the largest
+flux's through any face. Now relative to that, the same 64 eps (1.8e−16 and 2.9e−16 measured).
+The deviation of the electromotive force's copies had been relative to its own largest value,
+which on the uniform state, a flow along the field, is itself rounding (0.36 of it): now
+relative to `|𝔅̄|` where that is larger.
+
+Proposed by step 26 (each **(proposed)** in `CODE.md`):
+
+- **A kinked face** is a glued face across which the grid does not continue node on node,
+  `chart_aligned` not `true` along every dimension between the two patches (a layout without
+  the method aligned only with itself, TreeAMR's rule), decided from the patches of the
+  blocks across rather than from the block's position in its patch, which `CODE.md` had said
+  and which cannot tell the annulus's smooth glue from a kinked one.
+- **The annulus's inner circle is Dirichlet**, under the case's hooks like the outer one,
+  rather than a solid wall: TreeMultiPatch's `reflecting` face kind at `r₀` mirrors a
+  variable with a fixed parity, which a Cartesian vector on a curved wall does not have. The
+  plan's "a wall inside and the hook outside" is read as the potentials' prescribed walls at
+  the inner circle and the hook's ghosts beyond the outer one, both Dirichlet.
+
+Waiting: **AMR-21.** Every case on the annulus declares its potential static; the EM and
+Alfvén waves across the ring, whose potentials move, wait for the relative hook handed the
+patch.
+
 ## Validation ladder
 
 **2026-10-14, step 5 — The staggered scheme in 1D: smooth problems (rung 1a).**
