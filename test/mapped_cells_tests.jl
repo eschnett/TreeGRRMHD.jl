@@ -4,7 +4,8 @@
 # field (`B = 0`; the fields' half is step 25's): the geometry's numbers are the mesh's,
 # a uniform flow is a fixed point of the fluxes' divergence (and is not with the analytic
 # frame's areas and volumes, the negative control), sound and entropy waves converge at
-# the brick's order, and every total is conserved to rounding. Uses `recovery_states.jl`'s
+# the brick's order, and every total is conserved to rounding. The fields' half is
+# `mapped_fields_tests.jl`'s (step 25). Uses `recovery_states.jl`'s
 # `rec_allocations`.
 
 using TreeMultiPatch: SevenPatchBall, layout_forest
@@ -371,23 +372,17 @@ end
     @test rate > 2.9
 end
 
-@testset "A field, a refined patch or an open face on a non-affine patch is refused, saying why" begin
-    # Guards `check_geometry` and `check_mapped_fields` (step 24): a field on a non-affine
-    # patch running through the brick's half of the field scheme (rung P1b, step 25), a
-    # coarse-fine face inside a curved patch (only affine patches refine), and a hook on
-    # a forest of patches handed a logical position without the patch (AMR-21).
+@testset "A refined patch or an open face on a non-affine patch is refused, saying why" begin
+    # Guards `check_geometry` (step 24) and what step 25 left of the refusals: a
+    # coarse-fine face inside a curved patch (only affine patches refine), and a hook on a
+    # forest of patches handed a logical position without the patch (AMR-21). A field on
+    # a non-affine patch, refused until step 25, runs (`mapped_fields_tests.jl`).
     box = mc_box(2, 2)
     case = mc_wave_case(2; roots=2, layout=box)
     f = layout_forest(Float64, box; N=8)
-    @test_throws ArgumentError MHDProblem(mhd_fields(Float64, f; layout=box),
-                                          mc_wave_case(2; roots=2, layout=box,
-                                                       𝔅̄=(0.0, 0.0, 0.1)); limiter=:mc)
-    field = MHDCase(Float64, Val(2); fields=case.fields,
-                    potential=(x, t) -> (SVector(0.0, 0.0, x[1]), 0.0), eos=MC_GAS,
-                    MC.recovery_options(MC_GAS, 1e-9)..., model=Vacuum(), periodic=true,
-                    extents=case.extents, roots=case.roots, layout=box)
-    p = MHDProblem(mhd_fields(Float64, f; layout=box), field; limiter=:mc)
-    @test_throws ArgumentError exact_state(p, field, 0.0)
+    p = MHDProblem(mhd_fields(Float64, f; layout=box),
+                   mc_wave_case(2; roots=2, layout=box, 𝔅̄=(0.0, 0.0, 0.1)); limiter=:mc)
+    @test p.𝔅̄ == SVector(0.0, 0.0, 0.1)
     # Refining one root of 4 × 4 leaves the box at two levels.
     box4 = mc_box(2, 4)
     fr = layout_forest(Float64, box4; N=8)

@@ -17,8 +17,9 @@
 # mesh's vertices through `chart_map` — an edge's chord, a face's vector area as half
 # the cross product of its diagonals, a cell's volume as the trilinear cell's — and `J`,
 # `K` from `chart_jacobian`, computed where a kernel asks and stored nowhere. The cells'
-# half of the scheme reads them from step 24; the fields' half is step 25's, and until
-# then a field on a non-affine patch is refused (`check_mapped_fields`).
+# half of the scheme reads them from step 24 (P1a), the fields' half from step 25 (P1b):
+# the cell's field from the inverse of its mean face areas (`cell_field`), and the
+# electromotive force in the frame of its edge (`edge_frame`).
 
 """
     GeometryProvider
@@ -128,8 +129,8 @@ ball" in `CODE.md`); or a face that is not glued — an outer face, whose walls 
 on a forest of patches are rung P2's (step 26). Decided from the replicated forest, so
 that every rank refuses alike. Nothing to check on [`Cartesian`](@ref).
 
-A non-affine patch is run from step 24 (rung P1) for the cells' half of the scheme; a
-field on one is refused until step 25 ([`check_mapped_fields`](@ref)).
+A non-affine patch runs the whole scheme, the cells' half from step 24 (rung P1a) and
+the fields' from step 25 (P1b).
 """
 check_geometry(::Cartesian, forest) = nothing
 function check_geometry(g::Mapped, forest::Forest{D}) where {D}
@@ -168,33 +169,6 @@ replicated forest: `false` on a brick.
 nonaffine_blocks(::Cartesian, forest) = false
 nonaffine_blocks(g::Mapped, forest) =
     any(k -> !TreeMultiPatch.affine_patch(g.layout, patch(forest, k)), forest.leaves)
-
-"""
-    check_mapped_fields(g, forest; 𝔅̄ = nothing, potential = nothing)
-
-Refuse a field on a non-affine patch until step 25 (rung P1b), saying why: a background
-`𝔅̄ ≠ 0`, or a potential (`A_j`, `Φ̃`) or an electric field that is not zero, each the
-largest absolute value over the owned points, which the caller combined over the ranks.
-On a non-affine patch the cells' half of the scheme is the mapped one from step 24, and
-the fields' half — the cell's `B^i` from the faces' fluxes, the face-normal field, the
-electromotive force and the gauge in logical components, the charge — is still the
-brick's; with `B = E = 0` and no potential, that half computes zeros on any mesh, so the
-cells' scheme is exact there **(proposed** in step 24). Nothing to check on a brick or
-on a layout whose blocks all lie on affine patches.
-"""
-function check_mapped_fields(g::GeometryProvider, forest; 𝔅̄=nothing, potential=nothing)
-    nonaffine_blocks(g, forest) || return nothing
-    𝔅̄ === nothing || iszero(𝔅̄) || throw(ArgumentError(
-        "the background field 𝔅̄ = $𝔅̄ on a non-affine patch is rung P1b (PLAN.md, step " *
-        "25): until then a field on a mapped patch is refused (CODE.md, \"The scheme on " *
-        "a mapped patch\")"))
-    potential === nothing || iszero(potential) || throw(ArgumentError(
-        "the initial potential or electric field reaches $potential on a forest with a " *
-        "non-affine patch: the fields on a mapped patch are rung P1b (PLAN.md, step 25), " *
-        "and until then a case there has none (CODE.md, \"The scheme on a mapped " *
-        "patch\")"))
-    return nothing
-end
 
 """
     block_geometry(g, forest, T, backend) -> (; origins, spacings, patches)
@@ -526,3 +500,109 @@ K^a_j)` (step 24): what the time step reads, along each logical axis.
     K = inverse_jacobian(g, patches, o, h, n, c, b)
     return light_cone(m, SVector(K[a, 1], K[a, 2], K[a, 3]))
 end
+
+# --- the fields' queries (step 25, rung P1b) ---------------------------------------------
+
+"""
+    cell_face_areas(g, patches, o, h, n, b) -> NTuple{3,NTuple{2,SVector{3}}}
+
+The vector areas `(𝐒_a(n), 𝐒_a(n + e_a))` of the cell `n`'s two faces normal to each `a`,
+as [`face_area`](@ref) gives them, bit for bit: on a non-affine patch from the cell's
+eight vertices, each mapped once (step 25). Along a missing direction the cell has one
+such face, and both entries are it. On a brick and an affine patch `e_a` twice.
+"""
+@inline cell_face_areas(g::GeometryProvider, patches, o, h, n, b) =
+    face_areas_by_query(g, patches, o, h, n, b)
+
+# The same through `face_area`, face by face.
+@inline function face_areas_by_query(g, patches, o, h, n::NTuple{D,Int}, b) where {D}
+    return ntuple(Val(3)) do a
+        lo = face_area(g, patches, o, h, n, Val(a), b)
+        hi = a ≤ D ? face_area(g, patches, o, h, ntuple(e -> e == a ? n[e] + 1 : n[e],
+                                                          Val(D)), Val(a), b) : lo
+        (lo, hi)
+    end
+end
+@inline function cell_face_areas(g::Mapped, patches, o, h::T, n::NTuple{D,Int},
+                                 b) where {T,D}
+    on_affine(g, patches, b) &&
+        return ntuple(a -> (unit3(T, Val(a)), unit3(T, Val(a))), Val(3))
+    p = block_patch(patches, b)
+    # The vertex `n + i` (`i ∈ {0, 1}³`), as `corner_vertex` maps it: the offsets along
+    # the present directions in the index, along the missing ones in `ζ`.
+    X(i1, i2, i3) = mapped_vertex(g, p, o, h,
+                                  ntuple(e -> n[e] + (e == 1 ? i1 : e == 2 ? i2 : i3),
+                                         Val(D)), (i1, i2, i3))
+    x000, x100, x010, x001 = X(0, 0, 0), X(1, 0, 0), X(0, 1, 0), X(0, 0, 1)
+    x110, x101, x011, x111 = X(1, 1, 0), X(1, 0, 1), X(0, 1, 1), X(1, 1, 1)
+    hh = h * h
+    # Each face through its corners `(j, k)` along `(b, c)`, `(a, b, c)` cyclic, as
+    # `face_area` takes them: (1, 2, 3) corners `(j, k)` = (y, z); (2, 3, 1) (z, x);
+    # (3, 1, 2) (x, y).
+    S1 = (diagonal_area(x000, x010, x001, x011) / hh,
+          D ≥ 1 ? diagonal_area(x100, x110, x101, x111) / hh :
+          diagonal_area(x000, x010, x001, x011) / hh)
+    S2 = (diagonal_area(x000, x001, x100, x101) / hh,
+          D ≥ 2 ? diagonal_area(x010, x011, x110, x111) / hh :
+          diagonal_area(x000, x001, x100, x101) / hh)
+    S3 = (diagonal_area(x000, x100, x010, x110) / hh,
+          D ≥ 3 ? diagonal_area(x001, x101, x011, x111) / hh :
+          diagonal_area(x000, x100, x010, x110) / hh)
+    return (S1, S2, S3)
+end
+
+"""
+    cell_field(g, patches, o, h, n, b, 𝔅̄) -> SVector{3}
+
+The cell's Cartesian densitized field from `𝔅̄`, the means of its two faces' fluxes along
+each logical axis ([`cell_𝔅`](@ref)): `𝔅̄` itself on a brick and an affine patch; on any
+other patch the solution of `M 𝔅 = 𝔅̄`, `M`'s row `a` the mean of the cell's two
+`a`-faces' vector areas (step 25). `M⁻¹` is `J/𝒥` to `O(h²)`, and a uniform field, whose
+faces hold `𝐒_a · 𝔅`, is its own cell field to rounding **(proposed)**: "The scheme on a
+mapped patch" in `CODE.md`.
+"""
+@inline function cell_field(g::GeometryProvider, patches, o, h::T, n, b,
+                            𝔅̄::SVector{3,T}) where {T}
+    brick_block(g, patches, b) && return 𝔅̄
+    S = cell_face_areas(g, patches, o, h, n, b)
+    m1, m2, m3 = (S[1][1] + S[1][2]) / 2, (S[2][1] + S[2][2]) / 2, (S[3][1] + S[3][2]) / 2
+    # Cramer's rule: `𝔅 = Σ_a 𝔅̄^a (m_b × m_c) / (m_1 · (m_2 × m_3))`, `(a, b, c)` cyclic.
+    c23, c31, c12 = cross3(m2, m3), cross3(m3, m1), cross3(m1, m2)
+    return (𝔅̄[1] * c23 + 𝔅̄[2] * c31 + 𝔅̄[3] * c12) / sum(m1 .* c23)
+end
+
+"""
+    edge_frame(g, patches, o, h, n, Val(j), b) -> (ℓ, K^a, K^b, 𝐒̂_a, 𝐒̂_b)
+
+The frame the electromotive force of the edge `n` along `j` is taken in, `(j, a, b)`
+cyclic (step 25): the edge's chord `ℓ = ℓ_j` ([`edge_chord`](@ref)) and the Jacobian `J`
+at the edge's midpoint with its column `j` replaced by `ℓ`, `J̃`; the rows `a` and `b` of
+`K̃ = J̃⁻¹` and the areas `𝐒̂_a = 𝒥̃ K̃^a = J̃_b × ℓ`, `𝐒̂_b = 𝒥̃ K̃^b = ℓ × J̃_a`. In it
+`(K̃^a·β) (𝐒̂_b·B) − (K̃^b·β) (𝐒̂_a·B) = ℓ · (β × B)` exactly, so that a uniform field's
+electromotive force is its Cartesian one along the chord, to rounding, with a shift
+**(proposed)**. On a brick and an affine patch `(e_j, e_a, e_b, e_a, e_b)`.
+"""
+@inline function edge_frame(g::GeometryProvider, patches, o, h::T, n::NTuple{D,Int},
+                            vj::Val{j}, b) where {T,D,j}
+    a, bb = mod1(j + 1, 3), mod1(j + 2, 3)
+    ea, eb = unit3(T, Val(a)), unit3(T, Val(bb))
+    brick_block(g, patches, b) && return (unit3(T, vj), ea, eb, ea, eb)
+    ℓ = edge_chord(g, patches, o, h, n, vj, b)
+    J = jacobian(g, patches, o, h, n, Val(ntuple(e -> e == j ? 0 : 1, Val(D))), b)
+    Ja = SVector(J[1, a], J[2, a], J[3, a])
+    Jb = SVector(J[1, bb], J[2, bb], J[3, bb])
+    Sa, Sb = cross3(Jb, ℓ), cross3(ℓ, Ja)
+    𝒥 = sum(Ja .* Sa)
+    return (ℓ, Sa / 𝒥, Sb / 𝒥, Sa, Sb)
+end
+
+"""
+    point_weight(g, patches, o, h, n, Val(C), b) -> w
+
+The volume a point of a potential's set stands for, per logical volume (step 25): `|𝒥|`
+at the point of staggers `C`, 1 on a brick and an affine patch. A volume integral over
+the edges or the vertices weights each point by it times `hᴰ`, as one over the cells
+weights each cell by [`cell_volume`](@ref).
+"""
+@inline point_weight(g::GeometryProvider, patches, o, h, n, c::Val, b) =
+    abs(jacobian_det(g, patches, o, h, n, c, b))

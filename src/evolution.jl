@@ -141,6 +141,9 @@ end
 # The electric field `Eⁱ` held in `P` at a stored index.
 @inline read_E(Pw, idx::NTuple, b::Int) =
     @inbounds SVector(Pw[idx..., P_E, b], Pw[idx..., P_E + 1, b], Pw[idx..., P_E + 2, b])
+# And the magnetic field `Bⁱ`, undensitized.
+@inline read_B(Pw, idx::NTuple, b::Int) =
+    @inbounds SVector(Pw[idx..., P_B, b], Pw[idx..., P_B + 1, b], Pw[idx..., P_B + 2, b])
 
 """
     state_guesses(cons) -> (s, NaN, NaN)
@@ -340,7 +343,6 @@ function MHDProblem(f::MHDFields{D}; eos::EntropyEOS.AbstractEOS, opts, proj, po
     # selected by type; `Mapped` on a layout's forest, checked first.
     geom = geometry(T, layout)
     check_geometry(geom, f.U.forest)
-    check_mapped_fields(geom, f.U.forest; 𝔅̄)
     limiter === nothing && throw(ArgumentError(
         "MHDProblem has no default limiter: pass `limiter`, one of $(MHD_LIMITERS). " *
         "The choice is the case's — :none keeps a clean O(h²) truncation error for a " *
@@ -591,7 +593,8 @@ end
     m = point_metric(provider, oftype(h, t), x, Val(cell_staggers(Val(D))), n, b)
     cons = read_vars(Uw, stored(n, GU), b, Val(NU))
     isg = inv(m.sqrtγ)
-    B = cell_𝔅((B1, B2, B3), n, b, GB, Val(D)) * isg
+    B = cell_field(geom, patches, @inbounds(origins[b]), h, n, b,
+                   cell_𝔅((B1, B2, B3), n, b, GB, Val(D))) * isg
     E = cons_𝔈(cons) * isg
     ci = stored(n, GC)
     entry = read_entry(Cw, ci, b, active, typeof(h))
@@ -638,7 +641,8 @@ end
         m = point_metric(provider, oftype(h, t), x, Val(cell_staggers(Val(D))), n, b)
         wv = read_vars(Ww, stored(n, GW), b, Val(NW))
         # `· inv(√γ)`, the owned cells' arithmetic (amended 2026-10-24).
-        B = cell_𝔅((B1, B2, B3), n, b, GB, Val(D)) * inv(m.sqrtγ)
+        B = cell_field(geom, patches, @inbounds(origins[b]), h, n, b,
+                       cell_𝔅((B1, B2, B3), n, b, GB, Val(D))) * inv(m.sqrtγ)
         Pc = P_from_W(eos, m, wv, B, zero(UInt32))
         @inbounds for v in 1:NP
             Pw[sP..., v, b] = Pc[v]
@@ -650,18 +654,52 @@ end
 # differences of `√γ E` from `P` ("Maxwell" in `CODE.md`: the charge is
 # derived, not evolved). *(Amended in step 8: from `P`, which every stored
 # cell now holds by the same function, rather than from the conserved
-# ghosts; in flat space the same numbers.)*
-@kernel function charge_kernel!(Pw, @Const(spacings), geom, patches, ::Val{D},
-                                ::Val{GP}) where {D,GP}
+# ghosts; in flat space the same numbers.)* On a non-affine patch (step 25) the
+# divergence over the cell's own faces of the face means of `𝔈 = √γ E`,
+# `(1/(V h)) Σ_a [n_a · 𝔈̄](n + ½e_a) − [n_a · 𝔈̄](n − ½e_a)`, which is the brick's centred
+# difference where `n_a = e_a` and `V = 1`, and zero to rounding for a uniform `𝔈` on any
+# mesh, since the areas close the cell **(proposed)**.
+@kernel function charge_kernel!(Pw, @Const(origins), @Const(spacings), geom, patches,
+                                ::Val{D}, ::Val{GP}) where {D,GP}
     I = @index(Global, NTuple)
     b = I[D + 1]
     n = ntuple(e -> I[e], Val(D))
     h = @inbounds spacings[b]
-    𝔈(c, d) = @inbounds Pw[stored(c, GP)..., P_SQRTG, b] * Pw[stored(c, GP)..., P_E + d - 1, b]
-    div = sum(ntuple(Val(D)) do d
-        𝔈(shift(n, d, 1), d) - 𝔈(shift(n, d, -1), d)
-    end) / (2 * h)
-    @inbounds Pw[stored(n, GP)..., P_Q, b] = div / Pw[stored(n, GP)..., P_SQRTG, b]
+    if brick_block(geom, patches, b)
+        𝔈(c, d) = @inbounds Pw[stored(c, GP)..., P_SQRTG, b] * Pw[stored(c, GP)..., P_E + d - 1, b]
+        div = sum(ntuple(Val(D)) do d
+            𝔈(shift(n, d, 1), d) - 𝔈(shift(n, d, -1), d)
+        end) / (2 * h)
+        @inbounds Pw[stored(n, GP)..., P_Q, b] = div / Pw[stored(n, GP)..., P_SQRTG, b]
+    else
+        o = @inbounds origins[b]
+        divm = charge_flux_difference(Pw, n, b, Val(GP), geom, patches, o, h, Val(1))
+        D ≥ 2 && (divm += charge_flux_difference(Pw, n, b, Val(GP), geom, patches, o, h,
+                                                 Val(min(D, 2))))
+        D ≥ 3 && (divm += charge_flux_difference(Pw, n, b, Val(GP), geom, patches, o, h,
+                                                 Val(min(D, 3))))
+        V = cell_volume(geom, patches, o, h, n, b)
+        @inbounds Pw[stored(n, GP)..., P_Q, b] = divm / (V * h * Pw[stored(n, GP)..., P_SQRTG, b])
+    end
+end
+
+# `𝔈 = √γ E` of the cell `c`, Cartesian, from `P`.
+@inline function cell_𝔈(Pw, c, b, ::Val{GP}) where {GP}
+    k = stored(c, GP)
+    return @inbounds Pw[k..., P_SQRTG, b] * SVector(Pw[k..., P_E, b], Pw[k..., P_E + 1, b],
+                                                    Pw[k..., P_E + 2, b])
+end
+
+# The net flux of the face mean of `𝔈` through the cell `n`'s two faces normal to `a`, on a
+# non-affine patch: `n_a(n + e_a) · (𝔈(n + e_a) + 𝔈(n))/2 − n_a(n) · (𝔈(n) + 𝔈(n − e_a))/2`.
+@inline function charge_flux_difference(Pw, n, b, vG::Val, geom, patches, o, h,
+                                        va::Val{a}) where {a}
+    𝔈₀ = cell_𝔈(Pw, n, b, vG)
+    𝔈₊ = cell_𝔈(Pw, shift(n, a, 1), b, vG)
+    𝔈₋ = cell_𝔈(Pw, shift(n, a, -1), b, vG)
+    n₊ = face_normal(geom, patches, o, h, shift(n, a, 1), va, b)
+    n₋ = face_normal(geom, patches, o, h, n, va, b)
+    return sum(n₊ .* (𝔈₊ + 𝔈₀)) / 2 - sum(n₋ .* (𝔈₀ + 𝔈₋)) / 2
 end
 
 # Step 6, the fluxes: reconstruction and the Riemann solve at every face
@@ -684,15 +722,21 @@ end
     rL, rR = face_pair(eos, lim, Pw, n, b, Val(d), Val(GP))
 
     𝔅n = @inbounds Bd[stored(n, GB)..., 1, b]
-    L = face_state(eos, m, rL, 𝔅n, prim_ueos(P₋₁), Val(d))
-    R = face_state(eos, m, rR, 𝔅n, prim_ueos(P₀), Val(d))
     # On a non-affine patch (step 24) the flux through the face's covector `n_a = s_p 𝐒_a`,
-    # per logical area; on a brick and an affine patch the brick's arithmetic.
+    # per logical area, and (step 25) the face's own flux `𝔅n` through its vector area;
+    # on a brick and an affine patch the brick's arithmetic.
     F = if brick_block(geom, patches, b)
+        L = face_state(eos, m, rL, 𝔅n, prim_ueos(P₋₁), Val(d))
+        R = face_state(eos, m, rR, 𝔅n, prim_ueos(P₀), Val(d))
         riemann_flux(solver, m, L, R, Val(d))
     else
-        nd = face_normal(geom, patches, @inbounds(origins[b]), h, n, Val(d), b)
-        riemann_flux(solver, m, L, R, nd)
+        o = @inbounds origins[b]
+        S = face_area(geom, patches, o, h, n, Val(d), b)
+        J = jacobian(geom, patches, o, h, n, Val(face_staggers(Val(D), Val(d))), b)
+        Jd = SVector(J[1, d], J[2, d], J[3, d])
+        Lm = face_state(eos, m, rL, 𝔅n, prim_ueos(P₋₁), S, Jd)
+        Rm = face_state(eos, m, rR, 𝔅n, prim_ueos(P₀), S, Jd)
+        riemann_flux(solver, m, Lm, Rm, handedness(geom, patches, h, b) * S)
     end
     f = stored(n, GF)
     @inbounds for v in 1:NU
@@ -811,12 +855,65 @@ end
     E_LR = corner_E(Pw, cell(-1, 1), b, Val(GP), lim, Val(a_), 1, Val(b_), -1)
     E_RL = corner_E(Pw, cell(1, -1), b, Val(GP), lim, Val(a_), -1, Val(b_), 1)
     E_RR = corner_E(Pw, cell(1, 1), b, Val(GP), lim, Val(a_), -1, Val(b_), -1)
-    𝔅a_L, 𝔅a_R = edge_pair(Ba, n, b, Val(GBa), lim, Val(b_))
-    𝔅b_L, 𝔅b_R = edge_pair(Bb, n, b, Val(GBb), lim, Val(a_))
     isg = inv(m.sqrtγ)
-    emf = uct_hll_emf(m, (E_LL, E_LR, E_RL, E_RR), (𝔅a_L * isg, 𝔅a_R * isg),
-                      (𝔅b_L * isg, 𝔅b_R * isg), Val(j))
+    emf = if brick_block(geom, patches, b)
+        𝔅a_L, 𝔅a_R = edge_pair(Ba, n, b, Val(GBa), lim, Val(b_))
+        𝔅b_L, 𝔅b_R = edge_pair(Bb, n, b, Val(GBb), lim, Val(a_))
+        uct_hll_emf(m, (E_LL, E_LR, E_RL, E_RR), (𝔅a_L * isg, 𝔅a_R * isg),
+                    (𝔅b_L * isg, 𝔅b_R * isg), Val(j))
+    else
+        # On a non-affine patch (step 25) in the edge's frame (`edge_frame`): `E_j = ℓ ·
+        # γ E`, `β^a = K^a · β`, the light cones of `K^a` and `K^b`, and the face-normal
+        # fields reconstructed as their departure from the flux of `B★`, the mean of the
+        # four cells' fields, which the frame's areas add back: a uniform field has no
+        # jump to dissipate on cells of unequal size, and its electromotive force is the
+        # Cartesian one along the chord, to rounding **(proposed)**.
+        o = @inbounds origins[b]
+        ℓ, Ka, Kb, Sa, Sb = edge_frame(geom, patches, o, h, n, Val(j), b)
+        B★ = ((read_B(Pw, stored(cell(-1, -1), GP), b) +
+               read_B(Pw, stored(cell(-1, 1), GP), b)) +
+              (read_B(Pw, stored(cell(1, -1), GP), b) +
+               read_B(Pw, stored(cell(1, 1), GP), b))) / 4
+        ra_L, ra_R = edge_pair_mapped(Ba, n, b, Val(GBa), lim, Val(b_), Val(a_), geom,
+                                      patches, o, h, isg, B★)
+        rb_L, rb_R = edge_pair_mapped(Bb, n, b, Val(GBb), lim, Val(a_), Val(b_), geom,
+                                      patches, o, h, isg, B★)
+        ca, cb = sum(Sa .* B★), sum(Sb .* B★)
+        uct_hll_emf(m, (E_LL, E_LR, E_RL, E_RR), (ra_L + ca, ra_R + ca),
+                    (rb_L + cb, rb_R + cb), ℓ, Ka, Kb)
+    end
     @inbounds Ew[stored(n, GE)..., 1, b] = emf
+end
+
+# `edge_pair` on a non-affine patch (step 25): the faces normal to `f` along `e`, each as
+# its undensitized flux's departure from that of the edge's reference field `B★`,
+# `𝔅^f/√γ − 𝐒_f · B★`, reconstructed to the edge from either side.
+@inline function edge_pair_mapped(Bw, n::NTuple{D,Int}, b::Int, ::Val{G}, lim::Val,
+                                  ::Val{e}, vf::Val{f}, geom, patches, o, h, isg,
+                                  B★) where {D,G,e,f}
+    if e ≤ D
+        q(k) = face_departure(Bw, shift(n, e, k), b, Val(G), vf, geom, patches, o, h, isg,
+                              B★)
+        q₋₂, q₋₁, q₀, q₊₁ = q(-2), q(-1), q(0), q(1)
+        if stencil_radius(lim) == 1
+            L = q₋₁ + slope(lim, q₋₁ - q₋₂, q₀ - q₋₁) / 2
+            R = q₀ - slope(lim, q₀ - q₋₁, q₊₁ - q₀) / 2
+        else
+            q₋₃, q₊₂ = q(-3), q(2)
+            L = face_value(lim, q₋₃, q₋₂, q₋₁, q₀, q₊₁, 1)
+            R = face_value(lim, q₋₂, q₋₁, q₀, q₊₁, q₊₂, -1)
+        end
+        return L, R
+    else
+        q = face_departure(Bw, n, b, Val(G), vf, geom, patches, o, h, isg, B★)
+        return q, q
+    end
+end
+
+@inline function face_departure(Bw, c, b, ::Val{G}, vf::Val, geom, patches, o, h, isg,
+                                B★) where {G}
+    S = face_area(geom, patches, o, h, c, vf, b)
+    return @inbounds(Bw[stored(c, G)..., 1, b]) * isg - sum(S .* B★)
 end
 
 # `−Σ_d (F_d[n + e_d] − F_d[n])`, written out per dimension so that every
@@ -881,7 +978,11 @@ end
     x = point_position(geom, patches, o, h, v, Val(vertex_staggers(Val(D))), b)
     m = point_metric(provider, t, x, Val(vertex_staggers(Val(D))), v, b)
     Φ̃ = @inbounds Φw[stored(v, GΦ)..., 1, b]
-    return gauge_potential(m, Φ̃, vertex_A(A, v, b, GA))
+    brick_block(geom, patches, b) && return gauge_potential(m, Φ̃, vertex_A(A, v, b, GA))
+    # On a non-affine patch (step 25) the shift's logical components `β^a = K^a_i β^i`
+    # at the vertex, contracted with the circulations.
+    K = inverse_jacobian(geom, patches, o, h, v, Val(vertex_staggers(Val(D))), b)
+    return gauge_potential(m, Φ̃, vertex_A(A, v, b, GA), K)
 end
 
 # Step 7, the potential: `∂ₜA_j = −EMF_j − ∂_j(αΦ − βᵏA_k)` at the owned
@@ -937,7 +1038,12 @@ end
         end
     end)
     Φ̃e = @inbounds (Φw[stored(c, GΦ)..., 1, b] + Φw[stored(cj, GΦ)..., 1, b]) / 2
-    return gauge_flux(m, Ae, Φ̃e, Val(j))
+    brick_block(geom, patches, b) && return gauge_flux(m, Ae, Φ̃e, Val(j))
+    # On a non-affine patch (step 25) the flux of `|𝒥| Φ̃` along the logical axis `j`,
+    # `|𝒥| (α √γ γ^{jb} A_b − β^j Φ̃)` with `γ^{ab} = K^a_i K^b_k γ^{ik}` and `β^j = K^j_i
+    # β^i`, `K` and `𝒥` at the edge's midpoint.
+    J = jacobian(geom, patches, o, h, c, Val(edge_staggers(Val(D), Val(j))), b)
+    return abs(det3(J)) * gauge_flux(m, Ae, Φ̃e, inv3(J), Val(j))
 end
 
 # The difference of the gauge fluxes across the vertex `v` along `j`.
@@ -979,7 +1085,10 @@ end
     x = point_position(geom, patches, o, h, v, Val(vertex_staggers(Val(D))), b)
     m = point_metric(provider, tt, x, Val(vertex_staggers(Val(D))), v, b)
     Φ̃ = @inbounds Φw[stored(v, GΦ)..., 1, b]
-    @inbounds du[v..., 1, b] = -div / h + gauge_damping(oftype(h, ξ), m, Φ̃)
+    # On a non-affine patch (step 25) the divergence over `|𝒥|` at the vertex.
+    hJ = brick_block(geom, patches, b) ? h :
+         abs(jacobian_det(geom, patches, o, h, v, Val(vertex_staggers(Val(D))), b)) * h
+    @inbounds du[v..., 1, b] = -div / hJ + gauge_damping(oftype(h, ξ), m, Φ̃)
 end
 
 # A potential's prescribed walls (`wall = :prescribed`): `du` there is the hook's rate,
@@ -1041,7 +1150,8 @@ end
     m = point_metric(provider, oftype(h, t), x, Val(cell_staggers(Val(D))), n, b)
     cons★ = read_vars(ustar, n, b, Val(NU))
     isg = inv(m.sqrtγ)
-    B = cell_𝔅((B1, B2, B3), n, b, GB, Val(D)) * isg
+    B = cell_field(geom, patches, @inbounds(origins[b]), h, n, b,
+                   cell_𝔅((B1, B2, B3), n, b, GB, Val(D))) * isg
     E★ = cons_𝔈(cons★) * isg
     ci = stored(n, GC)
     entry = read_entry(Cw, ci, b, active, typeof(h))
@@ -1096,7 +1206,8 @@ end
     m = point_metric(provider, oftype(h, t), x, Val(cell_staggers(Val(D))), n, b)
     cons = read_vars(uw, n, b, Val(NU))
     isg = inv(m.sqrtγ)
-    B = cell_𝔅((B1, B2, B3), n, b, GB, Val(D)) * isg
+    B = cell_field(geom, patches, @inbounds(origins[b]), h, n, b,
+                   cell_𝔅((B1, B2, B3), n, b, GB, Val(D))) * isg
     E = cons_𝔈(cons) * isg
     ci = stored(n, GC)
     entry = read_entry(Cw, ci, b, active, typeof(h))
@@ -1159,7 +1270,8 @@ end
     m = point_metric(provider, oftype(h, t), x, Val(cell_staggers(Val(D))), n, b)
     cons = read_vars(Uw, stored(n, GU), b, Val(NU))
     isg = inv(m.sqrtγ)
-    B = cell_𝔅((B1, B2, B3), n, b, GB, Val(D)) * isg
+    B = cell_field(geom, patches, @inbounds(origins[b]), h, n, b,
+                   cell_𝔅((B1, B2, B3), n, b, GB, Val(D))) * isg
     E = cons_𝔈(cons) * isg
     entry = read_entry(Cw, stored(n, GC), b, active, typeof(h))
     level1_start!(sc, (n..., b), eos, opts, proj, pol, start_input(model, m, cons, E, B),
@@ -1225,7 +1337,7 @@ function update_fields!(p::MHDProblem, u, t)
         scatter!(p.sets[i], stateview(u, p.sets, i))
         fill_set!(p, i, t)
     end
-    curl_A!(p.f, p.𝔅̄, p.spacings, p.geometry, p.patches; p.workgroupsize)
+    curl_A!(p.f, p.𝔅̄, p.spacings, p.geometry, p.patches; p.origins, p.workgroupsize)
     return p
 end
 
@@ -1271,7 +1383,7 @@ end
 # decided by Erik: the parent-centred primitive fill is the only one, and the
 # conserved ghosts are no longer written.)*
 function primitives_from_sets!(p::MHDProblem{T,D}, t; metric=p.provider) where {T,D}
-    curl_A!(p.f, p.𝔅̄, p.spacings, p.geometry, p.patches; p.workgroupsize)
+    curl_A!(p.f, p.𝔅̄, p.spacings, p.geometry, p.patches; p.origins, p.workgroupsize)
     recover_cells!(p, t; metric)
     fill_primitives!(p, t; metric)
     return p.f.P
@@ -1302,8 +1414,9 @@ function fill_primitives!(p::MHDProblem{T,D}, t; metric=p.provider) where {T,D}
                 p.eos, f.P.forest.N,
                 Val(D), Val(f.P.G), Val(f.W.G), Val(GB_of(f)); stored=true,
                 workgroupsize=p.workgroupsize)
-    map_blocks!(charge_kernel!, f.P, f.P.work, p.spacings, p.geometry, p.patches, Val(D),
-                Val(f.P.G);
+    # The brick reads no corner: `nothing`, its launch as before step 25.
+    map_blocks!(charge_kernel!, f.P, f.P.work, p.geometry isa Cartesian ? nothing : p.origins,
+                p.spacings, p.geometry, p.patches, Val(D), Val(f.P.G);
                 workgroupsize=p.workgroupsize)
     return p
 end
@@ -1797,6 +1910,42 @@ end
     @inbounds for v in 1:NV
         w[n..., v, b] *= V
     end
+end
+
+# Each owned point of a potential's set times its volume `|𝒥|` per logical volume, in
+# place (step 25; `point_weight`).
+@kernel function point_weight_kernel!(w, @Const(origins), @Const(spacings), geom, patches,
+                                      ::Val{D}, ::Val{C}, ::Val{NV}) where {D,C,NV}
+    I = @index(Global, NTuple)                       # local, own
+    b = I[D + 1]
+    n = ntuple(e -> I[e], Val(D))
+    J = point_weight(geom, patches, @inbounds(origins[b]), @inbounds(spacings[b]), n,
+                     Val(C), b)
+    @inbounds for v in 1:NV
+        w[n..., v, b] *= J
+    end
+end
+
+"""
+    point_weighted(p::MHDProblem, fs, seg) -> seg′
+
+The state-vector segment `seg` of the set `fs` with each owned point's values times the
+volume it stands for per logical volume, so that a reduction weighted by the block's `hᴰ`
+is a volume integral (step 25): a cell's `V` ([`cell_weighted`](@ref)), and a point of a
+potential's set `|𝒥|` there ([`point_weight`](@ref)). `seg` itself on a brick and where
+every block lies on an affine patch.
+"""
+point_weighted(p::MHDProblem, fs, seg) =
+    all(==(0), staggers(fs)) ? cell_weighted(p, fs, seg) :
+    point_weighted(p.geometry, p, fs, seg)
+point_weighted(::Cartesian, p, fs, seg) = seg
+function point_weighted(g::Mapped, p, fs::FieldSet{T,D}, seg) where {T,D}
+    nonaffine_blocks(g, fs.forest) || return seg
+    w = copy(seg)
+    map_blocks!(point_weight_kernel!, fs, statearray(w, fs), p.origins, p.spacings, g,
+                p.patches, Val(D), Val(staggers(fs)), Val(fs.nvars);
+                workgroupsize=p.workgroupsize)
+    return w
 end
 
 """

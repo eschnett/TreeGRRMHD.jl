@@ -34,7 +34,8 @@ neutrinos' (steps 16–22):
 - step 21 — neutrinos on MPI ranks;
 - step 22 — review pass;
 - steps 23–32 — the multi-patch domains, `PLAN.md`'s current plan, rung by rung (P0–P7 of
-  `CODE.md`'s "Every patch: the ladder"); step 23 — the geometry provider (P0); step 24 — the mapped cells (P1a).
+  `CODE.md`'s "Every patch: the ladder"); step 23 — the geometry provider (P0); step 24 — the mapped cells (P1a);
+  step 25 — the mapped fields (P1b).
 
 The "rungs" are those of `CODE.md`'s "Validation ladder". The upstream
 items `AMR-n`, `EOS-n`, `GH-n` and `SM-n` are those of `PLAN.md`, "Upstream

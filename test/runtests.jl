@@ -112,6 +112,9 @@ else
     # Uses `recovery_states.jl`'s `rec_allocations`.
     timed_include("helpers/wavy_box.jl")
     timed_include("mapped_cells_tests.jl")
+    # Step 25, rung P1b: the fields on a mapped patch, on the same wavy box. Uses
+    # `mapped_cells_tests.jl`'s helpers and `recovery_states.jl`'s `rec_allocations`.
+    timed_include("mapped_fields_tests.jl")
     # Step 9: analytic curved backgrounds — the Wald solution and the magnetized Bondi
     # flow on a Kerr-Schild hole, with its interior.
     timed_include("curved_tests.jl")

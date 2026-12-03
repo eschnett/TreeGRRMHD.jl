@@ -136,3 +136,18 @@ covariant potential `A` ("Maxwell" in `CODE.md`): `∂ₜΦ̃ + ∂_j(flux) =
 @inline function gauge_flux(m::Metric3{T}, A::SVector{3,T}, Φ̃::T, ::Val{j}) where {T,j}
     return m.α * m.sqrtγ * sum(m.γu[j, :] .* A) - m.β[j] * Φ̃
 end
+
+"""
+    gauge_flux(m::Metric3, A, Φ̃, K, ::Val{j}) -> flux
+
+The same along the logical axis `j` of a non-affine patch (step 25): `α √γ γ^{jb} A_b −
+β^j Φ̃` with the logical `γ^{ab} = K^a_i K^b_k γ^{ik}` and `β^j = K^j_i β^i`, `A` the
+logical circulations; [`gauge_flux`](@ref)`(m, A, Φ̃, Val(j))` with `K = I`. The kernel
+weights it by `|𝒥|` ("The scheme on a mapped patch" in `CODE.md`, the gauge).
+"""
+@inline function gauge_flux(m::Metric3{T}, A::SVector{3,T}, Φ̃::T, K::SMatrix{3,3,T},
+                            ::Val{j}) where {T,j}
+    kj = SVector(K[j, 1], K[j, 2], K[j, 3])
+    γj = K * (m.γu * kj)                              # γ^{jb}, b = 1 … 3
+    return m.α * m.sqrtγ * sum(γj .* A) - sum(kj .* m.β) * Φ̃
+end

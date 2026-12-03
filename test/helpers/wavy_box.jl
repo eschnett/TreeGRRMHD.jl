@@ -112,9 +112,10 @@ end
     return ξ, 1
 end
 
-# The negative control's geometry (`frame = :centre`): the analytic frame at the face's
-# and the cell's centre, `S[a] = √g ∇ξ^a` and `√g` in `ζ = s₀ ξ` (here `s₀ = 1`), not the
-# mesh's. Only what the cells' scheme reads with no field: the face areas and volumes.
+# The negative control's geometry (`frame = :centre`): the analytic frame at the face's,
+# the cell's and the edge's centre, `S[a] = √g ∇ξ^a`, `√g` and `∂x/∂ζ^a` in `ζ = s₀ ξ`
+# (here `s₀ = 1`), not the mesh's: the face areas (the cells' two faces of each axis
+# too, which the cell's field reads), the volumes and the edges' tangents (step 25).
 const CentreFrame = Mapped{<:WavyBox{D,T,:centre} where {D,T}}
 
 function TreeGRRMHD.face_area(g::CentreFrame, patches, o, h::T, n::NTuple{D,Int},
@@ -132,4 +133,17 @@ function TreeGRRMHD.cell_volume(g::CentreFrame, patches, o, h::T, n::NTuple{D,In
     s₀ = T(g.s₀)
     return T(TreeMultiPatch.volume_element(g.layout, ntuple(e -> ζ[e] / s₀, Val(D)),
                                            1)) / s₀^D
+end
+
+function TreeGRRMHD.cell_face_areas(g::CentreFrame, patches, o, h::T, n::NTuple{D,Int},
+                                     b) where {T,D}
+    return TreeGRRMHD.face_areas_by_query(g, patches, o, h, n, b)
+end
+
+function TreeGRRMHD.edge_chord(g::CentreFrame, patches, o, h::T, n::NTuple{D,Int},
+                               va::Val{a}, b) where {T,D,a}
+    a > D && return TreeGRRMHD.unit3(T, va)
+    J = TreeGRRMHD.jacobian(g, patches, o, h, n, Val(ntuple(e -> e == a ? 0 : 1, Val(D))),
+                            b)
+    return SVector(J[1, a], J[2, a], J[3, a])
 end

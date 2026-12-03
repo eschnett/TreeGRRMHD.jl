@@ -181,9 +181,9 @@ function outside_l1(p::MHDProblem{T,D}, d, r_min) where {T,D}
             n = Tuple(I)
             x = point_position(p.geometry, pa, o[b], hs[b], n, Val(C), b)
             sum(abs2, x) ≥ T(r_min)^2 || continue
-            # A cell's volume `V hᴰ` (step 24); a point of a potential its block's `hᴰ`.
-            w = i == SEG_U ? cell_volume(p.geometry, pa, o[b], hs[b], n, b) * hs[b]^D :
-                hs[b]^D
+            # A cell's volume `V hᴰ` (step 24); a point of a potential `|𝒥| hᴰ` (step 25).
+            w = (i == SEG_U ? cell_volume(p.geometry, pa, o[b], hs[b], n, b) :
+                 point_weight(p.geometry, pa, o[b], hs[b], n, Val(C), b)) * hs[b]^D
             vol += w
             for v in 1:nv
                 acc[v] += w * abs(a[n..., v, b])
@@ -222,8 +222,10 @@ function field_l1(p::MHDProblem{T,D}, u, uref, t, r_min) where {T,D}
             x = point_position(p.geometry, pa, o[b], hs[b], n, Val(C), b)
             sum(abs2, x) ≥ T(r_min)^2 || continue
             k = stored(n, G)
-            acc += hs[b]^D * abs(a[k..., 1, b] - ref[d][k..., 1, b])
-            vol += hs[b]^D
+            # A face's volume `|𝒥| hᴰ`, `hᴰ` on a brick and an affine patch (step 25).
+            w = point_weight(p.geometry, pa, o[b], hs[b], n, Val(C), b) * hs[b]^D
+            acc += w * abs(a[k..., 1, b] - ref[d][k..., 1, b])
+            vol += w
         end
         acc, vol = rank_sum(p, (acc, vol))
         acc / vol

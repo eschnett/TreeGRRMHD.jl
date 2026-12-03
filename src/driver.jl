@@ -237,9 +237,29 @@ end
     b = I[D + 1]
     n = ntuple(e -> I[e], Val(D))
     h = @inbounds spacings[b]
-    x = point_position(geom, patches, @inbounds(origins[b]), h, n, Val(C), b)
-    A, Φ̃ = potential(x, oftype(h, t))
-    @inbounds uA[n..., 1, b] = j ≤ 3 ? A[j] : Φ̃
+    @inbounds uA[n..., 1, b] = case_potential(potential, oftype(h, t), geom, patches,
+                                              @inbounds(origins[b]), h, n, b, Val(C), Val(j))
+end
+
+# The case's `A_j` (`j ≤ 3`) or `Φ̃` (`j = 4`) at the point `n` of staggers `C`: the
+# Cartesian component at the point on a brick and an affine patch. On a non-affine patch
+# (step 25) `A_j` is the circulation per logical length along the edge, the potential at
+# the midpoint of the straight edge between the mapped vertices contracted with its chord,
+# `ℓ_j · A((x_v + x_{v+e_j})/2)`, which a linear `A` (a uniform field's) gives exactly, by
+# Stokes' theorem on the faces ("The scheme on a mapped patch" in `CODE.md`, positions);
+# along a missing direction the chord is `e_j` and the midpoint the vertex.
+@inline function case_potential(potential, t, geom, patches, o, h, n::NTuple{D,Int}, b,
+                                vC::Val, ::Val{j}) where {D,j}
+    if j > D || brick_block(geom, patches, b)
+        x = point_position(geom, patches, o, h, n, vC, b)
+        A, Φ̃ = potential(x, t)
+        return j ≤ 3 ? A[j] : Φ̃
+    end
+    p = block_patch(patches, b)
+    x0 = mapped_vertex(geom, p, o, h, n)
+    x1 = mapped_vertex(geom, p, o, h, shift(n, j, 1))
+    A, _ = potential((x0 + x1) / 2, t)
+    return sum(((x1 - x0) / h) .* A)
 end
 
 """
@@ -268,14 +288,6 @@ function case_state!(u, p::MHDProblem{T,D}, case::MHDCase, t) where {T,D}
                 T(t), p.origins, p.spacings, p.geometry, p.patches, Val(D),
                 Val(staggers(sets[SEG_Φ])), Val(4))
     p.neutrinos === nothing || fill!(statearray(u, sets, SEG_NU), 0)   # no neutrinos yet
-    # A field on a non-affine patch is step 25's (rung P1b): refused, from the largest
-    # potential and electric field over every rank's points (collective).
-    if nonaffine_blocks(p.geometry, sets[SEG_U].forest)
-        peak(i, vars) = mesh_mapreduce(abs, max, zero(T), sets[i], stateview(u, sets, i);
-                                       vars, primaries=i == SEG_U ? nothing : false)
-        field = max(peak(SEG_U, U_E:(U_E + 2)), maximum(i -> peak(i, 1), SEG_A:SEG_Φ))
-        check_mapped_fields(p.geometry, sets[SEG_U].forest; potential=field)
-    end
     # Every state is unified ("Every state is unified" in `CODE.md`): a coarse edge on a
     # coarse-fine face is the mean of its fine edges, not the potential at its own
     # point, and across a periodic wrap a point's copies sit at different positions.
@@ -561,11 +573,9 @@ function l1_errors(p::MHDProblem{T,D}, u, uref) where {T,D}
     diff = u .- uref
     forest = p.sets[SEG_U].forest
     vol = domain_volume(p.geometry, p, forest)
-    # The cells' differences weighted by their volumes (step 24); the points of the
-    # potentials by the block's `hᴰ` alone, the fields' half of a mapped patch being step
-    # 25's.
-    seg(i) = i == SEG_U ? cell_weighted(p, p.sets[i], stateview(diff, p.sets, i)) :
-             stateview(diff, p.sets, i)
+    # Each point's difference weighted by its volume: a cell's `V` (step 24), a point of a
+    # potential `|𝒥|` there (step 25); 1 on a brick and an affine patch.
+    seg(i) = point_weighted(p, p.sets[i], stateview(diff, p.sets, i))
     l1(i, v) = mesh_mapreduce(abs, +, zero(T), p.sets[i], seg(i);
                               vars=v,
                               weight=key -> geometry_spacing(p.geometry, T, forest, key)^D,
