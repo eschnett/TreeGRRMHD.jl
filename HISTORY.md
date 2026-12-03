@@ -34,7 +34,8 @@ neutrinos' (steps 16–22):
 - step 21 — neutrinos on MPI ranks;
 - step 22 — review pass;
 - steps 23–32 — the multi-patch domains, `PLAN.md`'s current plan, rung by rung (P0–P7 of
-  `CODE.md`'s "Every patch: the ladder"); step 23 — the geometry provider (P0); step 24 — the mapped cells (P1a).
+  `CODE.md`'s "Every patch: the ladder"); step 23 — the geometry provider (P0); step 24 — the mapped cells (P1a);
+  step 25 — the mapped fields (P1b).
 
 The "rungs" are those of `CODE.md`'s "Validation ladder". The upstream
 items `AMR-n`, `EOS-n`, `GH-n` and `SM-n` are those of `PLAN.md`, "Upstream
@@ -6668,6 +6669,179 @@ Proposed by step 24 (each **(proposed)** in `CODE.md`):
 - **The hooks on a layout through `WithPatch`** (`MappedBoundary`), the relative potential
   hook refused until AMR-21.
 
+**2026-12-03, step 25: the mapped fields (rung P1b).** Built: the fields' half of the
+scheme on a non-affine patch, each kernel branching on `brick_block` so that the brick and
+an affine patch keep their arithmetic: the background's flux `𝐒_d · 𝔅̄` through each face
+(`curl_kernel!`); the cell's Cartesian field from its faces (`cell_field`, through
+`cell_face_areas`, the cell's six areas from its eight mapped vertices), in the recovery,
+the ghosts' `P`, the stage solve, the reset and the two-phase recovery's first pass; the
+face state's normal field moved along `J_d` to the face's own flux (`face_state`'s mapped
+method); the electromotive force in the edge's frame (`edge_frame`, `uct_hll_emf`'s mapped
+method, `edge_pair_mapped`); the gauge's `β^a = K^a β` at the vertex and its flux of `|𝒥|
+Φ̃` with `γ^{ab} = K^a K^b γ^{ij}` (`gauge_potential`'s and `gauge_flux`'s mapped methods);
+the charge through the cell's own faces (`charge_kernel!`); the initial `A_d` at the
+straight edge's midpoint contracted with the chord (`case_potential`); the potentials'
+points weighted by `|𝒥|` in `l1_errors` (`point_weighted`), `outside_l1` and `field_l1`,
+and the cells' `V` in `cell_profile` and the field diagnostics. `check_mapped_fields` and
+its refusal are gone. `oblique_case` takes three directions. Tests:
+`test/mapped_fields_tests.jl`; `helpers/wavy_box.jl`'s negative control reads the analytic
+tangent at an edge and the analytic areas in a cell's field too.
+
+Measured (`test/mapped_fields_tests.jl`, the laptop, one thread; then the suite on
+Trillium, "The test suite"):
+
+- **A uniform state with a uniform field stays uniform.** The flow `v = (0.3, −0.2, 0)`
+  (`0.1` along `z` in 3D) through the background `𝔅̄ = (0.3, −0.2, 0.25)` under
+  `IdealConductor`, in a boosted Minkowski metric, to `t = 1/4`: the cells change by 2.2e−16
+  (2D, 38 steps) and 3.2e−16 (3D, 56) of the state's largest value, the owned faces' `𝔅` by
+  4.2e−16 and 4.3e−16, `∇·𝔅` 3.2e−16 and 5.9e−16, the totals not at all; with the analytic
+  frame at the faces', cells' and edges' centres (the negative control) the cells drift
+  1.1e−2 and 9.8e−3, `∇·𝔅` 3.2e−3 and 3.3e−3.
+- **The forms the design first wrote do not hold it.** Each was measured before it was
+  replaced: the cell's field `J 𝔅̄/𝒥` with `J` at the centre is 1.9e−2 and 2.8e−2 off a
+  uniform field on 16² and 16³ cells, where `M⁻¹ 𝔅̄` (the mean face areas) is 1.7e−16 off;
+  the electromotive force's `β^a = K^a β` with `K` from `J` at the edge leaves the shift's
+  term `O(h²)` off the Cartesian one along the chord, which the edge frame (`J` with its
+  column along the edge the chord) makes exact; the face-normal fields' reconstructed jump
+  at an edge is the faces' areas' variation for a uniform field, which the upwind term
+  would dissipate; and the charge from each neighbour's own `n_a` does not close a cell,
+  so a uniform `𝔈` had a charge of `O(h²)` and Ampère's `q v` term stirred the flow.
+- **A uniform field's potential by the chord.** `½ 𝔅₀ × x` (in 2D `A_z` for the in-plane
+  components) at the straight edges' midpoints contracted with their chords gives every
+  face away from the wrap the flux `𝐒 · 𝔅₀` to 5.6e−16 (2D) and 4.2e−16 (3D), by Stokes'
+  theorem.
+- **The brick through the mapped arithmetic, with a field.** `ε = 0` on the box `[0,
+  √2]²` and `[0, √3]³` (the scale `√2/2`, `√3/2`, not powers of two) under the oblique
+  Alfvén wave in a boosted Minkowski metric: `du` the brick's to 1.2e−14 and 3.7e−14 of its
+  scale, the potentials' scaled by the chord; the totals to 1.4 and 12.7 eps of the largest
+  scale (in 3D `Σ V hᴰ D` 57 eps of its own: the vertices' positions round at `eps |x|`,
+  the cells' volumes at about `16 eps`, alike in every cell).
+- **The waves**, along the diagonal (`oblique_case`, now in 3D too, on `[0, √3]³`), MC,
+  against the exact solution. The vacuum EM wave to `t = 1/4` on 16²–64²: `S_x` 1.83, 1.76
+  on the brick and 1.67, 1.99 on the wavy mesh, `τ` 1.83, 1.76 and 1.68, 1.93, `𝔈ˣ` 1.74,
+  1.83 and 1.93, 2.12, `𝔈ᶻ` 1.99, 1.95 and 2.15, 2.13. The Alfvén wave to an eighth of its
+  period: `S_x` 1.97, 2.45 and 1.98, 2.31, `S_z` 2.27, 2.20 and 2.02, 2.52, `τ` 1.44, 2.09
+  and 1.57, 2.08. From 16³ to 32³ (the EM wave to `1/8`, the Alfvén wave to `1/16` of its
+  period): EM `S_x` 1.69 and 1.84, `τ` 1.77 and 1.78, `𝔈ˣ` 1.82 and 2.10, `𝔈ᶻ` 1.82 and
+  1.91; Alfvén `S_x` 2.25 and 2.11, `S_z` 2.25 and 2.18, `τ` 2.42 and 1.88. The wavy mesh's
+  errors are 1.4–4 times the brick's; the totals 0.13–2.6 ulp a step; `∇·𝔅` below 5.4e−16
+  after every step.
+- **The resistive tube** (`resistive_tube_case`'s states, `σ = 10`, made periodic with its
+  left state on `[1/4, 3/4]`) to `t = 1/5`, MC, against a 1D brick run on 1024 cells
+  interpolated to each cell's centre: from 16 to 64 cells, over the range, `D` 0.55 on the
+  1D brick and 0.57 on the wavy mesh (2D), `S_x` 0.48 and 0.50, `τ` 0.63 and 0.74, `𝔈ᶻ`
+  0.58 and 0.55; from 16³ to 32³, `D` 0.61 and 0.39, `S_x` 0.28 and 0.31, `τ` 0.51 and 0.66,
+  `𝔈ᶻ` 0.77 and 0.46; the wavy errors 0.91–1.28 times the brick's. Between neighbouring
+  resolutions the rates scatter from 0.28 to 0.82, on both meshes. Every stage resistive,
+  none falling back.
+- **P0 still holds.** `bin/bitwise_compare.jl` against step 24 (9ce49dc) on the laptop:
+  every `du` and state of the four cases equal to the bit, a right-hand side allocating
+  the same bytes (97168, 122096, 2208528, 2691136 on aarch64): the curl's and the charge's
+  new `origins` argument is `nothing` on the brick. On Trillium, in the suite's job
+  (3008060, AMD EPYC 9655, the same CPU type as step 24's job 3007392), against `main`
+  (6c692ba): every `du` and state of the four cases equal to the bit, and a right-hand
+  side allocating 183200, 285696, 4362304 and 4989104 bytes (Balsara 1, the rotor, the
+  Cowling star with the vertex metric, the star with M0's neutrinos), step 24's bytes on
+  Trillium to the byte; `main` 183200, 285696, 4361296 and 4989104, the vertex metric's
+  1008 bytes more since P1a.
+
+**The tests' bounds, set before the measurement and changed after it** (this step's own
+assertions, before any commit): the wave rates had been asserted at 1.6 on every pair of
+resolutions, which the brick's own Alfvén `τ` misses from 16² to 32² (1.44): now every rate
+of both meshes at least 1.4 and the finest pair's at least 1.6. The tube's rates had been
+asserted at 0.45 between neighbours, which the brick itself misses (0.28 for `S_x`, 0.38
+for `𝔈ᶻ`): now the rate over the whole range at least 0.25 on both meshes, within 0.15 of
+the brick's in 2D, and the errors within 1.5 times the brick's at each resolution. The
+brick-through totals had been asserted at 16 eps of each total, which `D`'s misses in 3D
+(57 eps, above): now 16 eps of the largest. The uniform state's drift had been taken per
+variable, relative to the variable's own largest value, which for `S_z` in 2D is itself
+rounding: now relative to the state's largest; and the faces' `𝔅` at the owned faces,
+since in 3D the curl at the ghosts beyond three glued faces reads ghosts AMR-20 leaves
+unfilled. A 3D tube to `t = 1/10`, tried to save time, fell at 0.24 for the wavy mesh's
+`D` from 16³ (errors 1.07 times the brick's at 32³) and was put back to `t = 1/5`.
+
+**Tiered**: the pointwise checks, the uniform field's faces and cell field (2D and 3D), the
+2D uniform state and the 2D brick through the mapped arithmetic in every tier; the 3D
+uniform state and brick, and the waves and the tube in 2D and 3D, in the full tier. On the
+laptop (one thread, compilation included): 4.2, 6.2, 3.9, 59.5 and 10.3 s in every tier
+(84 s), and 112, 10.5, 108, 255, 58 and 235 s more in the full (13 min).
+
+**The cost, found after the suite on Trillium** (`test/mapped_cells_tests.jl`, whose
+runs have `B = E = 0`, went from 419 to 850 s at one thread, the suite from 37 to 58
+min). A right-hand side on the laptop (one thread, the best of 21 after warm-up, 2 × 2
+roots of `N = 8`, PPM, a boosted Minkowski metric, the sound wave, with a field the
+background `(0.3, −0.2, 0.25)` and a sinusoidal potential), the brick against the wavy
+box (`ε = 0.04`), in ms:
+
+| | 2D brick | 2D wavy, `B = 0` | 2D wavy, field | 3D brick | 3D wavy, `B = 0` | 3D wavy, field |
+|---|---|---|---|---|---|---|
+| step 24 (9ce49dc) | 0.77 | 0.95 | refused | 15.9 | 23.3 | refused |
+| step 25 (8266ba5) | 0.74 | 1.89 | 2.05 | 15.7 | 71.7 | 72.9 |
+| after the fix | 0.77 | 1.12 | 1.72 | 16.7 | 28.5 | 51.7 |
+
+(the brick with a field 0.79 and 16.8 ms at step 24, 0.79–0.90 and 17.6–17.7 since; the
+brick's code is the same, and the spread is the laptop's). The 3D wavy
+box's phases at step 25 against step 24, `B = 0`: the curl 5.1 against 0.05, the
+primitives' fill 12.6 against 1.9, the fluxes 11.4 against 9.5, the electromotive force
+20.5 against 3.3, the tendencies 17.5 against 6.3. The profile put half the time in the
+wavy map's sines and nearly a third in `chart_jacobian`, from three causes:
+
+- **The test layout's Jacobian** (`helpers/wavy_box.jl`) evaluated `∂φ/∂u_a`, three sines
+  and cosines, for each of its `D²` entries: 160 ns a call against the map's 17. Each
+  axis's sine and cosine once now, 29 ns, the same numbers bit for bit at every point
+  tried. Every `J`, `K` and `𝒥` the gauge, the fluxes and the edges' frames ask for, and
+  the handedness `s_p` behind every `n_a` and `V`, got cheaper: 3D `B = 0` 71.7 → 53.8 ms.
+- **The same vertices mapped several times in one stencil.** The charge took each of its
+  six faces' `n_a` through `face_normal` and its volume through `cell_volume`, 32 maps and
+  7 Jacobians a cell for its 8 vertices; the electromotive force's reconstruction of the
+  face-normal fields took each of its 2 × 6 faces through `face_area`, 48 maps an edge
+  for 28 vertices. Two queries now map a stencil's vertices once, each bit for bit the
+  face-by-face numbers (tested): `cell_geometry` (the six areas, `s_p` and `V`; 8 maps
+  and 1 Jacobian) and `face_row_areas` (the row of faces along the transverse axis).
+- **The fields' arithmetic on no field.** With `𝔅̄ = 0` the curl mapped every stored face
+  to add `𝐒 · 0`, the cell's field mapped its 8 vertices to invert `M` on `𝔅̄ = 0`, and
+  the electromotive force mapped its 28 vertices to subtract `𝐒 · B★` with `B★ = 0`. A
+  zero background now reaches the curl as its component alone (the brick's launch), and
+  `cell_field` and the stencil's areas return at once on a zero field: outside a star's
+  field as well as on the wavy box with `B = 0`.
+
+The brick and an affine patch are untouched: `bin/bitwise_compare.jl` against `main`
+(6c692ba) on the laptop, every `du` and state of the four cases equal to the bit, a
+right-hand side allocating 97168, 122096, 2208528 and 2691136 bytes, step 25's. On the
+wavy box every `du` is step 25's to the bit with `B = 0`; with a field only `Φ̃`'s
+differs, by at most 5.0e−16 (1182 of its numbers in 3D): the Jacobians are the same
+numbers standalone at every edge's midpoint, but inlined into the gauge's kernels they
+compile to other roundings — the old layout alone, with `chart_jacobian` not inlined,
+moves the same `du` by as much. Every assertion of the three files holds unchanged, and
+every number their logs print is step 25's above. The files on the laptop (one thread,
+full tier, compilation included, in one process): `mapped_cells_tests.jl` 385 s at step
+24, 833 s at step 25, 415 s now; `mapped_fields_tests.jl` 595 s (13 min in the full
+tier and 84 s in every tier before); `geometry_tests.jl` 91 s.
+
+What is left bears on stored against recomputed geometry (**(open)**, P5's): with a
+field the 3D wavy box's right-hand side is 2.9 times the brick's, against 1.7 with none,
+and its electromotive force (17.1 ms, the brick's 3.2: 28 maps an edge), the curl (5.2
+against 0.05: 4 maps a stored face) and the primitives' fill (6.8 against 1.8: 8 maps a
+ghost cell's field) are the geometry recomputed, which stored areas would replace by
+reads; the wavy map is three sines a point, and the balls' maps are their own cost.
+
+Proposed by step 25 (each **(proposed)** in `CODE.md`, "The scheme on a mapped patch"):
+
+- **The cell's field from the inverse of its mean face areas**, `M⁻¹ 𝔅̄`, rather than `J
+  𝔅̄/𝒥` at the cell's centre (`CODE.md`'s first text): a uniform field exact.
+- **The electromotive force in the edge's frame**, `J` with its column along the edge
+  replaced by the chord, `β^a = K̃^a β` and the light cones of `K̃^a`, rather than `J` and
+  `K` at the edge's midpoint: a uniform field's shift term exact.
+- **The face-normal fields reconstructed as their departure** from the flux of the four
+  cells' mean field, which the frame's areas add back: no jump, so no dissipation, for a
+  uniform field on cells of unequal size (the Riemann solver's reasoning of step 24).
+- **The charge through the cell's own faces**, the faces' means of `𝔈`, rather than each
+  neighbour's `𝔈` with its own `n_a`: zero for a uniform `𝔈`.
+- **The initial `A_d` at the straight edge's midpoint** (the mean of its two mapped
+  vertices), which "the edge's midpoint" had left open: a linear potential exact.
+- **A potential's point weighted by `|𝒥|`** in the volume integrals and means over the
+  potentials (`point_weight`).
+
 ## Validation ladder
 
 **2026-10-14, step 5 — The staggered scheme in 1D: smooth problems (rung 1a).**
@@ -8299,4 +8473,33 @@ on the laptop at one thread. The quick tier of the whole suite, one thread,
 `--check-bounds=yes`, on Trillium (job 3007792 on tri0001, AMD EPYC 9655, Julia 1.13.4):
 43359 tests passing and 20 left out, 26m53s, the file 73 s of it. The full tier is as on
 the step's run, 43485 tests.
+
+**2026-12-03, step 25.** At 5d472c1 (the mapped fields, rung P1b; run as 5f3afc0, whose
+tree differs only in `CODE.md` and `HISTORY.md`): **47980 tests, every run passing
+whole** with the tables, on Trillium (job 3008060 on tri0288, AMD EPYC 9655, `compute`,
+Julia 1.13.4; Symmetry's AMD nodes were allocated or reserved, and the job started after
+hours behind a maintenance drain) — side by side on one node:
+
+```
+Test Summary: |  Pass  Total      Time
+TreeGRRMHD.jl | 47980  47980  58m04.3s
+TreeGRRMHD.jl | 47980  47980  38m34.9s
+TreeGRRMHD.jl | 47980  47980  66m44.6s
+TreeGRRMHD.jl | 47980  47980  38m28.5s
+```
+
+at one thread, at four, with `--check-bounds=yes`, and the clean-checkout check at four
+threads (the commit's `git archive`, resolved afresh on a login node without a
+`Manifest.toml`, its test environment run by `test/runtests.jl` in the job): 58m13s,
+38m43s, 66m53s and 38m37s of wall time, against step 24's 37m38s, 29m08s, 45m34s and
+30m00s on the same CPU type. The 4495 tests more are `test/mapped_fields_tests.jl`'s 4496
+and one refusal fewer in `mapped_cells_tests.jl`. The time more is these two files:
+`mapped_fields_tests.jl` took 812, 464 and 869 s (one thread, four, bounds checks), and
+`mapped_cells_tests.jl` 850, 391 and 931 s against step 24's 419, 290 and 515 s, its
+tests unchanged but for that refusal (not measured apart; presumably the fields' half,
+which now runs through the mapped arithmetic on its non-affine blocks). The one-thread and bounds-checked runs now exceed
+an hour, `debug`'s and `amddebugq`'s limit. The log names `waiting: AMR-20` and
+`AMR-21 waiting`. The MPI workload took 177–202 s. `bin/bitwise_compare.jl` in the same
+job, against `main` (6c692ba): every `du` and state of the four cases equal to the bit,
+a right-hand side allocating step 24's bytes ("Multi-patch domains", step 25).
 

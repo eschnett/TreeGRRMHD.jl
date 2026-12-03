@@ -61,8 +61,8 @@ with a workaround; EntropyEOS's fixed-entropy inversion) are under
 [Requests still waiting](#requests-still-waiting). A run on a forest of
 patches, TreeGH's ball, is designed with every set on every patch and is
 being built by `PLAN.md` ([Multi-patch domains](#multi-patch-domains)); its
-first rung, the geometry provider, is built ([Every patch: the
-ladder](#every-patch-the-ladder), P0). The
+first rungs are built ([Every patch: the ladder](#every-patch-the-ladder)):
+the geometry provider (P0), and the whole scheme on one mapped patch (P1). The
 numbers
 below about the scheme are measured where they say so and unmeasured
 otherwise.*
@@ -2266,6 +2266,12 @@ In `D < 3` the components along missing directions take the centering
 that remains (in 1D, `A_x` is cell-centered and `A_y`, `A_z` are
 vertex-centered), and `𝔅̄` supplies what no translation-invariant `A` can.
 
+On a non-affine patch of a forest of patches the same sets hold the logical
+numbers: `A_d` the circulation along the edge per logical length, `𝔅ᵈ` the flux
+through the face per logical area, the cells' `𝔈` and `P`'s `B` Cartesian
+([The scheme on a mapped patch](#the-scheme-on-a-mapped-patch)); `∇·𝔅 = 0` per
+cell is the same sum.
+
 ### Field sets
 
 | set | centering | nvars | `G` | operators / at `regrid!` |
@@ -2530,6 +2536,10 @@ separated it. In 1D
 the EMF along `x` is the cell's own `αE_x + (β × B)_x` (no transverse
 direction to reconstruct along), and those along `y`, `z` are the 1D HLL
 fluxes of `𝔅ᶻ` and `𝔅ʸ`.
+
+On a non-affine patch the same average is taken in the edge's frame, with the
+face-normal fields reconstructed as their departure from a reference field's
+flux ([The scheme on a mapped patch](#the-scheme-on-a-mapped-patch)).
 
 Under every reconstruction the corner value of `E` is
 additive, `E₀ + δ_a + δ_b` with the method's one-dimensional offsets — for
@@ -6076,8 +6086,8 @@ section holds what any forest of patches asks of the package — the layout,
 the coordinates, the coupled script, the refinement — and what is decided
 and open; the scheme is the next section. `PLAN.md`, steps 23 on, builds it
 rung by rung ([Every patch: the ladder](#every-patch-the-ladder)); rung P0,
-the geometry provider and the `layout` keyword, is built, and the cells' half of
-rung P1 (the matter on a mapped patch, with no field).
+the geometry provider and the `layout` keyword, is built, and rung P1, the whole
+scheme on a mapped patch, its cells (step 24) and its fields (step 25).
 
 ### On a forest of patches
 
@@ -6231,6 +6241,16 @@ cell's centre; the initial `U` the `|𝒥|`-weighted average over the curved
 cell; a hook on a layout through TreeAMR's `WithPatch`, a relative potential's
 waiting for AMR-21 ("The scheme on a mapped patch").
 
+Proposed by step 25 (rung P1b), each marked where it is stated in "The scheme on
+a mapped patch": the cell's field from the inverse of its mean face areas rather
+than `J/𝒥` at its centre; the electromotive force in the edge's frame, whose
+column along the edge is the chord, and its face-normal fields reconstructed as
+their departure from a reference field's flux; and the charge through the cell's
+own faces rather than from each neighbour's own `n_a`. Each makes a uniform
+state with a uniform field exact, which the alternatives hold only to `O(h²)`.
+Also the initial `A_d` at the straight edge's midpoint, and a potential's point
+weighted by `|𝒥|` in the volume integrals ("The mapped patch").
+
 Open:
 
 1. **AMR-16's shape** **(proposed)**: a family of sets that an axis map
@@ -6253,8 +6273,8 @@ neutrinos' luminosity reach far beyond any cube of blocks a run can afford.
 
 Upstream it needs AMR-16 (from rung P4) and GH-11 (from P6); AMR-17, AMR-18,
 AMR-19 and MP-1 improve on it ([Requests still waiting](#requests-still-waiting)).
-Rungs P0–P3 need nothing upstream. P0 is built (step 23), and P1's cells
-(step 24, P1a); P1's fields (step 25) are next.
+Rungs P0–P3 need nothing upstream. P0 is built (step 23), and P1 (steps 24
+and 25: the cells, then the fields); P2, the annulus (step 26), is next.
 
 ### Points and mesh elements
 
@@ -6380,8 +6400,16 @@ metric provider's indexed form does: `point_position(g, patches, o, h, n,
 Val(C), b)`, `edge_chord(…, n, Val(a), b)`, `face_area(…, n, Val(a), b)`,
 `cell_volume(…, n, b)`, `jacobian`, `inverse_jacobian`, `jacobian_det` (at
 `Val(C)`) and `handedness(g, patches, h, b)`; `face_normal` is `s_p 𝐒_a`.
-Every query is allocation-free and tested (`test/geometry_tests.jl`,
-`test/mapped_cells_tests.jl`). A kernel branches on `brick_block(g, patches,
+The fields' half (step 25) adds `cell_face_areas` (a cell's six areas from its
+eight vertices, bit for bit `face_area`'s), `cell_field` (the cell's Cartesian
+field from its faces' fluxes), `edge_frame` (the electromotive force's frame at
+an edge) and `point_weight` (`|𝒥|`, the volume a point of a potential stands
+for); and two that map a stencil's vertices once where face by face would map each
+up to four times, bit for bit the face-by-face numbers: `cell_geometry` (a cell's six
+areas, `s_p` and `V` from its eight vertices, which the charge reads) and
+`face_row_areas` (the row of faces a face-normal field is reconstructed from to an
+edge). Every query is allocation-free and tested (`test/geometry_tests.jl`,
+`test/mapped_cells_tests.jl`, `test/mapped_fields_tests.jl`). A kernel branches on `brick_block(g, patches,
 b)` — a compile-time `true` on `Cartesian`, `affine_patch` on `Mapped` —
 and takes the brick's arithmetic where it holds, so that the brick and an
 affine patch are today's bit for bit; on a non-affine patch it reads the
@@ -6406,7 +6434,10 @@ volume integral over the cells weights each cell by its `V` as well,
 block lies on an affine patch): `conserved_totals`, `conserved_scales`,
 `l1_errors`' cells and `domain_volume`, the neutrino totals, and
 `ohm_tally`'s injected totals, which the reset accumulates as `V Δ(√γ …)`.
-The points of the potentials keep the block's `hᴰ` until P1b.
+A point of a potential's set, an edge, a face or a vertex, stands for `|𝒥| hᴰ`
+(`point_weight`, step 25) **(proposed)**: `l1_errors`' potentials (`point_weighted`),
+`outside_l1`'s and `field_l1`'s; `cell_profile` carries each cell's `V`, which
+`field_diagnostics` and `field_drift` weight by.
 
 The layouts are `isbits` and their maps run in a
 kernel on every backend, so the provider computes these numbers where a
@@ -6417,28 +6448,20 @@ them once after each regrid and keep them in field sets, some twenty
 numbers a cell (three areas and three chords, each a vector, and a volume).
 Which is faster is **(open)**: a measurement and not a choice of design, as
 it was for the analytic metric. Recomputed, a 3D right-hand side on a
-non-affine patch took 1.8 times the brick's on the laptop (a smoke
-measurement, [HISTORY.md, "Multi-patch domains"](HISTORY.md#multi-patch-domains));
-P5 measures it on the balls.
+non-affine patch took 1.7 times the brick's on the laptop with no field and 2.9
+times with one, most of the difference the electromotive force's stencil of
+faces (a smoke measurement on the wavy box, [HISTORY.md, "Multi-patch
+domains"](HISTORY.md#multi-patch-domains)); P5 measures it on the balls.
 
-**What rungs P0 and P1a run on** **(proposed)**: a layout's forest whose
+**What rungs P0 and P1 run on** **(proposed)**: a layout's forest whose
 every face is glued (`check_geometry`, from the replicated forest). An
 outer face is refused, since the walls and hooks of a forest of patches are
 P2's; for the same reason `M0Leakage` on a layout is refused until P7.
 `outer_faces` on a forest of patches already reads a face as outer where no
 block lies across it (`neighbor_keys`), every entry `false` under the
-refusal; P2 adds `kinked_faces` beside it. Since step 24 a block may lie on
-a non-affine patch, with two more refusals:
+refusal; P2 adds `kinked_faces` beside it. A block may lie on a non-affine
+patch, with one more refusal:
 
-- **No field on a non-affine patch until P1b** **(proposed)**
-  (`check_mapped_fields`): a background `𝔅̄ ≠ 0` (at `MHDProblem`), or an
-  initial potential or electric field that is not zero (at the initial
-  data, its largest value combined over the ranks). The fields' half of the
-  scheme — the cell's `Bⁱ` from the faces' fluxes, the face-normal field, the
-  EMF and the gauge in logical components, the charge — is still the
-  brick's arithmetic there, and with `B = E = 0` and no potential it
-  computes zeros on any mesh: Ohm's current vanishes, `A` and `Φ̃` stay zero,
-  so the cells' scheme is exact without it.
 - **A non-affine patch's leaves at one level** **(proposed)**: a coarse-fine
   face inside a curved patch is refused, since the flux correction and the
   conservative transfer are the brick's only where a cell's volume is one
@@ -6448,12 +6471,14 @@ a non-affine patch, with two more refusals:
 
 What changes in each kernel; what is not named is pointwise in Cartesian
 components and does not change: the recovery, the stage solve, both
-limiters, Ohm's law, the sources' algebra, the stress-energy. **Built** (step
-24, P1a): the cells, the sources, the time step and the positions; the
-fields' items — `𝔅`, the face-normal field, the electromotive force, the
-gauge, the charge, `𝔅̄` and the initial `A_d` — are step 25's, and a field on
-a non-affine patch is refused until then ([The mapped
-patch](#the-mapped-patch)).
+limiters, Ohm's law, the sources' algebra, the stress-energy. **Built**: the
+cells, the sources, the time step and the positions (step 24, P1a); the
+fields — `𝔅`, the face-normal field, the electromotive force, the gauge, the
+charge, `𝔅̄` and the initial `A_d` (step 25, P1b). A uniform state with a
+uniform field, the background's or a linear potential's, is a fixed point to
+rounding on any mesh, with a shift; the forms that make it so are marked
+**(proposed)** below (the alternatives, and what they cost, in [HISTORY.md,
+"Multi-patch domains"](HISTORY.md#multi-patch-domains)).
 
 - **The cells.** With `F^i` the flux of "The equations" along the Cartesian
   direction `i`,
@@ -6481,13 +6506,19 @@ patch](#the-mapped-patch)).
   is the flux through the face in the patch's orientation: `𝔅^a = 𝐒_a,i
   𝔅^i` in terms of the Cartesian densitized field. Its sum over a cell's
   faces is zero identically, as on a brick. The cell's Cartesian field is
-  `B^i = J^i_a 𝔅̄^a / (𝒥 √γ)`, with `𝔅̄^a` the mean of the cell's two
-  `a`-faces. The signed `𝒥` here, and `s_p` in `n_a`, are the only places
-  the handedness appears.
+  `B = M⁻¹ 𝔅̄ / √γ`, with `𝔅̄^a` the mean of the cell's two `a`-faces' fluxes
+  and `M`'s row `a` the mean of their vector areas (`cell_field`, from the
+  cell's eight vertices) **(proposed)**: `M⁻¹` is `J/𝒥` to `O(h²)`, and with it
+  a uniform field, whose faces hold `𝐒_a · 𝔅`, is its own cell field to
+  rounding, where `J 𝔅̄/𝒥` at the centre is off by `O(h²)` (2–3% on the test's
+  16² and 16³ cells) and stirs the uniform state. The orientation enters
+  through `M`'s areas, and `s_p` in `n_a`: the only places the handedness
+  appears.
 - **The face-normal field** is still the face's own: after the
-  reconstruction, the face state's `B^i` is moved along `J^i_a` until
-  `𝐒_a,i B^i √γ` is the face's `𝔅^a`, which leaves its two other logical
-  components as reconstructed.
+  reconstruction, the face state's `B^i` is moved along `J^i_a` (at the face's
+  centre) until `𝐒_a,i B^i √γ` is the face's `𝔅^a`, which leaves its two
+  other logical components `K^b · B` as reconstructed (`face_state`'s mapped
+  method).
 - **The electromotive force.** Faraday's law on the logical lattice,
 
   ```
@@ -6497,9 +6528,25 @@ patch](#the-mapped-patch)).
   holds in any coordinates, left-handed ones included, when `𝔅` is the
   curl's. So `uct_hll_emf` keeps its form with logical components: `E_d =
   ℓ_d^i γ_ij E^j` from the reconstructed Cartesian `E` and the edge's
-  chord, `β^a = K^a_i β^i` at the edge, the face-normal `𝔅^a`, `𝔅^b`
-  reconstructed along the transverse logical axes as today, and the
-  light-cone speeds of those axes.
+  chord, `β^a = K^a_i β^i`, the face-normal `𝔅^a`, `𝔅^b` reconstructed along
+  the transverse logical axes, and the light-cone speeds of those axes, the
+  light cones of `K^a` and `K^b`. Two details make a uniform field exact,
+  each **(proposed)**:
+  - **The edge's frame** (`edge_frame`): `J` at the edge's midpoint with its
+    column `d` replaced by the chord, `J̃`, and `K = J̃⁻¹`, `𝐒̂_a = 𝒥̃ K^a`.
+    Then `(K^a·β)(𝐒̂_b·B) − (K^b·β)(𝐒̂_a·B) = ℓ_d · (β × B)` exactly, so a
+    uniform state's four corner values are its Cartesian electromotive force
+    along the chord, whose circulation around a face vanishes: with `J`
+    itself the shift's term is `O(h²)` off and moves `𝔅`.
+  - **The face-normal fields' departure.** A uniform field's fluxes through
+    the faces along a transverse axis vary with the faces' areas, so their
+    reconstructed jump at the edge is not zero, and the upwind term would
+    dissipate a uniform field on cells of unequal size (the reasoning of the
+    Riemann solver's `U_R − U_L` above). Each stencil face's undensitized flux
+    is reconstructed as its departure from the flux of `B★`, the mean of the
+    four cells' fields around the edge, `𝔅^a/√γ − 𝐒_a · B★`, and the edge
+    adds `𝐒̂_a · B★` back: the jump is the departures', zero for a uniform
+    field, and the average term reads `𝐒̂_a · B★` there.
 - **The gauge.** `ψ = αΦ − β^a A_a` at a vertex, with `β^a = K^a_i β^i`
   there; its difference along an edge is an exact gradient on any patch.
   `Φ̃` obeys
@@ -6509,13 +6556,21 @@ patch](#the-mapped-patch)).
   ```
 
   with `γ^{ab} = K^a_i K^b_j γ^{ij}` at the `a`-edges and `|𝒥|` at the
-  edges and at the vertex. `Φ̃` stays the Cartesian `√γ Φ`, a scalar.
+  edges and at the vertex, `J` and `K` `chart_jacobian`'s there (`gauge_flux`'s
+  and `gauge_potential`'s mapped methods). `Φ̃` stays the Cartesian `√γ Φ`, a
+  scalar. A uniform field's linear potential has a discrete divergence of
+  `O(h²)` on a curved mesh, so `Φ̃` and `A` drift there by a gauge mode; `𝔅`,
+  the curl of a gradient's change, does not.
 - **The sources** read `∂_j g_ab` in Cartesian components. An analytic
   provider gives them as today; the vertex metric differentiates its
   interpolant along the logical axes and contracts with `K^a_j` at the cell.
-- **The charge** is `q = (1/(V√γ)) Σ_a [(n_a,i 𝔈^i)(n + e_a) − (n_a,i
-  𝔈^i)(n − e_a)]/2h`, each neighbour with its own `n_a`, the mean of its
-  two faces'.
+- **The charge** is the divergence through the cell's own faces of the faces'
+  means of `𝔈`, `q = (1/(V h √γ)) Σ_a [n_a · (𝔈(n + e_a) + 𝔈(n))/2](n + ½e_a)
+  − [n_a · (𝔈(n) + 𝔈(n − e_a))/2](n − ½e_a)` **(proposed)**: the brick's
+  centred difference where `n_a = e_a`, and zero for a uniform `𝔈` on any
+  mesh, since the areas close the cell. Each neighbour's `𝔈` with its own
+  `n_a`, the mean of its two faces', would not close, and its `O(h²)` charge
+  would drive Ampère's `q v` and `q β` terms in a uniform flow.
 - **The time step** takes each cell's light cone along its logical axes,
   that of the covector `∇ζ^a = K^a_i` at the cell's centre
   (`logical_light_cone`) **(proposed**; the faces' `n_a/V` differ
@@ -6526,8 +6581,10 @@ patch](#the-mapped-patch)).
 - **Positions.** A hook, a case's `fields` and `potential`, the interior
   and the neutrinos' centre take `x = chart_map(layout, ξ, p)`; a case's
   callbacks are in physical coordinates, as today. The initial `A_d` is the
-  case's Cartesian potential at the edge's midpoint contracted with the
-  chord, and the initial `U` a quadrature over the mapped cell: the `3ᴰ`
+  case's Cartesian potential at the midpoint of the straight edge between the
+  mapped vertices contracted with the chord (`case_potential`) **(proposed)**,
+  which a linear potential gives exactly; along a missing direction the vertex's
+  `A_3`; and the initial `U` a quadrature over the mapped cell: the `3ᴰ`
   Gauss points of the brick's rule placed in `ζ` and mapped, each weighted
   by `|𝒥|` there, `Σ w 𝒥 U / Σ w 𝒥`, written as the centre's value plus
   weighted differences so that a uniform state is its own average bit for
@@ -6800,7 +6857,7 @@ an **(open)** above.
   analytic frame; `∇·𝔅` to rounding; the electromagnetic and Alfvén waves
   and the resistive tube converge at the brick's orders against the
   brick's solutions; the totals to rounding. Needs nothing upstream.
-  *(The cells done, step 24, P1a; the fields are step 25's, P1b.)* With `B
+  *(Done: the cells, step 24, P1a; the fields, step 25, P1b.)* With `B
   = 0`, on `test/helpers/wavy_box.jl`'s periodic brick under `x = o + L(u +
   ε Π sin(2π m_e u_e))`, `m = (1, 2, 1)`, `ε = 0.04`: a uniform flow
   changes no cell variable to `t = 1/4`, in 2D and in 3D in a boosted
@@ -6813,7 +6870,8 @@ an **(open)** above.
   metric's gradient converges towards fourth order (3.17, 3.75).
   `test/mapped_cells_tests.jl`; the measurements in [HISTORY.md, "Multi-patch
   domains"](HISTORY.md#multi-patch-domains). `bin/bitwise_compare.jl` still
-  holds every case to `main` (6c692ba) bit for bit; the suite, 43485 tests,
+  holds every case to `main` (6c692ba) bit for bit, a right-hand side
+  allocating the same bytes as at P1a; the suite, 47980 tests,
   passes whole at one and four threads, with bounds checks and from a clean
   checkout (HISTORY.md, "The test suite").
 - **P2, the annulus.** The same on `PolarAnnulus`, whose glue copies: a
@@ -6955,7 +7013,10 @@ it names has the reasons.
   `true` (the brick, an affine patch), the mapped numbers otherwise, so that P0 stays
   bit for bit; a volume integral over the cells goes through `cell_weighted` (`Σ V
   hᴰ`), and a quantity that sums cell values times `hᴰ` in a kernel multiplies by
-  `cell_volume` ("The mapped patch").
+  `cell_volume` ("The mapped patch"). A kernel that reads a cell's field takes
+  `cell_field` of `cell_𝔅`, never `cell_𝔅` alone, and a new argument the brick does
+  not read is passed as `nothing` on `Cartesian`, so that its launch allocates what it
+  did ("The scheme on a mapped patch").
 - **An adapter is a snapshot of its producer's prepared state.** The
   `(ρ, S_i, S_ij)` that TreeGH's RHS and ADM monitor read, and the metric
   this package's recovery, RHS and stage solve read, come from a `prepare!`
@@ -7049,6 +7110,13 @@ has to fit `amddebugq`'s hour three ways side by side, and these say where to cu
   layout, `WavyBox` (a periodic brick under a smooth displacement, with a
   `frame = :centre` variant whose areas and volumes are the analytic
   frame's), is `test/helpers/wavy_box.jl`.
+- `test/mapped_fields_tests.jl` (step 25, rung P1b): the fields' mapped
+  forms against the brick's and the edge frame's identity, a uniform field's
+  faces and cell field, the uniform state with a uniform field and its
+  negative control, the brick through the mapped arithmetic with a field, the
+  EM and Alfvén waves (`oblique_case` along the diagonal, in 3D too) and the
+  resistive tube made periodic against a fine 1D brick run; the 2D uniform
+  state and brick in every tier, the 3D ones and the studies in the full tier.
 - `test/unified_tests.jl`: every state unified after every step, the
   prescribed walls following their hook, a regrid's state the fill's, each
   against the right-hand side without the rule ([Every state is
@@ -7173,11 +7241,12 @@ bit-identically to the host; "Precision and devices"):
   the one place SpacetimeMetrics' derivative index order is converted
   ("Metric providers");
 - `src/geometry.jl`: the geometry provider, `Cartesian`, `Mapped`, the
-  per-block geometry (`block_geometry`), `check_geometry`,
-  `check_mapped_fields`, and the queries a kernel asks at a point —
-  on a non-affine patch the mesh's chords, areas and volumes from the mapped
-  vertices, and `J`, `K` from `chart_jacobian` — with `brick_block` and
-  `logical_light_cone` ("The mapped patch");
+  per-block geometry (`block_geometry`), `check_geometry`, and the queries a
+  kernel asks at a point — on a non-affine patch the mesh's chords, areas and
+  volumes from the mapped vertices, and `J`, `K` from `chart_jacobian` — with
+  `brick_block`, `logical_light_cone`, and the fields' `cell_face_areas`,
+  `cell_geometry`, `face_row_areas`, `cell_field`, `edge_frame` and `point_weight`
+  ("The mapped patch");
 - `src/vertex_metric.jl`: `VertexMetricSet(T, forest; boundary, layout)`, which
   holds `Mv`; `vertex_metric!(vm, adm, t)`, which fills it from any adapter
   in `ADMMetric`'s form and returns `VertexMetric`; `metric_fallbacks`;

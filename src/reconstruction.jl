@@ -284,3 +284,24 @@ the densitized conserved state from [`prim2con`](@ref). The tuple
     B = SVector(ntuple(k -> k == d ? Bn : r[R_B + k - 1], Val(3)))
     return prim2con(eos, m, prim, E, B), prim, E, B
 end
+
+"""
+    face_state(eos, m::Metric3, r, 𝔅n, u_guess, 𝐒, J_d) -> (cons, prim, E, B)
+
+The same on a non-affine patch (step 25, "The scheme on a mapped patch" in `CODE.md`),
+the face's vector area `𝐒 = 𝐒_d` and `J_d = ∂x/∂ζ^d` at its centre beside it: the
+reconstructed Cartesian `B` moved along `J_d` until its flux `√γ 𝐒 · B` is the face's
+own `𝔅n = 𝔅ᵈ`, which leaves its two other logical components `K^a · B`, `a ≠ d`, as
+reconstructed. With `𝐒 = J_d = e_d` it is the `Val(d)` method's `Bᵈ = 𝔅n/√γ`.
+"""
+@inline function face_state(eos::EntropyEOS.AbstractEOS, m::Metric3{T}, r::NTuple{NREC,T},
+                            𝔅n::T, u_guess::T, S::SVector{3,T},
+                            Jd::SVector{3,T}) where {T}
+    u = SVector(r[R_U], r[R_U + 1], r[R_U + 2])
+    W = sqrt(one(T) + dot_up(m, u, u))
+    prim = primitive_state(eos, m, r[R_RHO], u / W, r[R_S], r[R_YE], u_guess)
+    E = SVector(r[R_E], r[R_E + 1], r[R_E + 2])
+    Br = SVector(r[R_B], r[R_B + 1], r[R_B + 2])
+    B = Br + Jd * ((𝔅n / m.sqrtγ - sum(S .* Br)) / sum(S .* Jd))
+    return prim2con(eos, m, prim, E, B), prim, E, B
+end

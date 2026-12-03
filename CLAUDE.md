@@ -90,9 +90,9 @@ julia --project=. -e 'using Pkg; Pkg.test(; julia_args = ["--check-bounds=yes"])
 
 At 1.13 `Pkg.test()` runs with bounds checks at `auto`, so the third run
 is not the first (`CODE.md`, "Julia version"). Each full run takes roughly
-15–40 minutes on Symmetry's AMD nodes, side by side as
-`jobs/full-suite.toml` runs them (at four threads the shortest, with bounds
-checks the longest, Zen 2 nodes the slowest; `HISTORY.md`, "The test
+40–70 minutes on Trillium's nodes, and longer on Symmetry's AMD nodes, side
+by side as `jobs/full-suite.toml` runs them (at four threads the shortest,
+with bounds checks the longest, Zen 2 nodes the slowest; `HISTORY.md`, "The test
 suite", has the measurements). The log names every upstream ID still probed as waiting;
 grep it for `waiting:` (a landed item guaranteed by `[compat]` has no
 probe, so `landed:` should not appear).
@@ -303,7 +303,9 @@ The sharp edges, each explained in `CODE.md`, "Sharp edges":
 - A kernel takes `(geom, patches)` beside `origins` and `spacings` and asks
   `point_position`; a weight or rate over the mesh reads `geometry_spacing`.
 - A mapped kernel branches on `brick_block` and keeps the brick's arithmetic where it
-  holds; a volume integral over the cells goes through `cell_weighted` (`Σ V hᴰ`).
+  holds; a volume integral over the cells goes through `cell_weighted` (`Σ V hᴰ`); a
+  cell's field is `cell_field` of `cell_𝔅`; a corner the brick does not read is
+  `nothing` on its launch.
 - An adapter is a snapshot of its producer's prepared state.
 - A kernel's sum over directions is written out, not `sum(ntuple(… Val(j) …))`.
 - A script picks the integrator's partition from the state's array type.

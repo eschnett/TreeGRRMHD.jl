@@ -152,7 +152,7 @@ function benchmark_phases(::Type{T}; case, N, roots, levels, L, backend, two_pha
     push_timing!("scatter", best(() -> scatter!(p.sets, u)))
     push_timing!("fill_potentials", best(() -> MHD.fill_potentials!(p, t)))
     push_timing!("curl", best(() -> curl_A!(p.f, p.𝔅̄, p.spacings, p.geometry, p.patches;
-                                            p.workgroupsize)))
+                                            p.origins, p.workgroupsize)))
     push_timing!("recover", best(() -> MHD.recover_cells!(p, t)))
     push_timing!("fill_primitives", best(() -> MHD.fill_primitives!(p, t)))
     push_timing!("face_fluxes", best(() -> MHD.face_fluxes!(p, t)))
