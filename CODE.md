@@ -7042,8 +7042,10 @@ has to fit `amddebugq`'s hour three ways side by side, and these say where to cu
 - `test/mapped_cells_tests.jl` (step 24, rung P1a): the mapped geometry
   (areas closing every cell, volumes tiling the box, a left-handed shell's
   normals), the brick through the mapped arithmetic, the uniform flow and
-  its negative control, the sound and entropy waves' orders (3D in the full
-  tier), the vertex metric's gradient, the refusals and the hooks; its
+  its negative control, the sound and entropy waves' orders, the vertex
+  metric's gradient, the refusals and the hooks; the 2D testsets in every
+  tier, and the 3D brick and uniform flow and both wave studies in the full
+  tier only; its
   layout, `WavyBox` (a periodic brick under a smooth displacement, with a
   `frame = :centre` variant whose areas and volumes are the analytic
   frame's), is `test/helpers/wavy_box.jl`.

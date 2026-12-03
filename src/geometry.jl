@@ -277,7 +277,6 @@ so that its kernels are the brick's of before step 23.
 @inline brick_block(::Cartesian, patches, b) = true
 @inline brick_block(g::Mapped, patches, b) = on_affine(g, patches, b)
 
-@inline nan3(::Type{T}) where {T} = SVector{3,T}(T(NaN), T(NaN), T(NaN))
 # `unit3(T, Val(a))`, the unit vector along `a`, is `src/flux.jl`'s.
 @inline identity3(::Type{T}) where {T} =
     SMatrix{3,3,T,9}(one(T), zero(T), zero(T), zero(T), one(T), zero(T), zero(T), zero(T),

@@ -163,16 +163,9 @@ end
     @test count(==(-1.0), signs) == 3 && count(==(1.0), signs) == 3
 end
 
-@testset "A brick taken through the mapped arithmetic is the brick to rounding: D=$D" for D in
-                                                                                         (2,
-                                                                                          3)
-    # Guards the cells' mapped arithmetic against the brick's (`flux_kernel!`'s covector,
-    # `matter_rhs_kernel!`'s volume, `light_kernel!`'s logical light cone, the totals'
-    # `V`): with `ε = 0` the wavy box is the brick under the scale `L/n`, taken through the
-    # non-affine branch, so its `du`, `Δt` and totals from the same state are the brick's
-    # up to rounding, in a boosted metric whose shift and `γ_ij` reach every term of the
-    # covector flux. Measured: equal to the bit, since the scale `L/n = 1/2` and the
-    # spacing are powers of two and every area and volume is exact; asserted to rounding.
+# The brick under `ε = 0` against the brick, both from the brick's state (the testsets
+# below, in 2D and 3D).
+function mc_brick_through(D)
     provider = Analytic(boost(Minkowski(), SVector(0.3, 0.1, -0.2)))
     k, v₀ = ntuple(e -> e, D), (0.2, -0.1, 0.1)
     box = mc_box(D, 2; ε=0.0)
@@ -194,6 +187,25 @@ end
     @test MC.max_rate(pl, ub, 0.0) ≈ MC.max_rate(pb, ub, 0.0) rtol = 4 * eps()
     @test all(isapprox.(conserved_totals(pl, ub), conserved_totals(pb, ub); rtol=4 * eps(),
                         atol=4 * eps()))
+    return nothing
+end
+
+@testset "A brick taken through the mapped arithmetic is the brick to rounding: D=2" begin
+    # Guards the cells' mapped arithmetic against the brick's (`flux_kernel!`'s covector,
+    # `matter_rhs_kernel!`'s volume, `light_kernel!`'s logical light cone, the totals'
+    # `V`): with `ε = 0` the wavy box is the brick under the scale `L/n`, taken through the
+    # non-affine branch, so its `du`, `Δt` and totals from the same state are the brick's
+    # up to rounding, in a boosted metric whose shift and `γ_ij` reach every term of the
+    # covector flux. Measured: equal to the bit, since the scale `L/n = 1/2` and the
+    # spacing are powers of two and every area and volume is exact; asserted to rounding.
+    mc_brick_through(2)
+end
+
+@full_tier @testset "A brick taken through the mapped arithmetic is the brick to rounding: D=3" begin
+    # Guards the same in 3D, where each face's area is a cross product of two diagonals
+    # out of a plane; in the full tier, as it compiles the 3D kernels' mapped branch
+    # (23 s on the laptop) for a claim the 2D testset makes of the same code.
+    mc_brick_through(3)
 end
 
 # A uniform flow through the wavy box, `t_end = 1/4`: the largest change of any cell
@@ -214,19 +226,10 @@ function mc_uniform_drift(D, frame; provider=Flat())
     return (; drift, totals, r.nsteps)
 end
 
-@testset "A uniform flow stays uniform to rounding on a wavy mesh, and not with the analytic frame: D=$D" for D in
-                                                                                                           (2,
-                                                                                                            3)
-    # Guards free-stream preservation ("The mapped patch" in `CODE.md`): the areas from
-    # the mesh's vertices close every cell, so a uniform state is a fixed point of the
-    # fluxes' divergence on any mesh. A flux not contracted with the face's own area, a
-    # divergence not over the cell's volume, a light cone not the covector's, or initial
-    # data not uniform to the bit, would stir it. The negative control takes
-    # TreeMultiPatch's `patch_frame` at the faces' and the cells' centres instead (the
-    # curved cells' areas and volumes, to `O(h²)`), and drifts. In 3D in a boosted
-    # Minkowski metric, uniform with a shift. Measured, at `t = 1/4`: the mesh's drift 0
-    # in 2D and 6e−17 in 3D; the analytic frame's 2e−2 and 1e−2.
-    provider = D == 2 ? Flat() : Analytic(boost(Minkowski(), SVector(0.2, -0.1, 0.1)))
+# The uniform flow on the mesh's geometry and on the analytic frame's (the testsets
+# below, in 2D and 3D).
+function mc_uniform_check(D)
+    provider = Analytic(boost(Minkowski(), SVector(0.2, -0.1, 0.1)))
     mesh = mc_uniform_drift(D, :mesh; provider)
     frame = mc_uniform_drift(D, :centre; provider)
     @info "A uniform flow on a wavy mesh, D = $D" mesh frame
@@ -234,6 +237,27 @@ end
     @test mesh.drift ≤ 4 * eps()
     @test mesh.totals ≤ 8 * eps() * mesh.nsteps
     @test frame.drift > 1e-3
+    return nothing
+end
+
+@testset "A uniform flow stays uniform to rounding on a wavy mesh, and not with the analytic frame: D=2" begin
+    # Guards free-stream preservation ("The mapped patch" in `CODE.md`): the areas from
+    # the mesh's vertices close every cell, so a uniform state is a fixed point of the
+    # fluxes' divergence on any mesh. A flux not contracted with the face's own area, a
+    # divergence not over the cell's volume, a light cone not the covector's, or initial
+    # data not uniform to the bit, would stir it. The negative control takes
+    # TreeMultiPatch's `patch_frame` at the faces' and the cells' centres instead (the
+    # curved cells' areas and volumes, to `O(h²)`), and drifts. In a boosted Minkowski
+    # metric, uniform with a shift (the metric type `mc_brick_through` compiles for). Measured, at `t = 1/4`: the mesh's drift 0
+    # in 2D (38 steps) and in 3D (56); the analytic frame's 1.8e−2 and 3.3e−2.
+    mc_uniform_check(2)
+end
+
+@full_tier @testset "A uniform flow stays uniform to rounding on a wavy mesh, and not with the analytic frame: D=3" begin
+    # Guards the same in 3D, in a boosted Minkowski metric whose shift and `γ_ij` reach
+    # every term of the covector flux; in the full tier, a 3D study run twice, once per
+    # geometry, each compiled for the IMEX step (48 s on the laptop).
+    mc_uniform_check(3)
 end
 
 # The L1 errors of a wave against its exact solution at `t_end`, on the brick or on the
@@ -273,7 +297,7 @@ function mc_wave_study(D, roots; t_end)
     end
 end
 
-@testset "Sound and entropy waves on a wavy mesh converge at the brick's order: D=2" begin
+@full_tier @testset "Sound and entropy waves on a wavy mesh converge at the brick's order: D=2" begin
     # Guards the order of the mapped scheme ("The scheme on a mapped patch" in `CODE.md`):
     # the reconstruction along the logical axes, the flux through each face's own area,
     # the divergence over the cell's volume, and the initial data and the reference
@@ -284,7 +308,9 @@ end
     # clipping at the extrema of the sound wave is pre-asymptotic on the wavy mesh until
     # 128², measured at 1.60, 1.68, 1.92), against the exact solution, as on the brick.
     # Measured, rates of `√γ D`: the entropy wave 2.88, 2.92 on the brick and 1.79,
-    # 2.64 on the wavy mesh; the sound wave 2.33, 2.14 and 2.20, 2.23.
+    # 2.64 on the wavy mesh; the sound wave 2.33, 2.14 and 2.20, 2.23. In the full tier:
+    # twelve runs, to 64² at the finest (63 s on the laptop); the quick tier keeps the
+    # uniform flow's claim on the same kernels.
     study = Dict(mc_wave_study(2, (2, 4, 8); t_end=1 // 2))
     for (name, s) in study
         @test all(≥(1.75), s.brick) && all(≥(1.75), s.wavy) && all(≥(1.75), s.wavyS)

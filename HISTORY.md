@@ -6614,6 +6614,20 @@ Measured (`test/mapped_cells_tests.jl`, the laptop, then the suite on Trillium):
   arguments more and the volume-weighted copies, the same for `ε = 0`: nothing per cell.
   Stored against recomputed geometry stays **(open)** for P5's measurement.
 
+**Tiered after review** (asked by the reviewer: the file took 419 s at one thread on
+Trillium, against `CLAUDE.md`'s "under about a minute a file"). Its testsets' times on the
+laptop (aarch64, one thread, compilation included, in a fresh process): the geometry 4.4
+and 3.9 s (2D, 3D), the left-handed shells 0.3 s, the brick through the mapped arithmetic
+24.8 and 22.5 s, the uniform flow 37.4 and 46.7 s, the waves 64.5 s (2D) and 174.7 s (3D),
+the vertex metric 1.3 s, the refusals 1.1 s. The 2D waves, and the 3D brick and uniform
+flow (split from their `for D in (2, 3)` testsets into a 2D one in every tier and a 3D
+one), joined the 3D waves in the full tier; nothing they run changed. The 2D uniform flow
+now runs in the boosted Minkowski metric too, the provider type the brick testset compiles
+for (47 s in flat space before, 37 s now; still 0 drift, the control 1.8e−2). The file:
+74 s in the quick tier (4437 tests, four left out), 383 s in the full (4455). The quick tier of the
+whole suite at one thread with `--check-bounds=yes` on Trillium (job 3007792): 43359 tests
+passing and 20 left out, 26m53s; this file 73 s of it.
+
 Found: **a closure that boxed.** The first suite on Trillium (job 3007304) failed at
 `mapped_cells_tests.jl`'s `import EntropyEOS`, which the test environment does not have
 (fixed in 6d4d51b), and `bin/bitwise_compare.jl` there held every array of the four cases
@@ -8277,4 +8291,12 @@ laptop's checks since run in `test/Project.toml`'s environment). `bin/bitwise_co
 in the same job, against `main` (6c692ba): every `du` and state of the four cases equal to
 the bit, and a right-hand side allocating the same bytes but the vertex metric's, 4362304
 against 4361296 (57610304 at 6ec3864, the boxing closure).
+
+**2026-12-03, step 24's tiering.** `test/mapped_cells_tests.jl` keeps 4437 tests in the
+quick and threaded tiers and leaves four testsets to the full tier (the 2D and 3D waves,
+the 3D brick through the mapped arithmetic and the 3D uniform flow): 74 s against 383 s
+on the laptop at one thread. The quick tier of the whole suite, one thread,
+`--check-bounds=yes`, on Trillium (job 3007792 on tri0001, AMD EPYC 9655, Julia 1.13.4):
+43359 tests passing and 20 left out, 26m53s, the file 73 s of it. The full tier is as on
+the step's run, 43485 tests.
 
