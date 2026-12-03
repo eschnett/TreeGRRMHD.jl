@@ -358,8 +358,8 @@ Tests (`CODE.md`, "Tests"):
   `computed_once` inside the first of them, never by a top-level `const`,
   which would run it at include whatever the tier left out. Helpers shared
   between files live in their own files (`recovery_states.jl`,
-  `wave_study.jl`, `multid_runs.jl`, `refinement_meshes.jl`), included by
-  `runtests.jl` before their first user.
+  `wave_study.jl`, `multid_runs.jl`, `refinement_meshes.jl`,
+  `cube_brick.jl`), included by `runtests.jl` before their first user.
 - **Run the full suite locally before opening a pull request.** A pull
   request's CI runs only the two Linux cells, uninstrumented; macOS and
   coverage run on `main`, weekly and on dispatch, and Markdown-only changes

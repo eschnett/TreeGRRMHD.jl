@@ -429,7 +429,8 @@ nothing works around, from rung P4 on; AMR-17 to AMR-19 improve on it.
   `A_d`, `EMF_d` and the fluxes `F_d` are each `D` sets, one per logical
   axis, and a glue between two shells of a ball exchanges two axes: `A_1`
   here is `A_2` there, which no single set can say, and TreeAMR refuses
-  each of them at such a glue today. As a family they are unified on a
+  each of them at such a glue under `:copy`, and under `:interpolate`
+  builds it and takes member `e` there for member `e` (TreeAMR 0.3.3). As a family they are unified on a
   glued face through the axis map, which is what keeps the matter
   conserved and `∇·𝔅 = 0` across a glue ("Across a glue", "Conservation
   across a glue"; the request:
@@ -883,8 +884,9 @@ statevector(sets); scatter!(sets, u); gather!(u, sets); regrid!(forest, (fam => 
   vector and one `regrid!` that refines the cube away from the glue.
 - Over one, two and three ranks, and on a device.
 
-**Downstream check.** `AxisFamily` exists (`isdefined`); then rung P4 of
-[Every patch: the ladder](#every-patch-the-ladder).
+**Downstream check.** `AxisFamily` exists (`isdefined`;
+`test/prerequisite_tests.jl` logs `waiting: AMR-16` until it does, since step
+27); then rung P4 of [Every patch: the ladder](#every-patch-the-ladder).
 
 **Workaround:** none; no staggered set builds a schedule on a ball without
 it. The annulus (rung P2) does not need it: its glue is the identity.
@@ -6090,8 +6092,9 @@ the coordinates, the coupled script, the refinement — and what is decided
 and open; the scheme is the next section. `PLAN.md`, steps 23 on, builds it
 rung by rung ([Every patch: the ladder](#every-patch-the-ladder)); rung P0,
 the geometry provider and the `layout` keyword, is built, rung P1, the whole
-scheme on a mapped patch, its cells (step 24) and its fields (step 25), and rung
-P2, the annulus with its glue and its outer faces (step 26).
+scheme on a mapped patch, its cells (step 24) and its fields (step 25), rung
+P2, the annulus with its glue and its outer faces (step 26), and rung P3, the
+cube of the seven-patch ball against the brick (step 27).
 
 ### On a forest of patches
 
@@ -6129,7 +6132,12 @@ P2, the annulus with its glue and its outer faces (step 26).
   ball is the run on the brick `[−Lc, Lc]³` of `n³` roots with the same
   leaves, bit for bit, wherever `s·h` is the brick's spacing to the bit
   (`Lc` and `n` powers of two; rounding apart otherwise). Rung P3 claims it
-  of the blocks whose stencils reach no glue.
+  of the blocks whose stencils reach no glue: a block of the cube whose stored
+  points, its `G` ghost layers included, lie inside the cube, so that every
+  ghost it reads is another cube block's own point and every point it shares is
+  shared with a cube block. What a glue changes reaches into the cube by the
+  stencils' reach, three cells a right-hand side and nine a step of SSP3(4,3,3)
+  (measured, step 27), and no farther.
 - **Only affine patches refine** ([Refinement on a
   ball](#refinement-on-a-ball)).
 - **The coupled script** is the brick's with a few lines changed, and asks
@@ -6198,6 +6206,16 @@ a shell is within reach of one at the root counts TreeGH runs; so the
 shells and the cube's outermost blocks are one level, the **face level**,
 and the cube refines freely inside.
 
+"Within reach" runs both ways: a shell's ghosts beyond its inner face lie in
+the cube, `G` of the shell's radial cells deep, and the leaves they land in
+must be at the face level too. Where the shells are coarse that is most of
+the cube: on `SevenPatchBall(1, 4, (4, 1))` at `N = 8` (radial cells of about
+`3/8`) a shell's ghost lies 0.94 inside the cube's face, and TreeAMR refused a
+refinement of the cube's central `2³` roots (measured in step 27). So the
+margin a case's boxes keep from the cube's faces is TreeAMR's reach from the
+shells, `G` times their radial spacing at the cube, as well as a block of the
+cube; a graded or finer shell shrinks it.
+
 - **The matter's flags are the cube's.** `MHD.flags` returns one flag per
   local block of the forest, `Keep` outside the affine patches, so that the
   script combines them with TreeGH's by `refine_wins` as it does today.
@@ -6261,6 +6279,12 @@ mapped patch", what a layout's forest runs on); and the annulus's inner circle a
 Dirichlet face under the case's hooks rather than a solid wall, which for a
 Cartesian vector on a curved face needs a variable map ("The outer boundary").
 
+Proposed by step 27 (rung P3): the glue orders in the default operators, `U`
+and `A_d` at 2 beside `W`'s 2 and `Φ̃`'s 4, rather than a refusal until P4
+("Across a glue", the order across a glue); and P3's claim after a step per
+point, every point beyond a step's reach of the cube's faces, rather than per
+block ([Every patch: the ladder](#every-patch-the-ladder), P3).
+
 Open:
 
 1. **AMR-16's shape** **(proposed)**: a family of sets that an axis map
@@ -6284,8 +6308,8 @@ neutrinos' luminosity reach far beyond any cube of blocks a run can afford.
 Upstream it needs AMR-16 (from rung P4) and GH-11 (from P6); AMR-17, AMR-18,
 AMR-19 and MP-1 improve on it ([Requests still waiting](#requests-still-waiting)).
 Rungs P0–P3 need nothing upstream. P0 is built (step 23), P1 (steps 24
-and 25: the cells, then the fields) and P2, the annulus (step 26); P3, the cube
-is the brick (step 27), is next.
+and 25: the cells, then the fields), P2, the annulus (step 26), and P3, the cube
+is the brick (step 27); P4, a kinked glue in 2D, waits for AMR-16.
 
 ### Points and mesh elements
 
@@ -6698,7 +6722,14 @@ elements](#points-and-mesh-elements) is interpolated (`glue =
   extrapolate; AMR-18 bounds the value there too, and at width 4, which
   the reconstruction's constant may want **(open, measured when it
   lands)**. Until then the pass below floors such a ghost into the EOS's
-  window. `Φ̃` takes 4 as in its prolongation, `Mv` 6 as in its fill.
+  window. `Φ̃` takes 4 as in its prolongation, `Mv` 6 as in its fill. The
+  orders are the default operators' (`default_ops_U`, `_W`, `_A`, `_Φ`: `glue
+  = 2`, 2, 2 and 4; a set that copies across its glue ignores them, so a
+  brick's and the annulus's runs are unchanged). `U`'s 2 builds its schedule
+  (its ghosts are never filled across a glue: `W`'s are), and `A_d`'s 2 builds
+  the edge sets on a ball, whose ghosts beyond a kinked glue are P4's, from
+  `W`, and whose fill there TreeAMR 0.3.3 makes as if the axis map kept every
+  member (AMR-16) **(proposed**, step 27).
 - **`W`'s ghosts are in the target patch's own continuation.** A ghost
   cell of a cube block beyond the cube's face sits where the cube's affine
   map puts it, inside a shell; TreeAMR locates it through the atlas and
@@ -6964,7 +6995,26 @@ an **(open)** above.
   (`:copy` is refused at the patch corners), the staggered sets and the
   flux sets' unify schedules included. Their numbers at a glue that
   exchanges two axes are wrong until AMR-16, since member `e` is taken
-  there for member `e`; P3 claims nothing at a glue.
+  there for member `e`; P3 claims nothing at a glue. *(Done, step 27.)* On
+  `SevenPatchBall(1, 4, (4, 1))`, `N = 8` (the cube's 64 blocks of `8³` cells
+  and 96 in the shells), every set under `glue = :interpolate` at the default
+  operators' glue orders, `:ppm`, a smooth state with every variable varying, a
+  static potential and a background field, in Kerr-Schild (`M = 1/4`, `a =
+  0.15`) translated off the ball to `(6, 1, 1/2)`: the cube's corners and
+  spacings are the brick's `[−1, 1]³` of `4³` roots to the bit, and so is its
+  initial state; the 8 blocks of the cube whose stencils reach no glue (its
+  inner `2³`, the cube blocks with no kinked face) have the brick's `du` bit
+  for bit, at one and four threads, and every point at least 3 cells from the
+  cube's faces does (the deepest that differs 2.5 cells in); after one step of
+  `Δt = 1/256` every point at least 9 cells in (the deepest that differs 8.5
+  cells in, so not all of the 8 blocks; the claim per point **(proposed)**); every ghost of the ball is written,
+  the cube's corners beyond three glued faces included, and every state is
+  unified. The same on a device (`test/device_tests.jl`). `test/cube_brick.jl`,
+  `test/cube_brick_tests.jl`; the measurements in [HISTORY.md, "Multi-patch
+  domains"](HISTORY.md#multi-patch-domains). `bin/bitwise_compare.jl` still
+  holds every case to `main` (6c692ba) bit for bit; the suite, 103660 tests,
+  passes whole at one and four threads, with bounds checks and from a clean
+  checkout (HISTORY.md, "The test suite").
 - **P4, a kinked glue in 2D**, on MP-1's disk: a square in four shells.
   The waves and a vortex through a glue and through a patch corner
   converge at second order in L1 and in L∞; the totals and the flux
@@ -7214,6 +7264,12 @@ suite"](HISTORY.md#the-test-suite)).
   glued face's flux and edge's EMF one number and the cells' rate the circles'
   flux, in every tier; the plane waves across the ring against the brick and the
   rotor off-centre across a glue in the full tier.
+- `test/cube_brick_tests.jl` (step 27, rung P3): the seven-patch ball under
+  interpolated glues, its cube's lattice and initial state the brick's, and a
+  right-hand side of the cube against the brick on the blocks whose stencils
+  reach no glue, in every tier; the state after one step in the full tier. Its
+  case, problems and comparison are `test/cube_brick.jl`'s, which
+  `test/device_tests.jl` also runs on a device.
 - `test/unified_tests.jl`: every state unified after every step, the
   prescribed walls following their hook, a regrid's state the fill's, each
   against the right-hand side without the rule ([Every state is
