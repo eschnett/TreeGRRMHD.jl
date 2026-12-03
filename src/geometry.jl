@@ -122,15 +122,16 @@ geometry_on(backend, g::GeometryProvider) = g
     check_geometry(g, forest)
 
 Refuse a forest the provider cannot run on, saying why: on [`Mapped`](@ref), a forest
-that is not the layout's (TreeMultiPatch's `check_layout`); a non-affine patch whose
+that is not the layout's (TreeMultiPatch's `check_layout`), or a non-affine patch whose
 leaves are not all at one level, since a coarse-fine face is the brick's only where a
 cell's volume is one number per level (only affine patches refine, "Refinement on a
-ball" in `CODE.md`); or a face that is not glued — an outer face, whose walls and hooks
-on a forest of patches are rung P2's (step 26). Decided from the replicated forest, so
-that every rank refuses alike. Nothing to check on [`Cartesian`](@ref).
+ball" in `CODE.md`). Decided from the replicated forest, so that every rank refuses
+alike. Nothing to check on [`Cartesian`](@ref).
 
 A non-affine patch runs the whole scheme, the cells' half from step 24 (rung P1a) and
-the fields' from step 25 (P1b).
+the fields' from step 25 (P1b). A face that is not glued is an outer face, its walls and
+hooks the brick's with their positions mapped through the atlas (step 26, rung P2;
+[`outer_faces`](@ref)); until step 26 it was refused.
 """
 check_geometry(::Cartesian, forest) = nothing
 function check_geometry(g::Mapped, forest::Forest{D}) where {D}
@@ -148,16 +149,24 @@ function check_geometry(g::Mapped, forest::Forest{D}) where {D}
                 "only where a cell's volume is one number per level (CODE.md, " *
                 "\"Refinement on a ball\")"))
         end
-        for d in 1:D, σ in (-1, 1)
-            δ = ntuple(e -> e == d ? σ : 0, Val(D))
-            isempty(neighbor_keys(forest, k, δ)) && throw(ArgumentError(
-                "the layout's forest has an outer face (patch $p, d = $d, side " *
-                "$(σ < 0 ? 1 : 2)): the walls and hooks of a forest of patches, their " *
-                "positions mapped through the atlas, are rung P2's (PLAN.md, step 26); " *
-                "until then a layout's forest glues every face"))
-        end
     end
     return nothing
+end
+
+"""
+    has_outer_face(g, forest) -> Bool
+
+Whether `forest` has an outer face, where a boundary hook writes, from the replicated
+forest: on [`Cartesian`](@ref) a dimension that is not periodic; on [`Mapped`](@ref) a
+face of a leaf with no leaf across it, one the layout does not glue (step 26).
+"""
+has_outer_face(::Cartesian, forest) = !all(forest.periodic)
+function has_outer_face(::Mapped, forest::Forest{D}) where {D}
+    return any(forest.leaves) do k
+        any(d -> any(σ -> isempty(neighbor_keys(forest, k,
+                                                ntuple(e -> e == d ? σ : 0, Val(D)))),
+                     (-1, 1)), 1:D)
+    end
 end
 
 """

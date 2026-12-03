@@ -488,8 +488,11 @@ position `chart_map(layout, ξ, p)` of TreeAMR's logical position `ξ` on the gh
 patch `p`, through TreeAMR's `WithPatch`. [`case_boundary`](@ref) wraps every hook of a
 case on a layout so. The matter's, the primitives' and an absolute potential's take the
 patch; TreeAMR 0.3.3's relative hook does not, and a relative potential's hook on a
-layout is refused, waiting for AMR-21. Until rung P2 (step 26) a layout's forest has no
-outer face, so no hook runs there.
+layout is refused, waiting for AMR-21. Since rung P2 (step 26) they run at a layout's
+outer faces, the annulus's circles: a ghost beyond a curved face, below `r₀` or above
+`r₁`, is the case's at the point the patch's own map names there, and the potentials'
+walls are prescribed there as on a brick, their rates ([`wall_rates!`](@ref)) at the
+walls' physical positions through the geometry provider.
 """
 struct MappedBoundary{H,L}
     hook::H

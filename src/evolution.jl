@@ -91,15 +91,21 @@ block_corners(forest::Forest, ::Type{T}) where {T} =
     collect(zip(block_lows(forest, T), block_bases(forest)))
 
 """
-    outer_faces(fs::FieldSet) -> Vector{NTuple{D,NTuple{2,Bool}}}
+    outer_faces(fs::FieldSet, g = Cartesian()) -> Vector{NTuple{D,NTuple{2,Bool}}}
 
 Per block this rank stores, whether its low and its high face along each
-dimension lies on an outer face of the domain, where a boundary hook writes:
-a dimension that is not periodic, at either end of the brick: the block's root at
-that end of the roots (`root_position`) and the block at that end of its root
-(its Morton coordinates at its level). What [`wall_rates!`](@ref) reads to find a
-potential's prescribed walls. Every forest of this package is one brick without
-reflecting or outflow faces, so every non-periodic end is an outer face.
+dimension lies on an outer face of the domain, where a boundary hook writes.
+What [`wall_rates!`](@ref) reads to find a potential's prescribed walls.
+
+- On a brick ([`Cartesian`](@ref)): a dimension that is not periodic, at either end of
+  the brick: the block's root at that end of the roots (`root_position`) and the block
+  at that end of its root (its Morton coordinates at its level). Every brick of this
+  package is without reflecting or outflow faces, so every non-periodic end is an outer
+  face.
+- On a forest of patches ([`Mapped`](@ref), step 26, rung P2): a face with no block
+  across it (`neighbor_keys`), which the layout does not glue; the annulus's circles
+  `r = r₀` and `r = r₁`, a ball's sphere. The forest's face kinds are TreeAMR's default
+  there, every unglued face an outer face ("The outer boundary" in `CODE.md`).
 """
 function outer_faces(fs::FieldSet{T,D}, ::Cartesian=Cartesian()) where {T,D}
     forest = fs.forest
@@ -115,9 +121,6 @@ function outer_faces(fs::FieldSet{T,D}, ::Cartesian=Cartesian()) where {T,D}
     end
 end
 
-# On a forest of patches (step 23) a face is outer where no block lies across it:
-# not glued. Rung P0 refuses such a face (`check_geometry`), so that every entry is
-# `false`; rung P2 fills the hooks and walls there (step 26).
 function outer_faces(fs::FieldSet{T,D}, ::Mapped) where {T,D}
     forest = fs.forest
     return map(1:nblocks(fs)) do b
@@ -125,6 +128,39 @@ function outer_faces(fs::FieldSet{T,D}, ::Mapped) where {T,D}
         ntuple(Val(D)) do d
             (isempty(neighbor_keys(forest, k, ntuple(e -> e == d ? -1 : 0, Val(D)))),
              isempty(neighbor_keys(forest, k, ntuple(e -> e == d ? 1 : 0, Val(D)))))
+        end
+    end
+end
+
+"""
+    kinked_faces(fs::FieldSet, g) -> Vector{NTuple{D,NTuple{2,Bool}}} or nothing
+
+Per block this rank stores, whether its low and its high face along each dimension lie
+on a **kinked glue**: a glued face across which the patch's grid does not continue
+node on node into the block across, TreeAMR's `chart_aligned` not `true` along every
+dimension between the two patches (a layout without the method aligned only with
+itself, TreeAMR's rule). There the cells' ghosts are interpolated, and the pass after
+`W`'s fill writes `B_d` and `A_d` beyond it from `W` (rung P4, step 28; "Across a glue"
+in `CODE.md`). A block face inside its patch, across a self-glue, or across the
+annulus's glue, whose angle is linear through it, is not kinked **(proposed**, step
+26). `nothing` on a brick ([`Cartesian`](@ref)), which has none; uploaded beside
+[`outer_faces`](@ref) on a layout, and read by nothing until step 28.
+"""
+kinked_faces(fs::FieldSet, ::Cartesian) = nothing
+function kinked_faces(fs::FieldSet{T,D}, g::Mapped) where {T,D}
+    forest = fs.forest
+    layout = g.layout
+    aligned(p, q) = p == q ||
+                    (hasmethod(TreeAMR.chart_aligned, Tuple{typeof(layout),Int,Int}) &&
+                     all(TreeAMR.chart_aligned(layout, p, q)))
+    return map(1:nblocks(fs)) do b
+        k = blockkey(fs, b)
+        p = Int(patch(forest, k))
+        ntuple(Val(D)) do d
+            ntuple(Val(2)) do side
+                nbrs = neighbor_keys(forest, k, ntuple(e -> e == d ? 2side - 3 : 0, Val(D)))
+                any(q -> !aligned(p, Int(patch(forest, q))), nbrs)
+            end
         end
     end
 end
@@ -291,7 +327,7 @@ and whose schedules take the layout as their atlas. Rung P0 runs on affine patch
 every face is glued, and refuses any other forest, saying why.
 """
 struct MHDProblem{T,D,FS,ST,SC,OU,OA,OΦ,SW,OW,BW,ISF,ISE,OR,SP,EOS,OPT,PRJ,POL,MOD,MET,BC,
-                  LIM,RS,FC,HO,IN,WG,NUS,OF,GE,PA}
+                  LIM,RS,FC,HO,IN,WG,NUS,OF,KF,GE,PA}
     f::FS
     sets::ST                     # evolved_sets(f): the state vector's segments
     schedules::SC                # one GhostSchedule per evolved set
@@ -325,6 +361,7 @@ struct MHDProblem{T,D,FS,ST,SC,OU,OA,OΦ,SW,OW,BW,ISF,ISE,OR,SP,EOS,OPT,PRJ,POL,
     workgroupsize::WG            # the kernels' workgroup on a device, or `nothing` (step 14)
     neutrinos::NUS               # M0's sets and the optical depth, or `nothing` (step 18)
     outer::OF                    # per block, (low, high) outer per dimension (`outer_faces`)
+    kinked::KF                   # per block, (low, high) on a kinked glue, or `nothing` (step 26)
     geometry::GE                 # the geometry provider, `Cartesian()` on a brick (step 23)
     patches::PA                  # per block its patch, on the sets' backend; `nothing` on a brick
 end
@@ -383,11 +420,15 @@ function MHDProblem(f::MHDFields{D}; eos::EntropyEOS.AbstractEOS, opts, proj, po
         "boundary is `nothing` (a periodic domain) or one hook per evolved set, " *
         "$(length(sets)) of them in the order (U, A₁, A₂, A₃, Φ̃) and, with neutrinos, Nν " *
         "(appended when five are given); got $(length(boundary))."))
-    if boundary === nothing && geom isa Cartesian && !all(f.U.forest.periodic)
-        throw(ArgumentError(
+    if boundary === nothing && has_outer_face(geom, f.U.forest)
+        throw(ArgumentError(geom isa Cartesian ?
             "the forest is not periodic in every dimension ($(f.U.forest.periodic)) but " *
             "no boundary hooks were given: the ghosts facing outside the domain would " *
-            "hold whatever the allocation left."))
+            "hold whatever the allocation left." :
+            "the layout's forest has an outer face, which the layout does not glue, but " *
+            "no boundary hooks were given: the ghosts beyond it would hold whatever the " *
+            "allocation left (a case on a layout with `periodic = true` has no hooks; " *
+            "CODE.md, \"The outer boundary\")."))
     end
     # On a layout's forest the schedules take the atlas (TreeAMR locates a ghost across
     # a glue through it); on a brick `atlas = nothing`, today's.
@@ -417,6 +458,8 @@ function MHDProblem(f::MHDFields{D}; eos::EntropyEOS.AbstractEOS, opts, proj, po
     handoff = two_phase ? Handoff(T, backend, (ntuple(d -> size(w, d), D)..., size(w, ndims(w)))) :
               nothing
     outer = to_backend(backend, outer_faces(f.U, geom))
+    kf = kinked_faces(f.U, geom)
+    kinked = kf === nothing ? nothing : to_backend(backend, kf)
     return MHDProblem{T,D,typeof(f),typeof(sets),typeof(schedules),typeof(ops_U),
                       typeof(ops_A),typeof(ops_Φ),typeof(schedule_W),typeof(ops_W),typeof(bW),
                       typeof(ischeds_F),
@@ -425,11 +468,11 @@ function MHDProblem(f::MHDFields{D}; eos::EntropyEOS.AbstractEOS, opts, proj, po
                       typeof(provider),
                       typeof(boundary),limiter,riemann,typeof(cache),typeof(handoff),
                       typeof(interior),typeof(workgroupsize),typeof(nu),typeof(outer),
-                      typeof(geom),typeof(patches)}(
+                      typeof(kinked),typeof(geom),typeof(patches)}(
         f, sets, schedules, ops_U, ops_A, ops_Φ, schedule_W, ops_W, bW, ischeds_F, ischeds_EMF, origins, spacings,
         eos, opts, proj, pol, model, provider, B̄, T(ξ), st, boundary, fixup, Val(limiter),
-        Val(riemann), cache, Ref(false), handoff, interior, workgroupsize, nu, outer, geom,
-        patches)
+        Val(riemann), cache, Ref(false), handoff, interior, workgroupsize, nu, outer, kinked,
+        geom, patches)
 end
 
 """

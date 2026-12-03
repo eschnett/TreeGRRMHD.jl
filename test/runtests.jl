@@ -115,6 +115,10 @@ else
     # Step 25, rung P1b: the fields on a mapped patch, on the same wavy box. Uses
     # `mapped_cells_tests.jl`'s helpers and `recovery_states.jl`'s `rec_allocations`.
     timed_include("mapped_fields_tests.jl")
+    # Step 26, rung P2: the annulus, its glue copied and its circles outer faces under the
+    # case's hooks. Uses `mapped_cells_tests.jl`'s and `mapped_fields_tests.jl`'s helpers,
+    # `geometry_tests.jl`'s `bits_equal` and `helpers/affine_box.jl`'s `AffineBox`.
+    timed_include("annulus_tests.jl")
     # Step 9: analytic curved backgrounds — the Wald solution and the magnetized Bondi
     # flow on a Kerr-Schild hole, with its interior.
     timed_include("curved_tests.jl")

@@ -88,10 +88,12 @@ bits_equal(a, b) = size(a) == size(b) && reinterpret(UInt64, a) == reinterpret(U
 end
 
 @testset "A layout the scheme cannot run on yet is refused, saying why" begin
-    # Guards `check_geometry`: a forest with an outer face (the walls and hooks of a
-    # forest of patches are rung P2's, step 26; the annulus has two) running silently; a
-    # layout case refining or checkpointing before rung P5; and neutrinos on a layout
-    # before rung P7. (Until step 24 a non-affine patch was refused too.)
+    # Guards the refusals of a layout: a forest with an outer face and no hooks (a
+    # periodic case on the annulus, whose circles are outer faces, or on an open affine
+    # box) running with its ghosts unfilled — since step 26 such a face takes the case's
+    # hooks (`annulus_tests.jl`), and until then it was refused outright; a layout case
+    # refining or checkpointing before rung P5; and neutrinos on a layout before rung P7.
+    # (Until step 24 a non-affine patch was refused too.)
     case = geo_case2()
     annulus = PolarAnnulus(1.0, 2.0, (4, 2))
     fa = layout_forest(Float64, annulus; N=8)

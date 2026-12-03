@@ -306,6 +306,8 @@ The sharp edges, each explained in `CODE.md`, "Sharp edges":
   holds; a volume integral over the cells goes through `cell_weighted` (`Σ V hᴰ`); a
   cell's field is `cell_field` of `cell_𝔅`; a corner the brick does not read is
   `nothing` on its launch.
+- A layout's unglued face is an outer face under the case's hooks; until AMR-21 a
+  case with one declares its potential static.
 - An adapter is a snapshot of its producer's prepared state.
 - A kernel's sum over directions is written out, not `sum(ntuple(… Val(j) …))`.
 - A script picks the integrator's partition from the state's array type.
