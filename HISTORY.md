@@ -7088,6 +7088,16 @@ set's difference between the cube and the brick by the brick's own departure fro
 run in that set, and claims the 8 blocks and the reach of what exceeds it (`CODE.md`,
 "Precision and devices" and rung P3). The CPU's claims stay bit for bit.
 
+Measured at 313909d on an H100 (Trillium job 1479279, Julia 1.13.4, CUDA.jl 6.4.2, 24
+threads): `test/device_tests.jl` passes whole, 476 of 476, in 35 minutes. After one
+right-hand side the brick's device run departs from its host run by 9.0·10⁻¹⁴ in the
+cells and 2.8–5.7·10⁻¹³ in the potentials; within that the 8 blocks agree, and 152401
+numbers of the cube differ by more (168434 at all), the deepest 2.5 cells in, as on the
+CPU. After one step the bounds are 1.7·10⁻¹³ in the cells and 1.1–2.2·10⁻¹⁵ in the
+potentials, and the deepest number beyond them 7.5 cells in (365245 numbers). Trillium's
+GPU `debug` partition allows one hour, so `jobs/device-tests.toml` runs there with `--queue
+compute`.
+
 ## Validation ladder
 
 **2026-10-14, step 5 — The staggered scheme in 1D: smooth problems (rung 1a).**

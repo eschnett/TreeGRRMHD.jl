@@ -14,7 +14,7 @@ time = "2:00:00"
 # the top level's
 vars = { TREEGRRMHD_TEST_BACKEND = "cuda", ENTROPYEOS_TABLE_DIR = "/mnt/beegfs/eschnetter/EOS" }
 
-[site.trillium-gpu]                 # one H100 and its 24 cores; debug, by the profile's rule
+[site.trillium-gpu]                 # one H100 and its 24 cores; `--queue compute` (debug allows one hour)
 resources = { gpus = 1 }
 time = "2:00:00"                    # 51 minutes on an H200 (step 27), and the host's runs beside
 vars = { TREEGRRMHD_TEST_BACKEND = "cuda", ENTROPYEOS_TABLE_DIR = "/scratch/eschnett/claude/EOS" }
