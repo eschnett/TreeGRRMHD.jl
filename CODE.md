@@ -60,7 +60,9 @@ upstream items still waiting (TreeGH's registration and regrid verbs, each
 with a workaround; EntropyEOS's fixed-entropy inversion) are under
 [Requests still waiting](#requests-still-waiting). A run on a forest of
 patches, TreeGH's ball, is designed with every set on every patch and is
-being built by `PLAN.md` ([Multi-patch domains](#multi-patch-domains)). The
+being built by `PLAN.md` ([Multi-patch domains](#multi-patch-domains)); its
+first rung, the geometry provider, is built ([Every patch: the
+ladder](#every-patch-the-ladder), P0). The
 numbers
 below about the scheme are measured where they say so and unmeasured
 otherwise.*
@@ -669,14 +671,16 @@ calls the new method, allocates nothing.
 
 ### TreeMultiPatch
 
-For [multi-patch domains](#multi-patch-domains), a dependency from their
-first step (step 23) and not before: the layouts, their forests, maps and
-atlases, on TreeAMR 0.3.3 as this package is. It is not in the General
-registry yet (its plan's M3, Erik's): until it is, it comes by URL in
-`[sources]`, as IMEXRungeKutta does. What the design uses of it is there
-today (`layout_forest`, `check_layout`, `affine_patch`, `affine_map`, and
-TreeAMR's `chart_map` and `chart_jacobian` for a layout, past each patch's
-box).
+For [multi-patch domains](#multi-patch-domains), a dependency since their
+first step (step 23): the layouts, their forests, maps and atlases, on
+TreeAMR 0.3.3 as this package is, `[compat]` `0.1.2`. It is not in the
+General registry yet (its plan's M3, Erik's): until it is, it comes by URL
+in `[sources]` (`rev = "main"`), in `Project.toml` and in
+`test/Project.toml`, whose test layouts are written against its
+`PatchLayout`. What the design uses of it is there today (`layout_forest`,
+`check_layout`, `affine_patch`, `affine_map`, and TreeAMR's `chart_map` and
+`chart_jacobian` for a layout, past each patch's box); step 23 uses the
+first four, `layout_patches` and the `PatchLayout` type.
 
 - **MP-1 (wanted, multi-patch) A kinked layout in two dimensions.** The
   every-patch design's hard part is a kinked glue and a patch corner, and
@@ -944,6 +948,45 @@ condition there is outflow, which TreeAMR has as a face kind of the forest
 Asked, when a run's matter reaches the sphere: the zero-gradient clamp as
 a property of a field set at the forest's outer faces. No workaround is
 needed while the sphere is causally disconnected ("The outer boundary").
+
+#### AMR-20 — A patch corner beyond three glued faces, filled or refused (wanted)
+
+**Why.** Step 23 found it (rung P0): on a patch glued to itself along
+every dimension of a 3D forest (the tests' `AffineBox`, a periodic brick as
+one patch), the ghosts beyond three of its glued faces at once, the
+patch's eight corners, are left as they were by `fill_ghosts!` under `glue
+= :copy`: neither filled nor refused, for a cell set and a vertex set alike
+(TreeAMR 0.3.3). Two glued faces at once compose ("The corner at an axis"
+in TreeAMR's `CODE.md`) and fill; three do not, and `check_patch_corners`,
+which checks the pairs, lets the set through. A kernel that reads such a
+ghost reads whatever the set held — `NaN` in the vertex metric `Mv`, whose
+owned corner cell's gradient then falls back to the multilinear
+interpolant. No layout this package runs on wraps a patch in three
+dimensions; a forest that does should not fill silently otherwise than a
+periodic brick.
+
+**API.** None new.
+
+**Semantics.** A step across three glued faces of a patch at once is
+composed as a step across two is — taken one glue at a time in every
+order, a neighbour where every order reaches the same block with the same
+axis map — so that the wrapped patch fills its corners as the periodic
+brick does, bit for bit; or, where the orders disagree, `GhostSchedule`
+refuses the set as it refuses a two-face corner that does not compose.
+
+**Upstream acceptance.** A cell, vertex, face and edge set on one patch
+glued to itself along all three dimensions, filled, against the periodic
+brick of the same roots: every stored point equal to the bit.
+
+**Downstream check.** `test/geometry_tests.jl`'s vertex-metric testset
+detects it by the fill itself (no name is added): while `Mv` holds `NaN`
+in the wrapped patch's corners it logs `waiting: AMR-20` and compares
+everything else, and once they are filled it holds every point and every
+cell's `du` to the brick's.
+
+**Workaround:** the test leaves out of its comparison the corner ghosts
+and the eight owned cells whose metric gradient reads them, and counts
+them; marked AMR-20.
 
 #### EOS-3 — Public fixed-entropy inversion and entropy from energy (wanted)
 
@@ -5315,7 +5358,9 @@ holds arrays) and is passed to a CPU kernel as it is; it carries an `Adapt` rule
 device.
 
 Every kernel of the scheme and of the driver's initial data takes its geometry as
-`to_backend` arrays of the block origins and spacings and its physics as `isbits` arguments
+`to_backend` arrays of the block origins and spacings, with the geometry provider and the
+blocks' patches beside them (`nothing` on a brick; [The mapped patch](#the-mapped-patch)),
+and its physics as `isbits` arguments
 (the EOS, the options, the model, the provider, a case's callable
 `WaveFields`/`WavePotential`), and is generic in `T`: the Alfvén wave runs in `Float32`
 throughout — the matter and field kernels, the stage solve and the reset — and lands within
@@ -5981,19 +6026,31 @@ TreeGH in the shells, was set aside; it and the reasons are in
 section holds what any forest of patches asks of the package — the layout,
 the coordinates, the coupled script, the refinement — and what is decided
 and open; the scheme is the next section. `PLAN.md`, steps 23 on, builds it
-rung by rung ([Every patch: the ladder](#every-patch-the-ladder)); nothing
-of it is built yet.
+rung by rung ([Every patch: the ladder](#every-patch-the-ladder)); rung P0,
+the geometry provider and the `layout` keyword, is built.
 
 ### On a forest of patches
 
 - **The layout** is a TreeMultiPatch `PatchLayout`, which is TreeAMR's
-  atlas itself, passed as a keyword: `MHDProblem(…; layout)`,
-  `VertexMetricSet(…; layout)`, `tov_boxes!(…; layout)`. `layout =
-  nothing`, the default, is a brick, and its code path is today's bit for
-  bit, selected by type. **TreeMultiPatch becomes a dependency of this
-  package** with the first multi-patch step, as it is of TreeGH: it has no
-  physics, and exists so that every application builds the same forest
-  from the same maps ([TreeMultiPatch](#treemultipatch)).
+  atlas itself, passed as a keyword: `mhd_fields(T, forest; layout,
+  glue)`, both `MHDProblem` forms and `rebuild`, `MHDCase(…; layout)` (and
+  `MHDCase(case; layout)`, a case put on a layout), `VertexMetricSet(…;
+  layout)`, `OpticalDepth(…; layout)`, and later `tov_boxes!(…; layout)`.
+  `layout = nothing`, the default, is a brick, and its code path is
+  today's bit for bit, selected by type (the geometry provider
+  `Cartesian()`; [The mapped patch](#the-mapped-patch)). `mhd_fields`
+  checks the forest against the layout (`check_layout`), and the problem's
+  ghost schedules take the layout as their atlas. **TreeMultiPatch is a
+  dependency of this package** since the first multi-patch step (step 23),
+  as it is of TreeGH: it has no physics, and exists so that every
+  application builds the same forest from the same maps
+  ([TreeMultiPatch](#treemultipatch)).
+- **A case on a layout** **(proposed)**: `evolve!` builds the layout's
+  forest (`layout_forest`); the case's `roots` and `extents` do not make the
+  mesh (the extents still set `default_ξ`), and `periodic = true` says only
+  that the case has no Dirichlet hooks. Until rung P5 such a run is
+  unrefined and without checkpoints, and `evolve!` refuses `refine`,
+  `maxlevel > 0`, `checkpoint` and `restart` with a layout, saying why.
 - **Coordinates.** TreeAMR's coordinates on a forest of patches are
   logical: a root is the unit cube. The cube's map is affine, `x = o + s ξ`
   (`affine_map(layout, 1)`, `s = 2Lc/n`), and on it the problem's per-block
@@ -6110,6 +6167,14 @@ kinked glue interpolated and not curled; `A`'s ghosts there from the
 interpolated cell set `W`, with AMR-17 left for later; and the geometry's
 numbers from the positions of the mesh's vertices ("The mapped patch").
 
+Proposed by step 23 (rung P0), each marked where it is stated: `Mapped`'s
+queries `NaN` on a non-affine patch until P1, with every constructor that
+takes a layout refusing such a forest, and one `s₀` for a layout ("The
+mapped patch"); P0 on forests that glue every face, and neutrinos on a
+layout refused until P7 (the same); a case on a layout, unrefined and
+without checkpoints until P5 ([On a forest of
+patches](#on-a-forest-of-patches)).
+
 Open:
 
 1. **AMR-16's shape** **(proposed)**: a family of sets that an axis map
@@ -6132,7 +6197,8 @@ neutrinos' luminosity reach far beyond any cube of blocks a run can afford.
 
 Upstream it needs AMR-16 (from rung P4) and GH-11 (from P6); AMR-17, AMR-18,
 AMR-19 and MP-1 improve on it ([Requests still waiting](#requests-still-waiting)).
-Rungs P0–P3 need nothing upstream. Nothing of it is built yet.
+Rungs P0–P3 need nothing upstream. P0 is built (step 23); nothing after it
+is yet.
 
 ### Points and mesh elements
 
@@ -6237,11 +6303,38 @@ potential `½ B₀ × x`, sampled at an edge's midpoint and contracted with the
 chord, gives every face the flux `𝐒_a · B₀` by Stokes' theorem on the
 straight-edged face.
 
-**A geometry provider**, beside the metric provider, answers these at a
-point of a block: `Cartesian()` on a brick and on an affine patch, where
-`ℓ_a = 𝐒_a = e_a` and `V = 1` fold away and the kernel is today's; and
-`Mapped(layout)` elsewhere. The branch is per block, on its patch, inside
-one launch, as TreeGH's is. The layouts are `isbits` and their maps run in a
+**A geometry provider** (`src/geometry.jl`), beside the metric provider,
+answers these at a point of a block. `Cartesian()` is a brick, `layout =
+nothing`: there `ℓ_a = 𝐒_a = e_a`, `V = 1`, `J = K = I` and `𝒥 = s_p = 1`
+fold away and the kernel is the brick's of before step 23, operation for
+operation. `Mapped(layout, s₀)` is a forest of patches, `isbits` (40–64
+bytes for TreeMultiPatch's layouts), with `s₀` the scale of the layout's
+affine patches (`layout_scale`; one number for all of them, positive, or
+the constructor refuses the layout **(proposed)**). The branch is per
+block, on its patch, inside one launch, as TreeGH's is: the problem
+uploads the blocks' patches (TreeAMR's `block_patches`) beside `outer`,
+and `affine_patch(layout, patches[b])` decides. On an affine patch every
+query is `Cartesian`'s, since there the per-block origins and spacings are
+physical and `J = (s/s₀) I = I`; `affine_map` is read on the host only,
+for the corners, and never in a kernel, where it would throw for a shell.
+
+Every kernel that reads a block's corner or spacing takes the provider
+and the patches beside them, `(geom, patches)`, and asks at a point as the
+metric provider's indexed form does: `point_position(g, patches, o, h, n,
+Val(C), b)`, `edge_chord(…, n, Val(a), b)`, `face_area(…, n, Val(a), b)`,
+`cell_volume(…, n, b)`, `jacobian`, `inverse_jacobian`, `jacobian_det` (at
+`Val(C)`) and `handedness(g, patches, h, b)`. In P0 the kernels read
+positions through the provider and nothing else of it; the other queries
+are defined, allocation-free and tested, and the kernels read them from
+P1 on. On a non-affine patch every query returns `NaN` until P1 (step 24)
+**(proposed)**, and every constructor that takes a layout refuses a
+forest with a block on one (`check_geometry`), so that the branch is never
+taken. The volume weights and rates over the mesh (the totals, `l1_errors`,
+`ohm_tally`'s volumes, the neutrino totals, `max_rate`) read
+`geometry_spacing`, TreeAMR's spacing times `s₀`: physical on an affine
+patch.
+
+The layouts are `isbits` and their maps run in a
 kernel on every backend, so the provider computes these numbers where a
 kernel needs them — a face's area from four calls of the map, at the face's
 vertices, each time one of its two cells takes a flux — and stores nothing,
@@ -6250,6 +6343,16 @@ them once after each regrid and keep them in field sets, some twenty
 numbers a cell (three areas and three chords, each a vector, and a volume).
 Which is faster is **(open)**: a measurement and not a choice of design, as
 it was for the analytic metric.
+
+**What rung P0 runs on** **(proposed)**: a layout's forest whose blocks lie
+on affine patches and whose every face is glued (`check_geometry`, from the
+replicated forest). An outer face is refused, since its hooks would be
+handed TreeAMR's logical positions, which they map through the atlas from
+P1 on, and since the outer faces of a forest of patches are P2's; for the
+same reason `M0Leakage` on a layout is refused until P7. `outer_faces` on
+a forest of patches already reads a face as outer where no block lies
+across it (`neighbor_keys`), every entry `false` under P0's refusal; P2
+adds `kinked_faces` beside it.
 
 ### The scheme on a mapped patch
 
@@ -6553,9 +6656,27 @@ What `PLAN.md` builds and claims, in order. Each rung is a claim of
 equality with something already validated, or a measurement that decides
 an **(open)** above.
 
-- **P0, the provider changes nothing.** With `layout = nothing` every case
-  of the suite is today's bit for bit; a brick under an affine layout is
-  the brick.
+- **P0, the provider changes nothing.** *(Done, step 23.)* With `layout =
+  nothing` every case of the suite is today's bit for bit; a brick under an
+  affine layout is the brick. Measured: `bin/bitwise_compare.jl` holds the
+  branch to `main` before it (6c692ba) on one case of each kind — Balsara 1
+  in 1D, the rotor in 2D, the Cowling star on two levels with the vertex
+  metric, the star with M0's neutrinos and their optical depth — `du` after
+  one right-hand side and the state after 3–5 steps equal to the bit, and
+  a right-hand side allocating the same bytes as before. A brick under a
+  one-patch affine atlas of the tests' own (`test/helpers/affine_box.jl`,
+  each face glued to its opposite) has the brick's `du`, `Δt`, totals and
+  run bit for bit in 2D (the field loop, whose origin is not zero) and 3D
+  (in a boosted Minkowski metric), at one and four threads; in a
+  Kerr-Schild metric, which depends on position, every copy's tendency
+  before `unify!(du)`. Two things measured there are TreeAMR's: where a
+  point's copies across the wrap differ (a metric that is not periodic), its
+  corner of `2ᴰ` copies takes another copy as the primary across a
+  self-glued patch than across a periodic brick; and the ghosts beyond
+  three glued faces at once are left unfilled (AMR-20), which only the
+  vertex metric's corner cells read. The suite, 39026 tests, passes whole at
+  one and four threads, with bounds checks and from a clean checkout
+  (HISTORY.md, "The test suite").
 - **P1, the mapped scheme on one patch.** A brick under a smooth map of the
   test's own (a wavy mesh), in 2D and 3D: a uniform state with a uniform
   field stays to rounding, and, as the negative control, not with the
@@ -6693,6 +6814,10 @@ it names has the reasons.
   forgets fails `test/unified_tests.jl`'s kind of check, `isunified` ("Every
   state is unified").
 - **Masks branch, never multiply**, because `0·NaN = NaN`.
+- **A kernel asks the geometry provider for a position**: it takes `(geom, patches)` beside
+  `origins` and `spacings` and calls `point_position`, never `point_x` itself, and a
+  volume weight or a rate over the mesh reads `geometry_spacing`, not TreeAMR's
+  `spacing`, which is logical on a forest of patches ("The mapped patch").
 - **An adapter is a snapshot of its producer's prepared state.** The
   `(ρ, S_i, S_ij)` that TreeGH's RHS and ADM monitor read, and the metric
   this package's recovery, RHS and stage solve read, come from a `prepare!`
@@ -6770,6 +6895,12 @@ has to fit `amddebugq`'s hour three ways side by side, and these say where to cu
   `test/multid_runs.jl`).
 - `test/refinement_tests.jl` and `test/refinement_cases_tests.jl` (use
   `multid_runs.jl` and `test/refinement_meshes.jl`).
+- `test/geometry_tests.jl` (step 23, rung P0): the geometry provider's
+  queries, the refusals, and a brick under a one-patch affine atlas against
+  the brick, bit for bit, in 2D and 3D, through a run and the vertex
+  metric; its layout, `AffineBox`, is `test/helpers/affine_box.jl`. Layouts
+  that exist only for tests live in `test/helpers/`, written against
+  TreeAMR's atlas interface and TreeMultiPatch's `PatchLayout`.
 - `test/unified_tests.jl`: every state unified after every step, the
   prescribed walls following their hook, a regrid's state the fill's, each
   against the right-hand side without the rule ([Every state is
@@ -6893,7 +7024,10 @@ bit-identically to the host; "Precision and devices"):
 - `src/metric.jl`: the `Flat`/`Analytic` providers and `MetricGradient`,
   the one place SpacetimeMetrics' derivative index order is converted
   ("Metric providers");
-- `src/vertex_metric.jl`: `VertexMetricSet(T, forest; boundary)`, which
+- `src/geometry.jl`: the geometry provider, `Cartesian`, `Mapped`, the
+  per-block geometry (`block_geometry`), `check_geometry`, and the queries
+  a kernel asks at a point ("The mapped patch");
+- `src/vertex_metric.jl`: `VertexMetricSet(T, forest; boundary, layout)`, which
   holds `Mv`; `vertex_metric!(vm, adm, t)`, which fills it from any adapter
   in `ADMMetric`'s form and returns `VertexMetric`; `metric_fallbacks`;
   `SampledADM` ("Metric at cells, faces and edges");
@@ -7026,6 +7160,9 @@ document's tables:
 - `bin/interface_order.jl`, `bin/gauge_damping.jl`,
   `bin/field_loop_refined.jl`, `bin/ghost_fill.jl`: the refinement tables
   ("Refinement", "Validation ladder");
+- `bin/bitwise_compare.jl`: rung P0's claim against an earlier tree, one
+  case of each kind run on whichever tree the environment loads and the
+  two results compared to the bit ("Every patch: the ladder");
 - `bin/metric_cost.jl`: the pointwise provider's cost ("Metric
   providers");
 - `bin/curved_stationarity.jl`: the `t = 50M` study; `bin/curved_localise.jl`

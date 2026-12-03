@@ -112,6 +112,7 @@ Stated in full in `CODE.md`, "Requests still waiting":
 | AMR-18 | bounded interpolation across a glue | step 28 measures without it | wanted |
 | GH-11 | the coupling on a ball | step 30 | waiting |
 | AMR-17, AMR-19 | covector ghosts; a face kind per set | — | later |
+| AMR-20 | a patch corner beyond three glued faces, filled or refused | step 23's test (found there) | wanted; workaround: the test leaves the corners out, marked AMR-20 |
 
 Steps 23–27 wait for nothing. What TreeAMR 0.3.3 builds was checked on
 2026-12-02 (`HISTORY.md`, "Multi-patch domains"): every set of this package
@@ -233,7 +234,9 @@ Changes:
 - **`outer_faces` on a forest of patches** — a face is outer where it is not
   glued — and `kinked_faces` beside it (none on the annulus), replacing
   the brick-only `outer_faces` in `src/evolution.jl`; both uploaded as
-  today. If this needs TreeAMR internals, say so and propose the query as
+  today. (Step 23 wrote the first, `outer_faces(fs, ::Mapped)` through
+  `neighbor_keys`, and lifts nothing yet: `check_geometry` refuses an outer
+  face on a layout, which this step lifts.) If this needs TreeAMR internals, say so and propose the query as
   a request in `CODE.md`'s format.
 - Every set on `PolarAnnulus` with `glue = :copy`, `s₀ = 1`; the flux and
   electromotive-force sets unified across the glue as at a block face.
