@@ -7053,6 +7053,41 @@ Proposed by step 27 (each **(proposed)** in `CODE.md`):
   faces, rather than per block: on a ball the suite can afford, the blocks whose stencils
   reach no glue lie within a step's reach.
 
+**2026-12-03, step 27 on a device: to the device's rounding (Erik).** The plan claimed the
+cube's `du` bit for bit on a device too. The device tests on an H200 (Symmetry job 625485,
+at ed8cadb; SimLaunch resolved Julia 1.14.0-beta2 there, not the floor) passed every
+device-against-host comparison, 470 tests, and failed the cube against the brick, 3 of 6:
+every number of the cube differed somewhere, the deepest 15.5 cells in, the cube's centre.
+Diagnosed with the case of `test/cube_brick.jl` on an H200 and an H100 (Trillium job
+1479171):
+
+- **Rounding, not a fault.** In the 8 claimed blocks the initial state's cells already
+  differed, 216 numbers by at most 4.4·10⁻¹⁶ (of values up to 2.4), though both meshes call
+  `cell_average` at the same `point_x`; `du` by at most 3.0·10⁻¹⁴ in the cells (of up to
+  3.0) and 4·10⁻¹⁷ in the potentials. Each mesh's device run departs from its host run by
+  more, 5.7·10⁻¹³ in `du`.
+- **The cause is the `fma` contraction, and only it.** With it switched off the device's
+  numbers are the CPU's claims bit for bit: the initial state equal on the whole cube, the 8
+  blocks' `du` equal, the deepest difference 2.5 cells in after a right-hand side and 8.5
+  after a step, as on the CPU. The two meshes' kernels are compiled for different providers
+  (`Mapped`'s per-block branch takes the brick's arithmetic, inlined into other code), and
+  the contraction differs between them.
+- **CUDA.jl 6.4.2 has no switch for it.** `JULIA_LLVM_ARGS=-nvptx-fma-level=0` and
+  `LLVM.clopts` change nothing: GPUCompiler 2.26 compiles through the NVPTX back-end of
+  `NVPTX_LLVM_Backend_jll` with `fma_contraction = true` written into the call; `ptxas`
+  runs without `--fmad=false`, and fuses a plain `mul.f64` and `add.f64` itself; and
+  CUDACore runs the compiler in the world it froze at `__init__` (`invoke_frozen`), so a
+  method redefined after loading reaches `@device_code_ptx` but not the kernel launched.
+  Switched off for the diagnostic only, by all three: `mcgen` re-evaluated with the flag
+  false, `ptxas` given `--fmad=false`, the frozen world moved to the current one; a kernel
+  `a*b + c` then compiles to `DMUL` and `DADD`.
+
+Erik chose the claim to the device's rounding over bit for bit with the contraction
+switched off, which would rest on CUDA.jl's internals: on a device the test bounds each
+set's difference between the cube and the brick by the brick's own departure from its host
+run in that set, and claims the 8 blocks and the reach of what exceeds it (`CODE.md`,
+"Precision and devices" and rung P3). The CPU's claims stay bit for bit.
+
 ## Validation ladder
 
 **2026-10-14, step 5 — The staggered scheme in 1D: smooth problems (rung 1a).**

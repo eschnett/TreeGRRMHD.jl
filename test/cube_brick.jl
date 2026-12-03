@@ -130,8 +130,11 @@ end
 # Whether two state vectors agree to the bit on the claimed blocks, set by set; and the
 # largest distance from the cube's faces of a point where they differ anywhere in the
 # cube, in units of the cube's root spacing (`−Inf` if none), with the count of numbers
-# that differ: how far into the cube the glue reached.
-function cb_compare(pb, pl, vb, vl, blocks)
+# that differ: how far into the cube the glue reached. With `tol`, one bound a set, two
+# numbers agree when they differ by at most their set's bound, on a device, where the
+# cube's kernels and the brick's are compiled apart and contract `a*b + c` into `fma`s
+# differently ("Precision and devices" in `CODE.md`).
+function cb_compare(pb, pl, vb, vl, blocks; tol=nothing)
     vb, vl = Array(vb), Array(vl)
     claimed, reach, ndiff = true, -Inf, 0
     hl, ol = Array(pl.spacings), Array(pl.origins)
@@ -139,13 +142,15 @@ function cb_compare(pb, pl, vb, vl, blocks)
     for i in eachindex(pl.sets)
         ab, al = statearray(vb, pb.sets, i), statearray(vl, pl.sets, i)
         C = staggers(pl.sets[i])
+        agree(x, y) = tol === nothing ? reinterpret(UInt64, x) == reinterpret(UInt64, y) :
+                      abs(x - y) ≤ tol[i]
         for (b, c, inside) in blocks
             sl, sb = selectdim(al, 5, b), selectdim(ab, 5, c)
-            same = reinterpret(UInt64, collect(sl)) == reinterpret(UInt64, collect(sb))
+            same = all(I -> agree(sl[I], sb[I]), CartesianIndices(sl))
             inside && (claimed &= same)
             same && continue
             for I in CartesianIndices(sl)
-                reinterpret(UInt64, sl[I]) == reinterpret(UInt64, sb[I]) && continue
+                agree(sl[I], sb[I]) && continue
                 x = CB.point_x(ol[b], hl[b], (I[1], I[2], I[3]), Val(C))
                 reach = max(reach, minimum(d -> (Lc - abs(x[d])) / h₀, 1:3))
                 ndiff += 1
@@ -154,6 +159,13 @@ function cb_compare(pb, pl, vb, vl, blocks)
     end
     return (; claimed, reach, ndiff)
 end
+
+# The largest difference in each set between two state vectors of one problem: a device's
+# result and the host's, the rounding the device's own compilation adds.
+cb_set_diffs(p, va, vb) =
+    ntuple(i -> maximum(abs.(statearray(Array(va), p.sets, i) .-
+                             statearray(Array(vb), p.sets, i)); init=0.0),
+           length(p.sets))
 
 # One right-hand side at `t = 0` on each problem from the case's exact state: the states and
 # the tendencies, with the primitives' NaN count in each block after it (`P` holds the

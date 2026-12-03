@@ -5497,6 +5497,17 @@ recoveries):
   EntropyEOS is validated at `Float64` only, and on the H200 one cell of the star at
   `Float32` failed to converge where the host's converged.
 
+**Two kernels compiled apart round apart**, on a device, even where their source
+arithmetic is the same: the same expression inlined into different code is contracted
+into different `fma`s. So a claim that two meshes agree bit for bit — the cube of a ball
+and the brick (rung P3, "Every patch: the ladder") — holds on the CPU, and on a device to
+the device's own rounding: the two differ by no more than one of them differs from its
+host run. CUDA.jl 6.4 offers no switch for the contraction: GPUCompiler asks the NVPTX
+back-end for it, `ptxas` runs with its default `--fmad=true`, and the compiler runs in the
+world CUDA.jl froze at its `__init__`, so neither `JULIA_LLVM_ARGS` nor a method redefined
+after loading reaches it ([HISTORY.md, "Multi-patch
+domains"](HISTORY.md#multi-patch-domains)).
+
 Measured on Apple's M3 Pro (Metal.jl 1.11.1, `Float32`): every assertion holds with both
 recoveries, 152 of 152; the Cowling star of `bin/tov_cowling.jl` at `N = 8`, two roots, to
 `20 M`, agrees with the CPU's `Float32` run to 3 ulp in `ρ_c`, and at the script's default
@@ -7009,7 +7020,12 @@ an **(open)** above.
   `Δt = 1/256` every point at least 9 cells in (the deepest that differs 8.5
   cells in, so not all of the 8 blocks; the claim per point **(proposed)**); every ghost of the ball is written,
   the cube's corners beyond three glued faces included, and every state is
-  unified. The same on a device (`test/device_tests.jl`). `test/cube_brick.jl`,
+  unified. On a device the claim is to the device's rounding (`test/device_tests.jl`):
+  the cube's kernels and the brick's are compiled apart and contract into other `fma`s
+  ("Precision and devices"), so in each set they differ by no more than the brick's
+  device run differs from its host run, in the 8 blocks and at every point at least 3
+  cells in, and after one step at every point at least 9 cells in; with the contraction
+  switched off the device's numbers are the CPU's claims bit for bit. `test/cube_brick.jl`,
   `test/cube_brick_tests.jl`; the measurements in [HISTORY.md, "Multi-patch
   domains"](HISTORY.md#multi-patch-domains). `bin/bitwise_compare.jl` still
   holds every case to `main` (6c692ba) bit for bit; the suite, 103660 tests,

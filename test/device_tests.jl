@@ -275,16 +275,24 @@ function device_testsets()
                   "$(map(c -> c.tally.resets, host.r.chunks))"
         end
     end
-    @testset "The cube is the brick on $DEVICE_LABEL: a block whose stencils reach no glue has its du bit for bit" begin
+    @testset "The cube is the brick on $DEVICE_LABEL: a block whose stencils reach no glue has its du to the device's rounding" begin
         # Guards rung P3 on a device ("Every patch: the ladder" in `CODE.md`): the cube of
         # the seven-patch ball and the brick, both on the device, `cube_brick.jl`'s case,
-        # at `Float64` (the claim is bit for bit, and Metal has no `Float64`). Each mesh's
-        # kernels are compiled for their own provider (`Mapped`, its per-block branch
-        # taking the brick's arithmetic on the cube, and `Cartesian`), so a device that
-        # contracted the same arithmetic into other `fma`s in the two would show here. On
-        # a device also the step, as `cube_brick_tests.jl`'s full tier makes it. On the
-        # CPU stand-in the suite's own right-hand side, made once. Not under MPI: a ball
-        # over ranks is rung P5's.
+        # at `Float64` (Metal has none). Each mesh's kernels are compiled for their own
+        # provider (`Mapped`, its per-block branch taking the brick's arithmetic on the
+        # cube, and `Cartesian`), and CUDA contracts the same arithmetic into other `fma`s
+        # in the two: on an H200 every number of the initial state's cells and of `du` in
+        # the claimed blocks could differ, by at most 4.4·10⁻¹⁶ and 3·10⁻¹⁴, and with the
+        # contraction switched off (which CUDA.jl offers no switch for) they agreed to
+        # the bit (HISTORY.md, "Multi-patch domains"). So on a device the claim is to the
+        # device's own rounding: in each set, the cube and the brick differ by no more
+        # than the brick's device run differs from its host run, in the claimed blocks
+        # and at every point at least 3 cells from the cube's faces; after one step, as
+        # `cube_brick_tests.jl`'s full tier makes it, at every point at least 9 cells in.
+        # What it guards against is a block the per-block branch sent the wrong way, or a
+        # ghost a glue wrote into a claimed block, both far above rounding. On the CPU
+        # stand-in the claims are the suite's, bit for bit, on its own right-hand side,
+        # made once. Not under MPI: a ball over ranks is rung P5's.
         if DEVICE_MPI || DEVICE_NAME == "metal"
             @info "the cube against the brick is not run " *
                   (DEVICE_MPI ? "under MPI (rung P5)" : "on Metal, which has no Float64")
@@ -297,18 +305,37 @@ function device_testsets()
             @test count(last, blocks) == 8
             R = computed_once(() -> cb_rhs(P.pb, P.pl, P.case, P.lc),
                               DEVICE_REAL ? :cb_rhs_device : :cb_rhs)
-            c = cb_compare(P.pb, P.pl, R.dub, R.dul, blocks)
-            @info "The cube against the brick on $DEVICE_LABEL, one right-hand side: the 8 " *
-                  "blocks equal: $(c.claimed); $(c.ndiff) numbers differ, the deepest " *
-                  "$(c.reach) cells from the cube's faces"
-            @test c.claimed
-            @test c.reach < 3
             @test all(isfinite, Array(R.dul))
             if DEVICE_REAL
-                s = cb_compare(P.pb, P.pl, cb_step(P.pb, R.ub), cb_step(P.pl, R.ul), blocks)
-                @info "The cube against the brick on $DEVICE_LABEL, one step: $(s.ndiff) " *
-                      "numbers differ, the deepest $(s.reach) cells from the cube's faces"
+                # The brick on the host: its device run's departure from it, set by set,
+                # is the rounding the device adds.
+                H = computed_once(() -> cb_problems(), :cb_problems)
+                RH = computed_once(() -> cb_rhs(H.pb, H.pl, H.case, H.lc), :cb_rhs)
+                tol = cb_set_diffs(P.pb, R.dub, RH.dub)
+                c = cb_compare(P.pb, P.pl, R.dub, R.dul, blocks; tol)
+                exact = cb_compare(P.pb, P.pl, R.dub, R.dul, blocks)
+                @info "The cube against the brick on $DEVICE_LABEL, one right-hand side: " *
+                      "the brick's device run departs from its host run by $tol, set by " *
+                      "set; within that the 8 blocks agree: $(c.claimed), $(c.ndiff) " *
+                      "numbers differ beyond it, the deepest $(c.reach) cells from the " *
+                      "cube's faces ($(exact.ndiff) differ at all)"
+                @test c.claimed
+                @test c.reach < 3
+                ub, ul = cb_step(P.pb, R.ub), cb_step(P.pl, R.ul)
+                stol = cb_set_diffs(P.pb, ub, cb_step(H.pb, RH.ub))
+                s = cb_compare(P.pb, P.pl, ub, ul, blocks; tol=stol)
+                @info "The cube against the brick on $DEVICE_LABEL, one step: the brick's " *
+                      "device step departs from its host step by $stol; $(s.ndiff) " *
+                      "numbers differ beyond it, the deepest $(s.reach) cells from the " *
+                      "cube's faces"
                 @test s.reach < 9
+            else
+                c = cb_compare(P.pb, P.pl, R.dub, R.dul, blocks)
+                @info "The cube against the brick on $DEVICE_LABEL, one right-hand side: " *
+                      "the 8 blocks equal: $(c.claimed); $(c.ndiff) numbers differ, the " *
+                      "deepest $(c.reach) cells from the cube's faces"
+                @test c.claimed
+                @test c.reach < 3
             end
         end
     end
