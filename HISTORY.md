@@ -34,7 +34,7 @@ neutrinos' (steps 16–22):
 - step 21 — neutrinos on MPI ranks;
 - step 22 — review pass;
 - steps 23–32 — the multi-patch domains, `PLAN.md`'s current plan, rung by rung (P0–P7 of
-  `CODE.md`'s "Every patch: the ladder"); step 23 — the geometry provider (P0).
+  `CODE.md`'s "Every patch: the ladder"); step 23 — the geometry provider (P0); step 24 — the mapped cells (P1a).
 
 The "rungs" are those of `CODE.md`'s "Validation ladder". The upstream
 items `AMR-n`, `EOS-n`, `GH-n` and `SM-n` are those of `PLAN.md`, "Upstream
@@ -6560,6 +6560,100 @@ Proposed by step 23 (each **(proposed)** in `CODE.md`):
   of its own beside `geom` (`nothing` on a brick), as `PLAN.md` asked, rather than a
   provider that carries the device array; in P0 the kernels ask for positions only.
 
+**2026-12-02, step 24: the mapped cells (rung P1a).** Built: `Mapped`'s queries off an
+affine patch, from the mesh's vertices through `chart_map` (the chord; the vector area,
+half the cross product of the face's diagonals; the trilinear cell's volume, `(1/3) Σ x̄_f
+· 𝐒_f`, exact since `∫ x · d𝐒` over a bilinear face is `x̄ · 𝐒`) and `J`, `K`, `𝒥` from
+`chart_jacobian`, replacing step 23's `NaN` placeholders; `brick_block`, the per-block
+branch every mapped kernel takes, keeping the brick's arithmetic on a brick and an affine
+patch; the covector forms of `physical_flux`, `light_cone`, `fluid_speeds` and
+`riemann_flux`; the flux through `n_a = s_p 𝐒_a`, the divergence over `V h`, the time step
+from the light cone of `∇ζ^a`, `VertexMetric`'s gradient contracted with `K`; the initial
+cells (and the interior's) as the `|𝒥|`-weighted Gauss average over the mapped cell; the
+totals `Σ V hᴰ` (`cell_weighted`); `MappedBoundary` for the hooks; the host diagnostics'
+positions through the provider. Tests: `test/helpers/wavy_box.jl`, `WavyBox`, and
+`test/mapped_cells_tests.jl`.
+
+Measured (`test/mapped_cells_tests.jl`, the laptop, then the suite on Trillium):
+
+- **The geometry is the mesh's.** On the wavy box (`ε = 0.04`, 16² and 16³ cells) a
+  cell's six areas sum to zero within 4 eps of an area, and the volumes sum to the box's
+  volume to rounding; on the seven-patch ball's three left-handed shells `s_p = −1`, every
+  `n_a` along `+ζ^a` and every volume positive.
+- **The brick through the mapped arithmetic.** With `ε = 0` the wavy box is the brick
+  under the scale `1/2`, run through the non-affine branch: `du`, the rate and the totals
+  equal the brick's to the bit in 2D and 3D (in a boosted Minkowski metric), every area
+  and volume a power of two.
+- **Free-stream preservation.** A uniform flow (`v = (0.3, −0.2, 0.1)`) through the wavy
+  box to `t = 1/4` changes no cell variable at all, in 2D (38 steps) and in 3D in a
+  boosted Minkowski metric (56 steps); with TreeMultiPatch's `patch_frame` at the faces'
+  and cells' centres instead (the negative control) it drifts 1.8e−2 and 3.3e−2 of the
+  variables' scales. The wavy map needed different wavenumbers along the axes (`m = (1, 2,
+  1)`): with equal ones the analytic frame's areas sampled at the faces' centres close a
+  cell to `O(h⁴)` by the symmetry of the mixed derivatives, and the control drifted at
+  rounding.
+- **The order.** The entropy and sound waves along the diagonal (`A = 1/10` and `10⁻⁵`),
+  the unlimited centred slope (`:none`), L1 errors of `√γ D` against the exact solution:
+  in 2D on 16², 32², 64² to `t = 1/2` the entropy wave's rates 2.88, 2.92 on the brick and
+  1.79, 2.64 on the wavy mesh, the sound wave's 2.33, 2.14 and 2.20, 2.23; in 3D from 16³
+  to 32³ to `t = 1/4`, 2.91 and 2.12, 2.43 and 2.05. Under PPM the sound wave on the wavy
+  mesh was pre-asymptotic, 1.60 and 1.68 on to 64², 1.92 on to 128² (PPM's clipping at the
+  extrema), so the test takes `:none`; the brick's own PPM rates were 2.00 and 2.08.
+  The wavy mesh's errors are 2–7 times the brick's, at twice the steps (its smallest cells
+  bind `Δt`).
+- **The totals** drift 0.02–0.33 ulp of their largest scale a step.
+- **The vertex metric's gradient** in Kerr-Schild (`M = 1/10`) on the wavy box `[1, 2] ×
+  [0, 1]²`, at the cells whose stencils read only owned vertices off the block faces:
+  3.8e−3, 4.2e−4 and 3.1e−5 of `∂g ≈ 0.1` at `N = 10`, 20, 40, rates 3.17 and 3.75.
+
+- **The cost, a smoke measurement** (the laptop, one thread, 16³ cells in 8 blocks, the
+  plane wave, PPM): a right-hand side on the wavy box 19.6 ms against the brick's 11.0
+  ms, the mapped geometry recomputed at every face and cell (four maps a face, eight a
+  cell, a Jacobian for the handedness); 0.72 against 0.51 ms on 16² cells. A right-hand
+  side allocates 135472 bytes against 116336 (67952 and 53696 in 2D), the launches' two
+  arguments more and the volume-weighted copies, the same for `ε = 0`: nothing per cell.
+  Stored against recomputed geometry stays **(open)** for P5's measurement.
+
+Found: **a closure that boxed.** The first suite on Trillium (job 3007304) failed at
+`mapped_cells_tests.jl`'s `import EntropyEOS`, which the test environment does not have
+(fixed in 6d4d51b), and `bin/bitwise_compare.jl` there held every array of the four cases
+to `main` bit for bit but found the Cowling star's right-hand side with the vertex metric
+allocating 57610304 bytes against 4361296: `VertexMetric`'s gradient contracted its
+logical derivatives with `K` through a closure over variables assigned twice, which Julia
+boxes on every path, the brick's included. A function now, and the initial cell average's
+two closures likewise; the tests hold `metric_gradient` and `case_cell_average` to zero
+allocations.
+
+Found: **AMR-21.** A hook on a forest of patches maps TreeAMR's logical position through
+the atlas, which needs the ghost's patch; TreeAMR 0.3.3 hands it to the hooks that set a
+ghost outright (`WithPatch`) but refuses `Relative(WithPatch(f))`, so the potentials'
+relative hook, which every case whose potential depends on `t` takes, has no form on a
+layout. Asked as AMR-21 (wanted): no hook runs on a layout before P2, and a static
+potential's absolute hook takes the patch today. Also found: refining one root of a 2 × 2
+self-glued patch refines all four (TreeAMR's balance across the wrap), so the refusal
+test refines one root of 4 × 4.
+
+Proposed by step 24 (each **(proposed)** in `CODE.md`):
+
+- **A field on a non-affine patch is refused until P1b** (`check_mapped_fields`): a
+  background `𝔅̄ ≠ 0` at `MHDProblem`, a nonzero potential or electric field at the initial
+  data. With `B = E = 0` and no potential, the fields' half computes zeros on any mesh, so
+  the cells' scheme is exact without step 25's arithmetic.
+- **A non-affine patch's leaves at one level** (`check_geometry`), rather than letting a
+  coarse-fine face inside a curved patch run the brick's flux correction.
+- **The Riemann solver's dissipation on `U_R − U_L`**, with the light cone of the face's
+  covector: the logical system's HLLE with one `V` at the face, which cancels.
+  `CODE.md` had "the speeds `…/V` and the dissipation on `V U`"; with the two cells'
+  volumes in the jump a uniform state would be dissipated, so the text now says which
+  `V`, and that it cancels.
+- **The time step from `K` at the cell's centre**, the light cone of `∇ζ^a`, rather than
+  the faces' `n_a/V`, `O(h²)` apart.
+- **The initial `U` as the curved cell's `|𝒥|`-weighted mean** (`3ᴰ` Gauss points mapped,
+  normalized by their own weights, so a uniform state is its own average bit for bit),
+  while `V` is the trilinear cell's.
+- **The hooks on a layout through `WithPatch`** (`MappedBoundary`), the relative potential
+  hook refused until AMR-21.
+
 ## Validation ladder
 
 **2026-10-14, step 5 — The staggered scheme in 1D: smooth problems (rung 1a).**
@@ -8164,3 +8258,23 @@ depot is read-only (it takes a lock beside an installed package): the clean-chec
 there the commit's `git archive`, instantiated afresh without a `Manifest.toml` on a login
 node (General and the `[sources]` URLs, TreeMultiPatch from GitHub), and its test
 environment, `test/Project.toml` with the package, run by `test/runtests.jl` in the job.
+
+**2026-12-03, step 24.** At 6d4d51b (the mapped cells, rung P1a): **43485 tests, every run
+passing whole** with the tables, on Trillium (job 3007392 on tri0001, AMD EPYC 9655,
+`debug`, Julia 1.13.4; Symmetry's AMD nodes were all taken, its four idle ones reserved,
+and a precompile job of ours there pending, which was cancelled) — 37m38s at one thread,
+29m08s at four, 45m34s with `--check-bounds=yes`, and the clean-checkout check 30m00s at
+four threads (the commit's `git archive`, resolved afresh on a login node without a
+`Manifest.toml`, its test environment run by `test/runtests.jl` in the job), side by side
+on one node. The 4459 tests more than step 23's are `test/mapped_cells_tests.jl`'s (419 s
+at one thread, 290 s at four, 515 s with bounds checks, the 3D waves in the full tier the
+most of it), two allocation checks in `geometry_tests.jl` (102 s) and the AMR-21 probe.
+The bounds-checked run now takes three quarters of `debug`'s hour. The log names
+`waiting: AMR-20` and `waiting: AMR-21`. The first try (job 3007304, at 6ec3864) failed in
+every run at `mapped_cells_tests.jl`'s `import EntropyEOS`, which the test environment
+lacks: the laptop's runs had used an environment of their own (fixed in 6d4d51b, and the
+laptop's checks since run in `test/Project.toml`'s environment). `bin/bitwise_compare.jl`
+in the same job, against `main` (6c692ba): every `du` and state of the four cases equal to
+the bit, and a right-hand side allocating the same bytes but the vertex metric's, 4362304
+against 4361296 (57610304 at 6ec3864, the boxing closure).
+

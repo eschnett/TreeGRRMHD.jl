@@ -988,6 +988,48 @@ cell's `du` to the brick's.
 and the eight owned cells whose metric gradient reads them, and counts
 them; marked AMR-20.
 
+#### AMR-21 — The relative hook handed the ghost's patch (wanted)
+
+**Why.** Step 24 found it (rung P1a): a hook on a forest of patches has to
+map TreeAMR's logical position through the atlas before it calls the case
+("The scheme on a mapped patch", positions), and a logical position names a
+point only together with its patch. TreeAMR 0.3.3 hands the patch to the
+hooks that set a ghost outright, `CellBoundary(WithPatch(…))`, which the
+matter's, the primitives' and a static potential's absolute hook use
+(`MappedBoundary`); its relative form, `CellBoundary(Relative(f))`, calls
+`f` by position alone and refuses `Relative(WithPatch(f))`. The potentials of
+a case whose potential depends on `t` take the relative hook ("Boundaries":
+Dirichlet in the field), so on a forest of patches with an outer face —
+the annulus's walls (P2, step 26), a ball's sphere (P5) — such a case has no
+hook.
+
+**API.** `CellBoundary(Relative(WithPatch(f)); wall)` and
+`CellBoundary(Relative(WithPatch(AllVariables(f))); wall)`, with `f(x, p)`
+(and `f(x, p) -> vals`): the relative form's callback handed the patch of
+the ghost's block after the position, as `WithPatch` hands it elsewhere.
+
+**Semantics.** A ghost (and a prescribed wall point) becomes `f(x_g, p) +
+(u(r) − f(x_r, p))`, `x_g` and `x_r` the logical positions of the ghost and
+of its nearest evolved point `r`, both in the ghost's block's patch `p`;
+everything else as `Relative(f)`.
+
+**Upstream acceptance.** On a forest of patches with an outer face (the
+annulus), a vertex and an edge set filled with `Relative(WithPatch(f))`
+whose `f` maps the position through the layout, against the same fill with
+the mapped function written per patch by hand: every ghost and wall point
+equal to the bit; and on a brick `Relative(WithPatch(f))` with `f` ignoring
+`p` equal to `Relative(f)`.
+
+**Downstream check.** `test/prerequisite_tests.jl`'s testset "AMR-21" fills
+a vertex set on the annulus with the form and logs `waiting: AMR-21` while
+TreeAMR refuses it; `MappedBoundary`'s relative hook then takes it in place
+of the refusal, and `test/mapped_cells_tests.jl`'s hook check turns from the
+refusal to the fill.
+
+**Workaround:** none needed before P2, since no hook runs on a layout's
+forest until it has an outer face; a static potential's absolute hook takes
+the patch today.
+
 #### EOS-3 — Public fixed-entropy inversion and entropy from energy (wanted)
 
 **API.**
@@ -4412,6 +4454,13 @@ fine `A`, and the magnetic flux through a coarse face equals the sum
 through its fine faces. `∇·B = 0` does not depend on this — it holds on
 each level by construction — but flux conservation across levels does.
 
+On a forest of patches the same holds on the affine patches, the only ones
+that refine; a non-affine patch's leaves are at one level (`check_geometry`),
+so no coarse-fine face lies inside one. There `F̂_d` is one number per face
+(each block's copy from the same four vertices, then `unify!`), and the
+totals `Σ V hᴰ U` telescope to rounding as on a brick (step 24, measured in
+`test/mapped_cells_tests.jl`).
+
 *Measured* (`test/refinement_tests.jl`; MC, HLLE, SSP3(4,3,3), static
 two-level meshes and adaptive ones; with the potentials' conservative
 transfer and the matter's ghost fill in primitives; the first measurements
@@ -6027,7 +6076,8 @@ section holds what any forest of patches asks of the package — the layout,
 the coordinates, the coupled script, the refinement — and what is decided
 and open; the scheme is the next section. `PLAN.md`, steps 23 on, builds it
 rung by rung ([Every patch: the ladder](#every-patch-the-ladder)); rung P0,
-the geometry provider and the `layout` keyword, is built.
+the geometry provider and the `layout` keyword, is built, and the cells' half of
+rung P1 (the matter on a mapped patch, with no field).
 
 ### On a forest of patches
 
@@ -6167,13 +6217,19 @@ kinked glue interpolated and not curled; `A`'s ghosts there from the
 interpolated cell set `W`, with AMR-17 left for later; and the geometry's
 numbers from the positions of the mesh's vertices ("The mapped patch").
 
-Proposed by step 23 (rung P0), each marked where it is stated: `Mapped`'s
-queries `NaN` on a non-affine patch until P1, with every constructor that
-takes a layout refusing such a forest, and one `s₀` for a layout ("The
-mapped patch"); P0 on forests that glue every face, and neutrinos on a
-layout refused until P7 (the same); a case on a layout, unrefined and
+Proposed by step 23 (rung P0), each marked where it is stated: one `s₀` for
+a layout ("The mapped patch"); forests that glue every face, and neutrinos on
+a layout refused until P7 (the same); a case on a layout, unrefined and
 without checkpoints until P5 ([On a forest of
 patches](#on-a-forest-of-patches)).
+
+Proposed by step 24 (rung P1a), each marked where it is stated: a field on a
+non-affine patch refused until P1b, and a non-affine patch's leaves at one
+level ("The mapped patch"); the Riemann solver's speeds the light cone of the
+face's covector, its dissipation on `U_R − U_L`; the time step from `K` at the
+cell's centre; the initial `U` the `|𝒥|`-weighted average over the curved
+cell; a hook on a layout through TreeAMR's `WithPatch`, a relative potential's
+waiting for AMR-21 ("The scheme on a mapped patch").
 
 Open:
 
@@ -6197,8 +6253,8 @@ neutrinos' luminosity reach far beyond any cube of blocks a run can afford.
 
 Upstream it needs AMR-16 (from rung P4) and GH-11 (from P6); AMR-17, AMR-18,
 AMR-19 and MP-1 improve on it ([Requests still waiting](#requests-still-waiting)).
-Rungs P0–P3 need nothing upstream. P0 is built (step 23); nothing after it
-is yet.
+Rungs P0–P3 need nothing upstream. P0 is built (step 23), and P1's cells
+(step 24, P1a); P1's fields (step 25) are next.
 
 ### Points and mesh elements
 
@@ -6323,16 +6379,34 @@ and the patches beside them, `(geom, patches)`, and asks at a point as the
 metric provider's indexed form does: `point_position(g, patches, o, h, n,
 Val(C), b)`, `edge_chord(…, n, Val(a), b)`, `face_area(…, n, Val(a), b)`,
 `cell_volume(…, n, b)`, `jacobian`, `inverse_jacobian`, `jacobian_det` (at
-`Val(C)`) and `handedness(g, patches, h, b)`. In P0 the kernels read
-positions through the provider and nothing else of it; the other queries
-are defined, allocation-free and tested, and the kernels read them from
-P1 on. On a non-affine patch every query returns `NaN` until P1 (step 24)
-**(proposed)**, and every constructor that takes a layout refuses a
-forest with a block on one (`check_geometry`), so that the branch is never
-taken. The volume weights and rates over the mesh (the totals, `l1_errors`,
-`ohm_tally`'s volumes, the neutrino totals, `max_rate`) read
-`geometry_spacing`, TreeAMR's spacing times `s₀`: physical on an affine
-patch.
+`Val(C)`) and `handedness(g, patches, h, b)`; `face_normal` is `s_p 𝐒_a`.
+Every query is allocation-free and tested (`test/geometry_tests.jl`,
+`test/mapped_cells_tests.jl`). A kernel branches on `brick_block(g, patches,
+b)` — a compile-time `true` on `Cartesian`, `affine_patch` on `Mapped` —
+and takes the brick's arithmetic where it holds, so that the brick and an
+affine patch are today's bit for bit; on a non-affine patch it reads the
+mapped numbers (step 24, the cells' half: [The scheme on a mapped
+patch](#the-scheme-on-a-mapped-patch)).
+
+On a non-affine patch the queries compute from `ζ`'s point `point_x` gives,
+`ξ = ζ/s₀`, `x = chart_map(layout, ξ, p)`, and `J = chart_jacobian/s₀`. A
+missing direction (`D = 2`) is Cartesian with a unit Jacobian, `x_3 = ζ_3`:
+a cell is a prism of thickness `h`, its "areas" and "volume" per logical
+area and volume as in 3D (`𝐒_1 = ℓ_2 × e_z`, `V` the quadrilateral's area
+over `h²`). A cell's volume is `(1/3) Σ_f x̄_f · 𝐒_f` over its six faces,
+each face's vertex mean and outward area: exact for the trilinear cell,
+since `∫ x · d𝐒` over a bilinear face is `x̄ · 𝐒` to the last term. `s_p` is
+the sign of `det ∂x/∂ξ` at the centre of the patch's first root. `K = J⁻¹`
+is formed from the cofactors.
+
+The volume weights and rates over the mesh read `geometry_spacing`,
+TreeAMR's spacing times `s₀` (physical on an affine patch), and every
+volume integral over the cells weights each cell by its `V` as well,
+`Σ V hᴰ` (`cell_weighted`, which returns the state itself where every
+block lies on an affine patch): `conserved_totals`, `conserved_scales`,
+`l1_errors`' cells and `domain_volume`, the neutrino totals, and
+`ohm_tally`'s injected totals, which the reset accumulates as `V Δ(√γ …)`.
+The points of the potentials keep the block's `hᴰ` until P1b.
 
 The layouts are `isbits` and their maps run in a
 kernel on every backend, so the provider computes these numbers where a
@@ -6342,23 +6416,44 @@ as `Analytic` metrics do ("Metric providers"). The other way is to compute
 them once after each regrid and keep them in field sets, some twenty
 numbers a cell (three areas and three chords, each a vector, and a volume).
 Which is faster is **(open)**: a measurement and not a choice of design, as
-it was for the analytic metric.
+it was for the analytic metric. Recomputed, a 3D right-hand side on a
+non-affine patch took 1.8 times the brick's on the laptop (a smoke
+measurement, [HISTORY.md, "Multi-patch domains"](HISTORY.md#multi-patch-domains));
+P5 measures it on the balls.
 
-**What rung P0 runs on** **(proposed)**: a layout's forest whose blocks lie
-on affine patches and whose every face is glued (`check_geometry`, from the
-replicated forest). An outer face is refused, since its hooks would be
-handed TreeAMR's logical positions, which they map through the atlas from
-P1 on, and since the outer faces of a forest of patches are P2's; for the
-same reason `M0Leakage` on a layout is refused until P7. `outer_faces` on
-a forest of patches already reads a face as outer where no block lies
-across it (`neighbor_keys`), every entry `false` under P0's refusal; P2
-adds `kinked_faces` beside it.
+**What rungs P0 and P1a run on** **(proposed)**: a layout's forest whose
+every face is glued (`check_geometry`, from the replicated forest). An
+outer face is refused, since the walls and hooks of a forest of patches are
+P2's; for the same reason `M0Leakage` on a layout is refused until P7.
+`outer_faces` on a forest of patches already reads a face as outer where no
+block lies across it (`neighbor_keys`), every entry `false` under the
+refusal; P2 adds `kinked_faces` beside it. Since step 24 a block may lie on
+a non-affine patch, with two more refusals:
+
+- **No field on a non-affine patch until P1b** **(proposed)**
+  (`check_mapped_fields`): a background `𝔅̄ ≠ 0` (at `MHDProblem`), or an
+  initial potential or electric field that is not zero (at the initial
+  data, its largest value combined over the ranks). The fields' half of the
+  scheme — the cell's `Bⁱ` from the faces' fluxes, the face-normal field, the
+  EMF and the gauge in logical components, the charge — is still the
+  brick's arithmetic there, and with `B = E = 0` and no potential it
+  computes zeros on any mesh: Ohm's current vanishes, `A` and `Φ̃` stay zero,
+  so the cells' scheme is exact without it.
+- **A non-affine patch's leaves at one level** **(proposed)**: a coarse-fine
+  face inside a curved patch is refused, since the flux correction and the
+  conservative transfer are the brick's only where a cell's volume is one
+  number per level ([Refinement on a ball](#refinement-on-a-ball)).
 
 ### The scheme on a mapped patch
 
 What changes in each kernel; what is not named is pointwise in Cartesian
 components and does not change: the recovery, the stage solve, both
-limiters, Ohm's law, the sources' algebra, the stress-energy.
+limiters, Ohm's law, the sources' algebra, the stress-energy. **Built** (step
+24, P1a): the cells, the sources, the time step and the positions; the
+fields' items — `𝔅`, the face-normal field, the electromotive force, the
+gauge, the charge, `𝔅̄` and the initial `A_d` — are step 25's, and a field on
+a non-affine patch is refused until then ([The mapped
+patch](#the-mapped-patch)).
 
 - **The cells.** With `F^i` the flux of "The equations" along the Cartesian
   direction `i`,
@@ -6371,9 +6466,15 @@ limiters, Ohm's law, the sources' algebra, the stress-energy.
   `physical_flux` takes the covector `n_a` in place of `Val(d)`: every
   flux is linear in it (`v^d → v^i n_i`, `β^d → β^i n_i`, `δ^d_j → n_j`).
   The reconstruction runs along the logical axis on the Cartesian
-  components of `uⁱ`, `Eⁱ` and `Bⁱ`. The Riemann solver's speeds are the
-  light cone's along `ζ^a`, `λ± = (−β^i n_i ± α √(γ^{ij} n_i n_j))/V`, and
-  its dissipation acts on `V U`. `F_d` holds `F̂_d`, per logical area.
+  components of `uⁱ`, `Eⁱ` and `Bⁱ`. The Riemann solver takes the light
+  cone of the covector, `λ± = −β^i n_i ± α √(γ^{ij} n_i n_j)`, and its
+  dissipation acts on `U_R − U_L` **(proposed)**: the speeds and the
+  flux both scale with `n_a`, so this is the HLLE flux of the logical system
+  `∂ₜ(V U) + ∂_a F̂_a/h`, whose speeds are `λ±/V` on the state `V U`, with one
+  `V` at the face, which cancels; two cells' different `V` in the jump would
+  make a uniform state's dissipation nonzero. `physical_flux`, `light_cone`,
+  `fluid_speeds` and `riemann_flux` take `n::SVector{3}` beside their `Val(d)`
+  methods, which the brick keeps. `F_d` holds `F̂_d`, per logical area.
   `U` itself is not weighted by `V`: a state at a point is the same on
   every patch, and the conserved totals are `Σ V hᴰ U`.
 - **`𝔅`.** On a face, `𝔅^a = [abc] ∂_b A_c`, the curl of the circulations,
@@ -6415,7 +6516,10 @@ limiters, Ohm's law, the sources' algebra, the stress-energy.
 - **The charge** is `q = (1/(V√γ)) Σ_a [(n_a,i 𝔈^i)(n + e_a) − (n_a,i
   𝔈^i)(n − e_a)]/2h`, each neighbour with its own `n_a`, the mean of its
   two faces'.
-- **The time step** takes each cell's light cone along its logical axes.
+- **The time step** takes each cell's light cone along its logical axes,
+  that of the covector `∇ζ^a = K^a_i` at the cell's centre
+  (`logical_light_cone`) **(proposed**; the faces' `n_a/V` differ
+  from it by `O(h²)`).
   With no subcycling the cube's finest level binds a production run; on a
   small test ball the shells beside the cube's corners do, as TreeGH
   measured for its own (`0.046` against the cube's `1/8`).
@@ -6423,7 +6527,18 @@ limiters, Ohm's law, the sources' algebra, the stress-energy.
   and the neutrinos' centre take `x = chart_map(layout, ξ, p)`; a case's
   callbacks are in physical coordinates, as today. The initial `A_d` is the
   case's Cartesian potential at the edge's midpoint contracted with the
-  chord, and the initial `U` a quadrature over the mapped cell.
+  chord, and the initial `U` a quadrature over the mapped cell: the `3ᴰ`
+  Gauss points of the brick's rule placed in `ζ` and mapped, each weighted
+  by `|𝒥|` there, `Σ w 𝒥 U / Σ w 𝒥`, written as the centre's value plus
+  weighted differences so that a uniform state is its own average bit for
+  bit (`case_cell_average`) **(proposed**; the curved cell's mean,
+  while `V` is the trilinear cell's, `O(h²)` apart). A hook on a layout is
+  `MappedBoundary`, handed the ghost's patch by TreeAMR's `WithPatch`; the
+  potentials' relative hook takes no patch in TreeAMR 0.3.3 and is refused
+  on a layout until AMR-21 **(proposed)**, the absolute one is not. No hook
+  runs on a layout before P2. The host diagnostics (`outside_l1`,
+  `charge_norms`, `ohm_map`, `cell_profile`, `field_l1`) take positions
+  through the provider too.
 - **The background `𝔅̄`** adds `𝐒_a,i 𝔅̄^i` to a face: divergence-free on
   every mesh, by the areas' sum.
 
@@ -6663,7 +6778,9 @@ an **(open)** above.
   in 1D, the rotor in 2D, the Cowling star on two levels with the vertex
   metric, the star with M0's neutrinos and their optical depth — `du` after
   one right-hand side and the state after 3–5 steps equal to the bit, and
-  a right-hand side allocating the same bytes as before. A brick under a
+  a right-hand side allocating the same bytes as before (the vertex
+  metric's 1008 bytes more since P1a, whose provider carries the blocks'
+  corners to every launch: 4362304 against 4361296). A brick under a
   one-patch affine atlas of the tests' own (`test/helpers/affine_box.jl`,
   each face glued to its opposite) has the brick's `du`, `Δt`, totals and
   run bit for bit in 2D (the field loop, whose origin is not zero) and 3D
@@ -6683,6 +6800,22 @@ an **(open)** above.
   analytic frame; `∇·𝔅` to rounding; the electromagnetic and Alfvén waves
   and the resistive tube converge at the brick's orders against the
   brick's solutions; the totals to rounding. Needs nothing upstream.
+  *(The cells done, step 24, P1a; the fields are step 25's, P1b.)* With `B
+  = 0`, on `test/helpers/wavy_box.jl`'s periodic brick under `x = o + L(u +
+  ε Π sin(2π m_e u_e))`, `m = (1, 2, 1)`, `ε = 0.04`: a uniform flow
+  changes no cell variable to `t = 1/4`, in 2D and in 3D in a boosted
+  Minkowski metric, while with `patch_frame`'s areas and volumes at the
+  centres it drifts 1.8e−2 and 3.3e−2; the entropy and sound waves (`:none`,
+  along the diagonal) converge at 1.79, 2.64 and 2.20, 2.23 on 16²–64² (the
+  brick's 2.88, 2.92 and 2.33, 2.14) and at 2.12 and 2.05 from 16³ to 32³
+  (the brick's 2.91, 2.43); the totals to 0.02–0.33 ulp a step; `ε = 0`
+  through the mapped arithmetic is the brick bit for bit; the vertex
+  metric's gradient converges towards fourth order (3.17, 3.75).
+  `test/mapped_cells_tests.jl`; the measurements in [HISTORY.md, "Multi-patch
+  domains"](HISTORY.md#multi-patch-domains). `bin/bitwise_compare.jl` still
+  holds every case to `main` (6c692ba) bit for bit; the suite, 43485 tests,
+  passes whole at one and four threads, with bounds checks and from a clean
+  checkout (HISTORY.md, "The test suite").
 - **P2, the annulus.** The same on `PolarAnnulus`, whose glue copies: a
   wave around the ring, the rotor off-centre, with a wall and an outer
   hook on a curved face. Needs nothing upstream.
@@ -6818,6 +6951,11 @@ it names has the reasons.
   `origins` and `spacings` and calls `point_position`, never `point_x` itself, and a
   volume weight or a rate over the mesh reads `geometry_spacing`, not TreeAMR's
   `spacing`, which is logical on a forest of patches ("The mapped patch").
+- **A mapped kernel branches on `brick_block`**: the brick's arithmetic where it is
+  `true` (the brick, an affine patch), the mapped numbers otherwise, so that P0 stays
+  bit for bit; a volume integral over the cells goes through `cell_weighted` (`Σ V
+  hᴰ`), and a quantity that sums cell values times `hᴰ` in a kernel multiplies by
+  `cell_volume` ("The mapped patch").
 - **An adapter is a snapshot of its producer's prepared state.** The
   `(ρ, S_i, S_ij)` that TreeGH's RHS and ADM monitor read, and the metric
   this package's recovery, RHS and stage solve read, come from a `prepare!`
@@ -6901,6 +7039,14 @@ has to fit `amddebugq`'s hour three ways side by side, and these say where to cu
   metric; its layout, `AffineBox`, is `test/helpers/affine_box.jl`. Layouts
   that exist only for tests live in `test/helpers/`, written against
   TreeAMR's atlas interface and TreeMultiPatch's `PatchLayout`.
+- `test/mapped_cells_tests.jl` (step 24, rung P1a): the mapped geometry
+  (areas closing every cell, volumes tiling the box, a left-handed shell's
+  normals), the brick through the mapped arithmetic, the uniform flow and
+  its negative control, the sound and entropy waves' orders (3D in the full
+  tier), the vertex metric's gradient, the refusals and the hooks; its
+  layout, `WavyBox` (a periodic brick under a smooth displacement, with a
+  `frame = :centre` variant whose areas and volumes are the analytic
+  frame's), is `test/helpers/wavy_box.jl`.
 - `test/unified_tests.jl`: every state unified after every step, the
   prescribed walls following their hook, a regrid's state the fill's, each
   against the right-hand side without the rule ([Every state is
@@ -7025,8 +7171,11 @@ bit-identically to the host; "Precision and devices"):
   the one place SpacetimeMetrics' derivative index order is converted
   ("Metric providers");
 - `src/geometry.jl`: the geometry provider, `Cartesian`, `Mapped`, the
-  per-block geometry (`block_geometry`), `check_geometry`, and the queries
-  a kernel asks at a point ("The mapped patch");
+  per-block geometry (`block_geometry`), `check_geometry`,
+  `check_mapped_fields`, and the queries a kernel asks at a point —
+  on a non-affine patch the mesh's chords, areas and volumes from the mapped
+  vertices, and `J`, `K` from `chart_jacobian` — with `brick_block` and
+  `logical_light_cone` ("The mapped patch");
 - `src/vertex_metric.jl`: `VertexMetricSet(T, forest; boundary, layout)`, which
   holds `Mv`; `vertex_metric!(vm, adm, t)`, which fills it from any adapter
   in `ADMMetric`'s form and returns `VertexMetric`; `metric_fallbacks`;
