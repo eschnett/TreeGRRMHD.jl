@@ -9,12 +9,12 @@
 # runs do; the totals are conserved to rounding. Uses `recovery_states.jl`'s
 # `rec_allocations` and `mapped_cells_tests.jl`'s `mc_box`, `mc_problem` and `mc_cells`.
 
-using SpacetimeMetrics: Minkowski, boost
+using SpacetimeMetrics: boost
 using StaticArrays: SVector, SMatrix
 using TreeMultiPatch: layout_forest
 
 const MF = TreeGRRMHD
-const MF_BOOST = Analytic(boost(Minkowski(), SVector(0.2, -0.1, 0.1)))
+const MF_SHIFTED = Analytic(SHIFTED_FLAT)
 
 # --- the pointwise pieces ---------------------------------------------------------------
 
@@ -181,7 +181,7 @@ end
 # `𝔅` relative to the largest, `∇·𝔅` after every step, and the totals' drift.
 function mf_uniform_drift(D, frame)
     box = mc_box(D, 2; frame)
-    case = mf_uniform_case(D; provider=MF_BOOST, layout=box)
+    case = mf_uniform_case(D; provider=MF_SHIFTED, layout=box)
     divs = Float64[]
     monitor(p, u, t) = push!(divs, max_div_B(p, u, t))
     r = evolve!(case, Val(D); N=8, t_end=1 // 4, limiter=:ppm, after_step=monitor)
@@ -227,13 +227,15 @@ end
     # (exact for a uniform field with a shift, and with no jump to dissipate on cells of
     # unequal size), and the charge through the cell's own faces (zero for a uniform `𝔈`)
     # — each one of them taken from the analytic frame, or a field not uniform in the
-    # cells, would stir the state. In a boosted Minkowski metric, uniform with a shift,
-    # the flow `v = (0.3, −0.2, 0)` through `𝔅̄ = (0.3, −0.2, 0.25)` under
-    # `IdealConductor`, to `t = 1/4`. The negative control is `helpers/wavy_box.jl`'s
-    # analytic frame at the faces', cells' and edges' centres, whose areas do not close a
-    # cell: the background's flux has a divergence there. Measured: the mesh's cells drift
-    # 2.2e−16, its faces' `𝔅` 1.1e−16, `∇·𝔅` 3e−16, in 38 steps; the analytic frame's
-    # cells 2.2e−2, `∇·𝔅` 3.2e−3.
+    # cells, would stir the state. In flat spacetime in linear coordinates
+    # (`helpers/linear_minkowski.jl`), uniform with `α = 0.8`, a shift `|β| = 0.27` and a
+    # non-diagonal `γ_ij`, the flow `v = (0.3, −0.2, 0)` through `𝔅̄ = (0.3, −0.2, 0.25)`
+    # under `IdealConductor`, to `t = 1/4`; the shift reaches the electromotive force's
+    # `β^a 𝔅^b`, the gauge's `β^a A_a` and the light cones. The negative control is
+    # `helpers/wavy_box.jl`'s analytic frame at the faces', cells' and edges' centres,
+    # whose areas do not close a cell: the background's flux has a divergence there.
+    # Measured: the mesh's cells drift 1.9e−16, its faces' `𝔅` 2.1e−16, `∇·𝔅` 3.2e−16, in
+    # 38 steps; the analytic frame's cells 7.8e−3, `∇·𝔅` 3.2e−3.
     mf_uniform_check(2)
 end
 
@@ -246,7 +248,7 @@ end
 
 # --- the brick through the mapped arithmetic, with a field --------------------------------
 
-# The oblique Alfvén wave in a boosted metric, on the brick and on the wavy box under `ε =
+# The oblique Alfvén wave in a shifted flat metric, on the brick and on the wavy box under `ε =
 # 0` (the brick under the scale `√2/2`, through the non-affine branch), from the same
 # state: the cells' `du` equal to rounding, the potentials' in the logical components,
 # `A_j = (√2/2) A_j` along a present direction.
@@ -254,7 +256,7 @@ function mf_brick_through(D)
     c1 = alfven_wave_case(Float64; roots=1)
     case = oblique_case(MHDCase(Float64, Val(1); fields=c1.fields, potential=c1.potential,
                                 eos=c1.eos, opts=c1.opts, proj=c1.proj, pol=c1.pol,
-                                model=c1.model, provider=MF_BOOST, 𝔅̄=c1.𝔅̄,
+                                model=c1.model, provider=MF_SHIFTED, 𝔅̄=c1.𝔅̄,
                                 periodic=true, extents=c1.extents, roots=c1.roots);
                         N=8, roots=1, direction=D == 2 ? (1, 1) : (1, 1, 1))
     L = case.extents[1][2]
@@ -290,8 +292,9 @@ function mf_brick_through(D)
     @test MF.max_rate(pl, ul, 0.0) ≈ MF.max_rate(pb, ub, 0.0) rtol = 8 * eps()
     # The totals against the largest total's scale: under the scale `√3/2` the vertices'
     # positions round at `eps |x|`, so each cell's volume at about `16 eps`, the same way in
-    # every cell of a uniform `D` (measured in 3D: `Σ V hᴰ D` 57 eps of its own total off,
-    # 13 eps of `τ`'s, the largest; in 2D within 16 eps of each total's own).
+    # every cell of a uniform `D` (measured in 3D: 6.4 eps of the largest scale, and in
+    # Minkowski's metric `Σ V hᴰ D` 57 eps of its own total off, 13 eps of `τ`'s, the
+    # largest; in 2D 0.18 eps).
     tl, tb = conserved_totals(pl, ul), conserved_totals(pb, ub)
     sc = maximum(conserved_scales(pb, ub))
     @info "A brick through the mapped arithmetic with a field, D = $D: totals to " *
@@ -307,7 +310,9 @@ end
     # force's frame and its departure reconstruction, the gauge's `K` and `|𝒥|`, the
     # charge through the faces, the initial potential by the chord — so its `du` from the
     # brick's state is the brick's, the potentials' scaled by the chord, up to rounding.
-    # The oblique Alfvén wave in a boosted Minkowski metric reaches every term.
+    # The oblique Alfvén wave in flat spacetime in linear coordinates, with a lapse, a
+    # shift and a non-diagonal `γ_ij`, reaches every term. Measured: `du` the brick's to
+    # 3.0e−14 (2D) and 3.9e−14 (3D) of its scale.
     mf_brick_through(2)
 end
 

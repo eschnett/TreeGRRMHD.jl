@@ -6889,7 +6889,8 @@ an **(open)** above.
   one-patch affine atlas of the tests' own (`test/helpers/affine_box.jl`,
   each face glued to its opposite) has the brick's `du`, `Δt`, totals and
   run bit for bit in 2D (the field loop, whose origin is not zero) and 3D
-  (in a boosted Minkowski metric), at one and four threads; in a
+  (in flat spacetime in linear coordinates, with a lapse, a shift and a
+  non-diagonal `γ_ij`), at one and four threads; in a
   Kerr-Schild metric, which depends on position, every copy's tendency
   before `unify!(du)`. Two things measured there are TreeAMR's: where a
   point's copies across the wrap differ (a metric that is not periodic), its
@@ -6907,10 +6908,15 @@ an **(open)** above.
   brick's solutions; the totals to rounding. Needs nothing upstream.
   *(Done: the cells, step 24, P1a; the fields, step 25, P1b.)* With `B
   = 0`, on `test/helpers/wavy_box.jl`'s periodic brick under `x = o + L(u +
-  ε Π sin(2π m_e u_e))`, `m = (1, 2, 1)`, `ε = 0.04`: a uniform flow
-  changes no cell variable to `t = 1/4`, in 2D and in 3D in a boosted
-  Minkowski metric, while with `patch_frame`'s areas and volumes at the
-  centres it drifts 1.8e−2 and 3.3e−2; the entropy and sound waves (`:none`,
+  ε Π sin(2π m_e u_e))`, `m = (1, 2, 1)`, `ε = 0.04`: a uniform flow in
+  flat spacetime in linear coordinates (`α = 0.8`, `|β| = 0.27`, a
+  non-diagonal `γ_ij`; `test/helpers/linear_minkowski.jl`) changes its cell
+  variables by 6.7e−16 (2D) and 0 (3D) to `t = 1/4`, while with
+  `patch_frame`'s areas and volumes at the centres it drifts 1.5e−2 and
+  2.0e−2; with a uniform field through it the cells change by 1.9e−16 and
+  1.8e−16 and `∇·𝔅` stays below 6.5e−16, so the shift's terms (the edge
+  frame's `β^a`, the gauge's `β^a A_a`, the light cones' `βⁱnᵢ`) keep a
+  uniform state; the entropy and sound waves (`:none`,
   along the diagonal) converge at 1.79, 2.64 and 2.20, 2.23 on 16²–64² (the
   brick's 2.88, 2.92 and 2.33, 2.14) and at 2.12 and 2.05 from 16³ to 32³
   (the brick's 2.91, 2.43); the totals to 0.02–0.33 ulp a step; `ε = 0`
@@ -7176,7 +7182,11 @@ has to fit `amddebugq`'s hour three ways side by side, and these say where to cu
   the brick, bit for bit, in 2D and 3D, through a run and the vertex
   metric; its layout, `AffineBox`, is `test/helpers/affine_box.jl`. Layouts
   that exist only for tests live in `test/helpers/`, written against
-  TreeAMR's atlas interface and TreeMultiPatch's `PatchLayout`.
+  TreeAMR's atlas interface and TreeMultiPatch's `PatchLayout`; so does the
+  uniform metric with a lapse, a shift and a non-diagonal `γ_ij` that this
+  file and the next two run in, flat spacetime in linear coordinates
+  (`test/helpers/linear_minkowski.jl`; `boost(Minkowski(), v)` is
+  Minkowski's metric again).
 - `test/mapped_cells_tests.jl` (step 24, rung P1a): the mapped geometry
   (areas closing every cell, volumes tiling the box, a left-handed shell's
   normals), the brick through the mapped arithmetic, the uniform flow and

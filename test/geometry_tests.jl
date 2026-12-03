@@ -6,7 +6,7 @@
 # `recovery_states.jl`'s `rec_allocations`.
 
 using TreeMultiPatch: PolarAnnulus, SevenPatchBall, layout_forest
-using SpacetimeMetrics: KerrSchild, Minkowski, boost
+using SpacetimeMetrics: KerrSchild, Minkowski
 using StaticArrays: SVector
 
 const GEO = TreeGRRMHD
@@ -18,9 +18,11 @@ geo_case2() = field_loop_case(Float64; roots=(4, 2))
 const GEO_BOX2 = AffineBox((-1.0, -0.5), 0.5, (4, 2))
 
 # The three-dimensional case: the Alfvén wave extruded, on the box `[1, 2] × [0, ½]²`, in
-# a metric of the caller's. Two: a boosted Minkowski metric, uniform, with a shift and a
-# non-trivial `γ_ij`; and a Kerr-Schild hole (`M = 1/10`) outside the box, so that every
-# kernel's metric depends on its position. Neither is the wave's metric; what is compared
+# a metric of the caller's. Three: flat spacetime in linear coordinates
+# (`helpers/linear_minkowski.jl`), uniform, with a lapse, a shift and a non-diagonal
+# `γ_ij`; a Kerr-Schild hole (`M = 1/10`) outside the box, so that every kernel's metric
+# depends on its position; and, for the vertex metric alone (below), Minkowski in
+# Cartesian coordinates. Neither is the wave's metric; what is compared
 # is the arithmetic, the same on the brick and under the atlas.
 function geo_case3(provider)
     c = extruded_case(alfven_wave_case(Float64; L=1, roots=4), Val(3); N=8, roots=2)
@@ -29,7 +31,8 @@ function geo_case3(provider)
                    𝔅̄=c.𝔅̄, periodic=c.periodic,
                    extents=((1.0, 2.0), (0.0, 0.5), (0.0, 0.5)), roots=c.roots)
 end
-const GEO_BOOSTED = Analytic(boost(Minkowski(), SVector(0.3, 0.1, -0.2)))
+const GEO_SHIFTED = Analytic(SHIFTED_FLAT)
+const GEO_FLAT = Analytic(Minkowski())
 const GEO_CURVED = Analytic(KerrSchild(0.1))
 const GEO_BOX3 = AffineBox((1.0, 0.0, 0.0), 0.25, (4, 2, 2))
 
@@ -122,7 +125,7 @@ end
     # glue of a wrapped patch filling otherwise than the brick's periodic wrap, and the
     # volume weights and rates not the physical ones. At one and four threads, as the
     # suite runs.
-    case, layout = D == 2 ? (geo_case2(), GEO_BOX2) : (geo_case3(GEO_BOOSTED), GEO_BOX3)
+    case, layout = D == 2 ? (geo_case2(), GEO_BOX2) : (geo_case3(GEO_SHIFTED), GEO_BOX3)
     pb, pl, lc = geo_problems(case, layout; N=8, limiter=:ppm)
     @test pl.geometry isa Mapped && pb.geometry isa Cartesian
     # The corners differ in form, the brick's anchored at zero where zero is a node and
@@ -173,7 +176,7 @@ end
     # Guards the same through `evolve!` (the layout's forest from `layout_forest`, `Δt`
     # from the physical spacings, the stage solve and both limiters): a few steps on the
     # brick and under the atlas, every state and the step count equal.
-    case, layout = D == 2 ? (geo_case2(), GEO_BOX2) : (geo_case3(GEO_BOOSTED), GEO_BOX3)
+    case, layout = D == 2 ? (geo_case2(), GEO_BOX2) : (geo_case3(GEO_SHIFTED), GEO_BOX3)
     t_end = D == 2 ? 0.02 : 0.01
     rb = evolve!(case, Val(D); N=8, t_end, limiter=:mc)
     rl = evolve!(MHDCase(case; layout), Val(D); N=8, t_end, limiter=:mc)
@@ -195,12 +198,18 @@ end
 @testset "The vertex metric under a one-patch affine atlas is the brick's bit for bit" begin
     # Guards `VertexMetricSet`'s `layout` (the coupling contract's path): the per-block
     # geometry the sampled adapter and the gradient read, the fill across a wrapped
-    # patch's glue, and the interpolation to every centering, against the brick's, in the
-    # boosted metric, whose copies of a point across the wrap agree. TreeAMR 0.3.3 leaves
-    # the ghosts beyond three glued faces at once, the wrapped patch's eight corners,
-    # unfilled (AMR-20): until it fills them, they and the eight owned cells whose metric
-    # gradient reads them are left out of the comparison, and their count is the claim.
-    case = geo_case3(GEO_BOOSTED)
+    # patch's glue, and the interpolation to every centering, against the brick's, in
+    # Minkowski's metric in Cartesian coordinates, whose copies of a point across the wrap
+    # agree. TreeAMR 0.3.3 leaves the ghosts beyond three glued faces at once, the wrapped
+    # patch's eight corners, unfilled (AMR-20): until it fills them, they and the eight
+    # owned cells whose metric gradient reads them are left out of the comparison, and
+    # their count is the claim. Minkowski and not `GEO_SHIFTED`, because the count is
+    # only sharp where the interpolants are exact: a point whose width-4 interpolant reads
+    # an unfilled corner falls back to width 2, and for `η`'s zeros and ones both give the
+    # same bits, where for a general constant the width-4 one rounds (1.2425 by 2 ulp).
+    # Measured in `GEO_SHIFTED` (2026-12-03): 36 cells, and 25, 6 and 32 edges of `A`,
+    # differ by rounding (the cells' `du` by 6e−14 of its scale), all beside the corners.
+    case = geo_case3(GEO_FLAT)
     N = 10
     fb = Forest{Float64}(case.roots; N, periodic=case.periodic, extents=case.extents)
     fl = layout_forest(Float64, GEO_BOX3; N)

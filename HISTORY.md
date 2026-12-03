@@ -6949,6 +6949,49 @@ Waiting: **AMR-21.** Every case on the annulus declares its potential static; th
 Alfvén waves across the ring, whose potentials move, wait for the relative hook handed the
 patch.
 
+**2026-12-03, a real shift in the mapped tests.** Step 26 found that steps 23–25's
+"boosted Minkowski metric" is Minkowski's metric (above), so the mapped scheme's shift and
+`γ_ij` terms had never run on a non-affine patch: the edge frame's `β^a = K^a_i β^i`, which
+step 25 says makes a uniform field's electromotive force exact, `ψ = αΦ − β^a A_a`, the
+`γ^{ab}` of the `Φ̃` equation, a covector's light cone with `βⁱnᵢ`, and the shift in the
+covector flux. They now run in flat spacetime in linear coordinates,
+`test/helpers/linear_minkowski.jl`: `t̂ = α t`, `x̂ = Λ(x + β t)` with `Λ` not orthogonal,
+so that the four-metric is a constant matrix with the lapse `α = 0.8`, the shift `β = (0.2,
+0.15, −0.1)` (`|β| = 0.27`) and `γ = ΛᵀΛ` (diagonal 1.2425, 0.89, 1.175, off-diagonal 0.1,
+0.2425, 0.035, eigenvalues 0.86–1.47, `√γ = 1.1115`), and every derivative zero; a uniform
+state is still an exact solution. Every claim held, with no change to `src/`; on the
+laptop, one thread, before and after:
+
+- **The uniform flow** (`mapped_cells_tests.jl`, to `t = 1/4`): the mesh's drift 0 → 6.7e−16
+  in 2D (38 steps) and 0 → 0 in 3D (56 → 57 steps), under the bound of 4 eps; the analytic
+  frame's 1.8e−2 → 1.5e−2 and 3.3e−2 → 2.0e−2; the totals 0 in both.
+- **The uniform state with a uniform field** (`mapped_fields_tests.jl`): the cells 2.2e−16
+  → 1.9e−16 (2D) and 3.2e−16 → 1.8e−16 (3D), the faces' `𝔅` 4.2e−16 → 2.1e−16 and 4.3e−16
+  → 7.5e−16, `∇·𝔅` 3.2e−16 and 6.4e−16 unchanged, the totals 0 and 0 → 1.3e−16; the
+  analytic frame's cells 1.1e−2 → 7.8e−3 and 9.8e−3 → 8.3e−3, `∇·𝔅` 3.2e−3 and 3.3e−3.
+- **The brick through the mapped arithmetic**: without a field still equal to the bit in
+  2D and 3D; with a field (the oblique Alfvén wave) `du` 1.2e−14 → 3.0e−14 and 3.7e−14 →
+  3.9e−14 of its scale (bound 5.7e−14), the totals 1.4 → 0.18 and 12.7 → 6.4 eps of the
+  largest scale.
+- **The geometry provider** (`geometry_tests.jl`): the 3D brick under a one-patch affine
+  atlas has the brick's `du`, `Δt`, totals and run (3 steps) bit for bit in the new
+  metric.
+
+**The vertex metric's testset stays in Minkowski's metric**, now `Minkowski()` itself: its
+claim is the layout's fill and interpolation bit for bit, with the eight cells whose
+gradient reads AMR-20's unfilled corners left out and their count asserted. In the new
+metric the count was 36 cells, and 25, 6 and 32 edges of the three `A`s, differing by
+rounding (the cells' `du` by 6e−14 of its scale), all beside the corners: a point whose
+width-4 interpolant reads an unfilled corner falls back to width 2 (`admissible_adm` is
+`false` on a NaN), and the two interpolants of a constant agree to the bit for `η`'s zeros
+and ones but not in general (1.2425 by 2 ulp under the width-4 weights). The count is a
+sharp claim only where both are exact. Once AMR-20 fills the corners the testset compares
+everything, and the metric can change.
+
+The files' times on the laptop, each alone, one thread, compilation included: in the
+quick tier, before → after, `geometry_tests.jl` 114 → 117 s, `mapped_cells_tests.jl` 75
+→ 75 s and `mapped_fields_tests.jl` 57 → 57 s; in the full tier 123, 426 and 617 s.
+
 ## Validation ladder
 
 **2026-10-14, step 5 — The staggered scheme in 1D: smooth problems (rung 1a).**
