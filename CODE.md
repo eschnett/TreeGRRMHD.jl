@@ -6945,6 +6945,10 @@ an **(open)** above.
   density within 11% of the brick's at a similar spacing. The field waves, whose
   potentials move, wait for AMR-21. `test/annulus_tests.jl`; the measurements in
   [HISTORY.md, "Multi-patch domains"](HISTORY.md#multi-patch-domains).
+  `bin/bitwise_compare.jl` still holds every case to `main` (6c692ba) bit for bit, a
+  right-hand side allocating the same bytes as at P1b; the suite, 103637 tests, passes
+  whole at one and four threads, with bounds checks and from a clean checkout
+  (HISTORY.md, "The test suite").
 - **P3, the cube is the brick.** On a ball with an analytic metric, a
   block of the cube whose stencils reach no glue has the `du` of the brick
   `[−Lc, Lc]³` of `n³` roots bit for bit, at one and four threads and on a

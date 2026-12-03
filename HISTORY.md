@@ -6937,6 +6937,14 @@ Proposed by step 26 (each **(proposed)** in `CODE.md`):
   plan's "a wall inside and the hook outside" is read as the potentials' prescribed walls at
   the inner circle and the hook's ghosts beyond the outer one, both Dirichlet.
 
+**Tiered**: the geometry, the open affine box, the uniform state, the hooks and the budget
+in every tier; the plane waves and the rotor in the full tier. On the laptop (one thread,
+standalone, compilation included) 6.5, 28.9, 22.3, 3.1 and 18.0 s (80 s), and 52.6 and
+13.6 s more in the full tier; the open affine box was first run on 64² cells and the hooks'
+refusal through `evolve!` (86 s in every tier), cut before the final suite. In the suite on
+Trillium (job 3008830) the file took 135, 110 and 150 s in the full tier (one thread, four,
+bounds checks) and 70 s in the quick tier with bounds checks.
+
 Waiting: **AMR-21.** Every case on the annulus declares its potential static; the EM and
 Alfvén waves across the ring, whose potentials move, wait for the relative hook handed the
 patch.
@@ -8602,3 +8610,34 @@ an hour, `debug`'s and `amddebugq`'s limit. The log names `waiting: AMR-20` and
 job, against `main` (6c692ba): every `du` and state of the four cases equal to the bit,
 a right-hand side allocating step 24's bytes ("Multi-patch domains", step 25).
 
+**2026-12-03, step 26.** At 4832179 (the annulus, rung P2): **103637 tests, every run
+passing whole** with the tables, on Trillium (job 3008830 on tri0252, AMD EPYC 9655,
+`compute`, Julia 1.13.4; Symmetry's `amdq` showed idle nodes behind 23 pending jobs and
+`amddebugq` none, and Trillium keeps the comparison with steps 23–25 on one CPU type) —
+side by side on one node:
+
+```
+Test Summary: |   Pass   Total      Time
+TreeGRRMHD.jl | 103637  103637  50m32.9s
+TreeGRRMHD.jl | 103637  103637  37m51.2s
+TreeGRRMHD.jl | 103637  103637  59m38.4s
+TreeGRRMHD.jl | 103637  103637  38m44.1s
+```
+
+at one thread, at four, with `--check-bounds=yes`, and the clean-checkout check at four
+threads (the commit's `git archive`, resolved afresh on a login node without a
+`Manifest.toml`, its test environment run by `test/runtests.jl` in the job): 50m41s,
+37m59s, 59m47s and 38m52s of wall time, against step 25's 58m13s, 38m43s, 66m53s and
+38m37s. Beside them the quick tier at one thread with bounds checks, GitHub's quick cell:
+`103461 passed, 21 broken (left out), 35m17s`. The 55657 tests more than step 25's are
+`test/annulus_tests.jl`'s 101 and, by difference, 55556 from 27652ae's per-cell checks
+that `cell_geometry` and `face_row_areas` are the face-by-face numbers bit for bit, which
+no suite had run before. `annulus_tests.jl` took 135, 110 and 150 s (one thread, four,
+bounds checks) in the full tier and 70 s in the quick tier with bounds checks; the time
+the suite saved is 27652ae's, `mapped_cells_tests.jl` and `mapped_fields_tests.jl` at one
+thread 445 and 638 s against 850 and 812 s (job 3008672, the same tree but for the
+annulus file's tiering commit, whose four runs took 50m51s, 38m41s, 60m12s and 37m55s).
+The log names `waiting: AMR-20` and `AMR-21 waiting`. The MPI workload took 177–203 s.
+`bin/bitwise_compare.jl` in the same job, against `main` (6c692ba): every `du` and state
+of the four cases equal to the bit, and a right-hand side allocating 183200, 285696,
+4362304 and 4989104 bytes, step 25's on Trillium.
