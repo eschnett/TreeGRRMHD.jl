@@ -6934,7 +6934,7 @@ an **(open)** above.
   rotor's hooks is the brick's run bit for bit. A uniform state with a uniform
   field and a flow along it, entering and leaving through both circles, changes
   by 7.2e−16 of its largest value in 25 steps, its faces' `𝔅` by 2.0e−16, `∇·𝔅`
-  below 3.8e−16, the totals not at all. The copies of a glued face's flux and of
+  below 3.8e−16, the totals by 2.0e−16 of their scales. The copies of a glued face's flux and of
   a glued edge's electromotive force agree to 1.7e−16 before the unify, and after
   it the cells' total rate is the flux through the circles to 6.5e−15 of the
   largest flux: every glued face cancels. A plane wave across the ring (`k =

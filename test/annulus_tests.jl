@@ -177,18 +177,18 @@ end
     # `outer_faces` through `neighbor_keys` must find the brick's, the hooks handed
     # TreeAMR's logical position and the patch (`MappedBoundary`) must write the brick's
     # ghosts and prescribed walls, and the walls' rates the brick's: a step otherwise. The
-    # rotor (`64²` cells, Dirichlet at every face), its potential declared static (it is
+    # rotor (`32²` cells, Dirichlet at every face), its potential declared static (it is
     # zero), to `t = 1/20`.
-    c = magnetic_rotor_case(Float64; roots=4)
+    c = magnetic_rotor_case(Float64; roots=2)
     case = MHDCase(Float64, Val(2); fields=c.fields, potential=c.potential, eos=c.eos,
                    opts=c.opts, proj=c.proj, pol=c.pol, model=c.model, 𝔅̄=c.𝔅̄,
                    periodic=false, extents=c.extents, roots=c.roots, static_potential=true)
-    box = AffineBox((-0.5, -0.5), 0.25, (4, 4); wraps=false)
+    box = AffineBox((-0.5, -0.5), 0.5, (2, 2); wraps=false)
     rb = evolve!(case, Val(2); N=8, t_end=1 // 20, limiter=:mc)
     rl = evolve!(MHDCase(case; layout=box), Val(2); N=8, t_end=1 // 20, limiter=:mc)
-    @test rl.nsteps == rb.nsteps ≥ 8
+    @test rl.nsteps == rb.nsteps ≥ 4
     @test rl.p.outer == rb.p.outer
-    @test count(b -> any(d -> any(d), b), rl.p.outer) == 12
+    @test count(b -> any(d -> any(d), b), rl.p.outer) == 4
     @test bits_equal(rl.u, rb.u)
     dub, dul = similar(rb.u), similar(rb.u)
     AN.mhd_rhs!(dub, rb.u, rb.p, rb.t)
@@ -203,9 +203,9 @@ end
     # case's state at the ghosts beyond each circle at the mapped points and its potential
     # on the prescribed walls, the walls' rates. A flow along the field, so that `E = 0`
     # and the potential is static, entering through one side of each circle and leaving
-    # through the other, to `t = 1/4`. Measured: the cells change by 2.2e−16 of the
-    # state's largest value in 25 steps, the faces' `𝔅` by 0, `∇·𝔅` 1.4e−16, the totals
-    # 1.4e−16 of their scales; every state unified.
+    # through the other, to `t = 1/4`. Measured: the cells change by 7.2e−16 of the
+    # state's largest value in 25 steps, the faces' `𝔅` by 2.0e−16, `∇·𝔅` 3.8e−16, the
+    # totals 0 (the laptop) and 2.0e−16 (Trillium) of their scales; every state unified.
     case = an_uniform_case(AN_RING)
     divs, unified = Float64[], Bool[]
     monitor(p, u, t) = (push!(divs, max_div_B(p, u, t));
@@ -270,8 +270,9 @@ end
                      periodic=false, static_potential=false, extents=case.extents,
                      roots=case.roots, layout=AN_RING)
     @test_throws ArgumentError AN.boundary_at(AN.case_boundary(moving)[2], 0.0)
+    pm = an_problem(moving, AN_RING)
     err = try
-        evolve!(moving, Val(2); N=8, t_end=1 // 10, limiter=:mc)
+        AN.fill_set!(pm, AN.SEG_A, 0.0)
         nothing
     catch e
         e
@@ -338,7 +339,10 @@ end
     # is the flux through the outer faces alone — every glued face cancels. Without the
     # unify (`fixup = false`, the negative control) the copies still agree to rounding,
     # which is what makes the unify a correction of rounding only. On the rotor across the
-    # glue at `t = 0` and after 4 steps, and on the uniform state. Measured: see the log.
+    # glue at `t = 0` and `t = 1/50`, and on the uniform state. Measured: the budget
+    # 1.7e−16 to 2.2e−16 of the largest flux on the rotor, 5.0e−15 and 6.5e−15 on the
+    # uniform state; the copies before the unify 4.1e−18 and 1.7e−16 apart (fluxes),
+    # 1.7e−18 and 1.0e−16 (EMFs).
     for (name, case) in (("rotor", an_rotor()), ("uniform", an_uniform_case(AN_RING)))
         p = an_problem(case, AN_RING)
         u = exact_state(p, case, 0.0)

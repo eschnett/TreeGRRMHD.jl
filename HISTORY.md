@@ -6865,13 +6865,15 @@ Measured (`test/annulus_tests.jl`, the laptop, aarch64, one thread):
   patches to 6.1e−17 (patch `p`'s high face at `θ′ n₁ = π/2`, whose cosine is 6e−17, and
   patch `p + 1`'s low face at 0). No face of the annulus is kinked; every block of the
   seven-patch ball has one, exactly where the block across lies on another patch.
-- **An open affine box is the brick.** The rotor (64², MC, Dirichlet hooks at every face,
+- **An open affine box is the brick.** The rotor (32², MC, Dirichlet hooks at every face,
   its zero potential declared static) on `AffineBox(…; wraps = false)` against the brick,
-  to `t = 1/20`: the outer faces, the state, a right-hand side and the totals bit for bit.
+  to `t = 1/20`: the outer faces, the state, a right-hand side and the totals bit for bit
+  (64² in the first version, the same).
 - **A uniform state with a uniform field** (`𝔅̄ = (0.3, −0.2, 0.25)`, `v = 0.4 𝔅̄/|𝔅̄|`,
   so `E = 0` and the potential static) through both circles, to `t = 1/4`, MC: the cells
   change by 7.2e−16 of the state's largest value in 25 steps, the faces' `𝔅` by 2.0e−16,
-  `∇·𝔅` below 3.8e−16 after every step, the totals by 0; every state unified.
+  `∇·𝔅` below 3.8e−16 after every step, the totals by 0 (2.0e−16 of their scales on
+  Trillium); every state unified.
 - **Every glued face cancels.** After one right-hand side, `Σ V hᴰ du` of `D, S_i, τ, DYₑ,
   Ds` against the flux through the circles: 1.8e−16 and 2.9e−16 of the largest flux on the
   rotor (at `t = 0` and `1/50`), 5.0e−15 and 6.5e−15 on the uniform state, 2.4e−15 on the
