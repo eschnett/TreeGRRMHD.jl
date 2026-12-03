@@ -113,7 +113,7 @@ Stated in full in `CODE.md`, "Requests still waiting":
 | GH-11 | the coupling on a ball | step 30 | waiting |
 | AMR-17, AMR-19 | covector ghosts; a face kind per set | — | later |
 | AMR-20 | a patch corner beyond three glued faces, filled or refused | step 23's test (found there) | wanted; workaround: the test leaves the corners out, marked AMR-20 |
-| AMR-21 | the relative hook handed the ghost's patch | step 26 on, a case whose potential depends on `t` (found in step 24) | wanted; none needed before P2 |
+| AMR-21 | the relative hook handed the ghost's patch | step 26 on, a case whose potential depends on `t` (found in step 24) | wanted; step 26 runs static potentials only, the annulus's field waves wait |
 
 Steps 23–27 wait for nothing. What TreeAMR 0.3.3 builds was checked on
 2026-12-02 (`HISTORY.md`, "Multi-patch domains"): every set of this package

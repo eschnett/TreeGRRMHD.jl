@@ -213,6 +213,10 @@ function OpticalDepth(::Type{T}, forest::Forest{D}; backend=CPU(),
                       workgroupsize=nothing, layout=nothing) where {T,D}
     geom = geometry(T, layout)
     check_geometry(geom, forest)
+    nonaffine_blocks(geom, forest) && throw(ArgumentError(
+        "OpticalDepth on a non-affine patch is rung P7's (PLAN.md, step 31): its sweep " *
+        "takes the distance between two cells' centres from the spacing, which on a " *
+        "curved patch is their mapped positions' (CODE.md, \"The outer boundary\")"))
     all(forest.periodic) && throw(ArgumentError(
         "OpticalDepth needs an outer face: on a forest periodic in every direction the " *
         "optical depth has no boundary to be measured to, and every sweep would raise it."))

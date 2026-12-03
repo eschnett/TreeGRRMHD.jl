@@ -104,8 +104,11 @@ else
     timed_include("unified_tests.jl")
     # Step 23, rung P0: the geometry provider changes nothing — a brick under a one-patch
     # affine atlas (`helpers/affine_box.jl`, a layout for the tests only) is the brick.
-    # Uses `recovery_states.jl`'s `rec_allocations`.
+    # Uses `recovery_states.jl`'s `rec_allocations`. The uniform metric with a shift of these
+    # files and the next two is flat spacetime in linear coordinates
+    # (`helpers/linear_minkowski.jl`, a metric for the tests only).
     timed_include("helpers/affine_box.jl")
+    timed_include("helpers/linear_minkowski.jl")
     timed_include("geometry_tests.jl")
     # Step 24, rung P1a: the cells on a mapped patch — a brick under a smooth periodic
     # displacement (`helpers/wavy_box.jl`, a layout for the tests only), with no field.
@@ -115,6 +118,10 @@ else
     # Step 25, rung P1b: the fields on a mapped patch, on the same wavy box. Uses
     # `mapped_cells_tests.jl`'s helpers and `recovery_states.jl`'s `rec_allocations`.
     timed_include("mapped_fields_tests.jl")
+    # Step 26, rung P2: the annulus, its glue copied and its circles outer faces under the
+    # case's hooks. Uses `mapped_cells_tests.jl`'s and `mapped_fields_tests.jl`'s helpers,
+    # `geometry_tests.jl`'s `bits_equal` and `helpers/affine_box.jl`'s `AffineBox`.
+    timed_include("annulus_tests.jl")
     # Step 9: analytic curved backgrounds — the Wald solution and the magnetized Bondi
     # flow on a Kerr-Schild hole, with its interior.
     timed_include("curved_tests.jl")

@@ -62,7 +62,8 @@ with a workaround; EntropyEOS's fixed-entropy inversion) are under
 patches, TreeGH's ball, is designed with every set on every patch and is
 being built by `PLAN.md` ([Multi-patch domains](#multi-patch-domains)); its
 first rungs are built ([Every patch: the ladder](#every-patch-the-ladder)):
-the geometry provider (P0), and the whole scheme on one mapped patch (P1). The
+the geometry provider (P0), the whole scheme on one mapped patch (P1), and the
+annulus, its glue and its curved outer faces (P2). The
 numbers
 below about the scheme are measured where they say so and unmeasured
 otherwise.*
@@ -1001,7 +1002,8 @@ matter's, the primitives' and a static potential's absolute hook use
 a case whose potential depends on `t` take the relative hook ("Boundaries":
 Dirichlet in the field), so on a forest of patches with an outer face —
 the annulus's walls (P2, step 26), a ball's sphere (P5) — such a case has no
-hook.
+hook. Step 26 ran P2 with static potentials only, and the field waves on the
+annulus, whose potentials move, wait for this item.
 
 **API.** `CellBoundary(Relative(WithPatch(f)); wall)` and
 `CellBoundary(Relative(WithPatch(AllVariables(f))); wall)`, with `f(x, p)`
@@ -1023,12 +1025,13 @@ equal to the bit; and on a brick `Relative(WithPatch(f))` with `f` ignoring
 **Downstream check.** `test/prerequisite_tests.jl`'s testset "AMR-21" fills
 a vertex set on the annulus with the form and logs `waiting: AMR-21` while
 TreeAMR refuses it; `MappedBoundary`'s relative hook then takes it in place
-of the refusal, and `test/mapped_cells_tests.jl`'s hook check turns from the
-refusal to the fill.
+of the refusal, `test/mapped_cells_tests.jl`'s and `test/annulus_tests.jl`'s hook
+checks turn from the refusal to the fill, and the annulus gains the EM and Alfvén
+waves across the ring.
 
-**Workaround:** none needed before P2, since no hook runs on a layout's
-forest until it has an outer face; a static potential's absolute hook takes
-the patch today.
+**Workaround:** none. A static potential's absolute hook takes the patch today,
+and since P2 (step 26) a case on a layout with an outer face either declares its
+potential static or is refused at its first fill, naming AMR-21.
 
 #### EOS-3 — Public fixed-entropy inversion and entropy from energy (wanted)
 
@@ -6086,8 +6089,9 @@ section holds what any forest of patches asks of the package — the layout,
 the coordinates, the coupled script, the refinement — and what is decided
 and open; the scheme is the next section. `PLAN.md`, steps 23 on, builds it
 rung by rung ([Every patch: the ladder](#every-patch-the-ladder)); rung P0,
-the geometry provider and the `layout` keyword, is built, and rung P1, the whole
-scheme on a mapped patch, its cells (step 24) and its fields (step 25).
+the geometry provider and the `layout` keyword, is built, rung P1, the whole
+scheme on a mapped patch, its cells (step 24) and its fields (step 25), and rung
+P2, the annulus with its glue and its outer faces (step 26).
 
 ### On a forest of patches
 
@@ -6251,6 +6255,12 @@ state with a uniform field exact, which the alternatives hold only to `O(h²)`.
 Also the initial `A_d` at the straight edge's midpoint, and a potential's point
 weighted by `|𝒥|` in the volume integrals ("The mapped patch").
 
+Proposed by step 26 (rung P2): a kinked face as one across which the grid does
+not continue node on node, `chart_aligned` not `true` along every dimension ("The
+mapped patch", what a layout's forest runs on); and the annulus's inner circle a
+Dirichlet face under the case's hooks rather than a solid wall, which for a
+Cartesian vector on a curved face needs a variable map ("The outer boundary").
+
 Open:
 
 1. **AMR-16's shape** **(proposed)**: a family of sets that an axis map
@@ -6273,8 +6283,9 @@ neutrinos' luminosity reach far beyond any cube of blocks a run can afford.
 
 Upstream it needs AMR-16 (from rung P4) and GH-11 (from P6); AMR-17, AMR-18,
 AMR-19 and MP-1 improve on it ([Requests still waiting](#requests-still-waiting)).
-Rungs P0–P3 need nothing upstream. P0 is built (step 23), and P1 (steps 24
-and 25: the cells, then the fields); P2, the annulus (step 26), is next.
+Rungs P0–P3 need nothing upstream. P0 is built (step 23), P1 (steps 24
+and 25: the cells, then the fields) and P2, the annulus (step 26); P3, the cube
+is the brick (step 27), is next.
 
 ### Points and mesh elements
 
@@ -6453,14 +6464,23 @@ times with one, most of the difference the electromotive force's stencil of
 faces (a smoke measurement on the wavy box, [HISTORY.md, "Multi-patch
 domains"](HISTORY.md#multi-patch-domains)); P5 measures it on the balls.
 
-**What rungs P0 and P1 run on** **(proposed)**: a layout's forest whose
-every face is glued (`check_geometry`, from the replicated forest). An
-outer face is refused, since the walls and hooks of a forest of patches are
-P2's; for the same reason `M0Leakage` on a layout is refused until P7.
-`outer_faces` on a forest of patches already reads a face as outer where no
-block lies across it (`neighbor_keys`), every entry `false` under the
-refusal; P2 adds `kinked_faces` beside it. A block may lie on a non-affine
-patch, with one more refusal:
+**What a layout's forest runs on.** Any face a layout does not glue is an
+**outer face** (step 26, P2; until then refused): `outer_faces` on a forest of
+patches reads a face as outer where no block lies across it (`neighbor_keys`),
+TreeAMR's default face kind there, and the case's hooks fill it, their positions
+mapped through the atlas ([The outer boundary](#the-outer-boundary)). Beside it
+`kinked_faces` marks the glued faces across which a patch's grid does not
+continue node on node into the patch across: `chart_aligned` not `true` along
+every dimension between the two patches, a layout without the method aligned
+only with itself (TreeAMR's rule) **(proposed**, step 26). None of the annulus's
+faces is kinked, its angle linear through every glue; every glue between two of
+the seven-patch ball's patches is. Both are uploaded with the problem (`outer`,
+`kinked`; `kinked` is `nothing` on a brick), and nothing reads `kinked` until
+P4. A layout's forest with an outer face and no hooks is refused
+(`has_outer_face`, from the replicated forest), as a brick that is not periodic
+is; so are `M0Leakage` on a layout and `OpticalDepth` on a non-affine patch, whose
+sweep's distances there are P7's. A block may lie on a non-affine patch, with one
+more refusal:
 
 - **A non-affine patch's leaves at one level** **(proposed)**: a coarse-fine
   face inside a curved patch is refused, since the flux correction and the
@@ -6592,8 +6612,9 @@ rounding on any mesh, with a shift; the forms that make it so are marked
   while `V` is the trilinear cell's, `O(h²)` apart). A hook on a layout is
   `MappedBoundary`, handed the ghost's patch by TreeAMR's `WithPatch`; the
   potentials' relative hook takes no patch in TreeAMR 0.3.3 and is refused
-  on a layout until AMR-21 **(proposed)**, the absolute one is not. No hook
-  runs on a layout before P2. The host diagnostics (`outside_l1`,
+  on a layout until AMR-21 **(proposed)**, the absolute one is not. The hooks
+  run at a layout's outer faces since P2 ([The outer
+  boundary](#the-outer-boundary)). The host diagnostics (`outside_l1`,
   `charge_norms`, `ohm_map`, `cell_profile`, `field_l1`) take positions
   through the provider too.
 - **The background `𝔅̄`** adds `𝐒_a,i 𝔅̄^i` to a face: divergence-free on
@@ -6692,8 +6713,9 @@ elements](#points-and-mesh-elements) is interpolated (`glue =
 **One pass more in the right-hand side** ("The right-hand side"), after
 `W`'s fill and before `P` at the ghost cells: the kernel that writes `B_d`
 on the ghost faces and `A_d` on the ghost edges beyond a kinked glue from
-`W`, and floors `W` there (AMR-18). A block knows from its position in its
-patch which of its faces are such (`kinked_faces`, beside `outer_faces`).
+`W`, and floors `W` there (AMR-18). A block knows which of its faces are such
+(`kinked_faces`, beside `outer_faces`, from the patches of the blocks across them
+and `chart_aligned`; "The mapped patch").
 The stage solve and the reset read `𝔅` at owned cells only, and need
 neither the pass nor `W`'s fill.
 
@@ -6726,11 +6748,37 @@ neither the pass nor `W`'s fill.
 ### The outer boundary
 
 On a ball the only faces that are not glued are the outermost shells' high
-radial faces: the sphere. Every set meets it as it meets a brick's outer
-face ([Boundaries](#boundaries)), its hook mapping each point through the
-atlas: the matter's Dirichlet atmosphere, the potentials' relative or
-absolute hook with both walls prescribed and `wall_rates!`, the neutrinos'
-`NuEscape`.
+radial faces: the sphere; on the annulus, its two circles `r = r₀` and `r = r₁`.
+Every set meets such a face as it meets a brick's outer face
+([Boundaries](#boundaries)), its hook mapping each point through the atlas: the
+matter's Dirichlet atmosphere, the potentials' relative or absolute hook with
+both walls prescribed and `wall_rates!`, the neutrinos' `NuEscape`. *Built*
+(step 26, P2): `outer_faces` and `kinked_faces` on a forest of patches ("The
+mapped patch", what a layout's forest runs on), and the hooks of a case on a
+layout (`MappedBoundary`, `case_boundary`) at the annulus's circles. A ghost
+beyond a curved face is TreeAMR's logical position on the block's own patch,
+past the wall, where the patch's map continues (TreeMultiPatch defines every map
+past its box; on the annulus `r = r₀ + r′ ξ₂` below `r₀` while `r > 0`); the hook
+maps it there and calls the case. A prescribed wall's rate is the case's at the
+wall's physical position through the geometry provider. The vertex metric's
+`boundary` provider is called at the mapped position too (`metric_boundary`).
+On an open affine patch all of it is the brick's bit for bit (a test).
+
+- **A potential that moves waits for AMR-21.** The relative hook, which every
+  case whose potential depends on `t` takes, has no form on a layout in TreeAMR
+  0.3.3 and is refused there; a case on a layout with an outer face runs with a
+  static potential, the absolute hook, or is refused at its first fill, naming
+  AMR-21. The annulus's tests declare their potentials static: a uniform field
+  with a flow along it, the plane waves with no field, the rotor (whose field is
+  the background). The field waves, whose potentials move, wait.
+- **The walls are Dirichlet, both of them** **(proposed**, step 26): the
+  annulus's inner circle is an outer face under the case's hooks as the outer
+  one is, not a solid wall. TreeMultiPatch's `reflecting` face kind at `r₀` would
+  mirror each variable with a fixed parity, which is right for a logical
+  component (`A_d`, `F_d`) and for a scalar but not for a Cartesian vector on a
+  curved wall: the reflection across a circle turns `S_i`, `uⁱ` and `Eⁱ` by the
+  wall's normal, which changes along it. A solid curved wall needs a variable map
+  at a reflecting face, as AMR-17 is one across a glue; nothing asks for it.
 
 - **The sphere is far away.** TreeGH puts it where it is causally
   disconnected from the extraction, `L ≥ T + R_ext`, and nothing of the
@@ -6841,7 +6889,8 @@ an **(open)** above.
   one-patch affine atlas of the tests' own (`test/helpers/affine_box.jl`,
   each face glued to its opposite) has the brick's `du`, `Δt`, totals and
   run bit for bit in 2D (the field loop, whose origin is not zero) and 3D
-  (in a boosted Minkowski metric), at one and four threads; in a
+  (in flat spacetime in linear coordinates, with a lapse, a shift and a
+  non-diagonal `γ_ij`), at one and four threads; in a
   Kerr-Schild metric, which depends on position, every copy's tendency
   before `unify!(du)`. Two things measured there are TreeAMR's: where a
   point's copies across the wrap differ (a metric that is not periodic), its
@@ -6859,10 +6908,15 @@ an **(open)** above.
   brick's solutions; the totals to rounding. Needs nothing upstream.
   *(Done: the cells, step 24, P1a; the fields, step 25, P1b.)* With `B
   = 0`, on `test/helpers/wavy_box.jl`'s periodic brick under `x = o + L(u +
-  ε Π sin(2π m_e u_e))`, `m = (1, 2, 1)`, `ε = 0.04`: a uniform flow
-  changes no cell variable to `t = 1/4`, in 2D and in 3D in a boosted
-  Minkowski metric, while with `patch_frame`'s areas and volumes at the
-  centres it drifts 1.8e−2 and 3.3e−2; the entropy and sound waves (`:none`,
+  ε Π sin(2π m_e u_e))`, `m = (1, 2, 1)`, `ε = 0.04`: a uniform flow in
+  flat spacetime in linear coordinates (`α = 0.8`, `|β| = 0.27`, a
+  non-diagonal `γ_ij`; `test/helpers/linear_minkowski.jl`) changes its cell
+  variables by 6.7e−16 (2D) and 0 (3D) to `t = 1/4`, while with
+  `patch_frame`'s areas and volumes at the centres it drifts 1.5e−2 and
+  2.0e−2; with a uniform field through it the cells change by 1.9e−16 and
+  1.8e−16 and `∇·𝔅` stays below 6.5e−16, so the shift's terms (the edge
+  frame's `β^a`, the gauge's `β^a A_a`, the light cones' `βⁱnᵢ`) keep a
+  uniform state; the entropy and sound waves (`:none`,
   along the diagonal) converge at 1.79, 2.64 and 2.20, 2.23 on 16²–64² (the
   brick's 2.88, 2.92 and 2.33, 2.14) and at 2.12 and 2.05 from 16³ to 32³
   (the brick's 2.91, 2.43); the totals to 0.02–0.33 ulp a step; `ε = 0`
@@ -6876,7 +6930,31 @@ an **(open)** above.
   checkout (HISTORY.md, "The test suite").
 - **P2, the annulus.** The same on `PolarAnnulus`, whose glue copies: a
   wave around the ring, the rotor off-centre, with a wall and an outer
-  hook on a curved face. Needs nothing upstream.
+  hook on a curved face. Needs nothing upstream. *(Done, step 26.)* On
+  `PolarAnnulus(1, 2, (4, 2))` under `glue = :copy`, its circles outer faces
+  under the case's hooks (both Dirichlet, the potentials' walls prescribed,
+  "The outer boundary"): every set builds and every state stays unified; the map
+  holds beyond the walls (every stored cell's areas close it to 1.6e−16, its
+  volume positive, at `r` from 0.84 to 2.16), and a glued face has one area from
+  both sides (6.1e−17). A brick under an open one-patch affine atlas with the
+  rotor's hooks is the brick's run bit for bit. A uniform state with a uniform
+  field and a flow along it, entering and leaving through both circles, changes
+  by 7.2e−16 of its largest value in 25 steps, its faces' `𝔅` by 2.0e−16, `∇·𝔅`
+  below 3.8e−16, the totals by 2.0e−16 of their scales. The copies of a glued face's flux and of
+  a glued edge's electromotive force agree to 1.7e−16 before the unify, and after
+  it the cells' total rate is the flux through the circles to 6.5e−15 of the
+  largest flux: every glued face cancels. A plane wave across the ring (`k =
+  (π/2)(1, 1)`, `:none`) converges at the brick's order: the entropy wave at
+  2.58, 2.38 (the brick 2.91, 2.78), the sound wave at 2.01, 1.97 (2.14, 2.04),
+  on 512 to 8192 cells. The rotor, twice its size, centred on a glue at `r =
+  3/2`, runs to `t = 1/5` (41 steps, no reset, `∇·𝔅` below 2.1e−16), its
+  density within 11% of the brick's at a similar spacing. The field waves, whose
+  potentials move, wait for AMR-21. `test/annulus_tests.jl`; the measurements in
+  [HISTORY.md, "Multi-patch domains"](HISTORY.md#multi-patch-domains).
+  `bin/bitwise_compare.jl` still holds every case to `main` (6c692ba) bit for bit, a
+  right-hand side allocating the same bytes as at P1b; the suite, 103637 tests, passes
+  whole at one and four threads, with bounds checks and from a clean checkout
+  (HISTORY.md, "The test suite").
 - **P3, the cube is the brick.** On a ball with an analytic metric, a
   block of the cube whose stencils reach no glue has the `du` of the brick
   `[−Lc, Lc]³` of `n³` roots bit for bit, at one and four threads and on a
@@ -7017,6 +7095,11 @@ it names has the reasons.
   `cell_field` of `cell_𝔅`, never `cell_𝔅` alone, and a new argument the brick does
   not read is passed as `nothing` on `Cartesian`, so that its launch allocates what it
   did ("The scheme on a mapped patch").
+- **A layout's unglued face is an outer face.** A case on a layout that is not
+  periodic gets the case's hooks there, which map TreeAMR's logical position through
+  the atlas on the ghost's patch; a layout's forest with such a face and no hooks is
+  refused. A potential that moves has no hook on a layout until AMR-21 (refused at the
+  first fill), so a case there declares its potential static ("The outer boundary").
 - **An adapter is a snapshot of its producer's prepared state.** The
   `(ρ, S_i, S_ij)` that TreeGH's RHS and ADM monitor read, and the metric
   this package's recovery, RHS and stage solve read, come from a `prepare!`
@@ -7070,8 +7153,11 @@ finest curved runs, the 1000-step uniform flows, the vertex metric's and
 the magnetized star's convergence studies); `threaded` also the
 `@serial_tier` ones (the 1D studies); `mpi` runs `test/mpi_tests.jl` alone. The rules for a new testset are in
 `CLAUDE.md`, "Conventions". At its end the suite prints each file's wall time, longest
-first, and the MPI workload's own (`the MPI workload took …`): the full suite on Symmetry
-has to fit `amddebugq`'s hour three ways side by side, and these say where to cut.
+first, and the MPI workload's own (`the MPI workload took …`), which say where the time
+goes. The full suite runs three ways side by side in two hours, in Symmetry's `amdq` or
+Trillium's `compute` (`jobs/full-suite.toml`): every full-tier study is kept, and cutting
+the suite's time is left for a later clean-up of the tests ([HISTORY.md, "The test
+suite"](HISTORY.md#the-test-suite)).
 
 - `test/prerequisite_tests.jl`: the names the scheme calls, the IMEX
   contract, and a probe per upstream ID still waiting ([Requests still
@@ -7099,7 +7185,11 @@ has to fit `amddebugq`'s hour three ways side by side, and these say where to cu
   the brick, bit for bit, in 2D and 3D, through a run and the vertex
   metric; its layout, `AffineBox`, is `test/helpers/affine_box.jl`. Layouts
   that exist only for tests live in `test/helpers/`, written against
-  TreeAMR's atlas interface and TreeMultiPatch's `PatchLayout`.
+  TreeAMR's atlas interface and TreeMultiPatch's `PatchLayout`; so does the
+  uniform metric with a lapse, a shift and a non-diagonal `γ_ij` that this
+  file and the next two run in, flat spacetime in linear coordinates
+  (`test/helpers/linear_minkowski.jl`; `boost(Minkowski(), v)` is
+  Minkowski's metric again).
 - `test/mapped_cells_tests.jl` (step 24, rung P1a): the mapped geometry
   (areas closing every cell, volumes tiling the box, a left-handed shell's
   normals), the brick through the mapped arithmetic, the uniform flow and
@@ -7117,6 +7207,13 @@ has to fit `amddebugq`'s hour three ways side by side, and these say where to cu
   EM and Alfvén waves (`oblique_case` along the diagonal, in 3D too) and the
   resistive tube made periodic against a fine 1D brick run; the 2D uniform
   state and brick in every tier, the 3D ones and the studies in the full tier.
+- `test/annulus_tests.jl` (step 26, rung P2): the annulus's outer and kinked
+  faces, its geometry beyond the walls and at a glue, an open affine box with the
+  case's hooks against the brick bit for bit, the uniform state with a uniform
+  field through both circles, the hooks at a curved face and the refusals, every
+  glued face's flux and edge's EMF one number and the cells' rate the circles'
+  flux, in every tier; the plane waves across the ring against the brick and the
+  rotor off-centre across a glue in the full tier.
 - `test/unified_tests.jl`: every state unified after every step, the
   prescribed walls following their hook, a regrid's state the fill's, each
   against the right-hand side without the rule ([Every state is

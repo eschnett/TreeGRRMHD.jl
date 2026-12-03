@@ -94,11 +94,11 @@ function VertexMetricSet(::Type{T}, forest::Forest{D}; boundary, G::Integer=4,
         "$(typeof(boundary))."))
     geom = geometry(T, layout)
     check_geometry(geom, forest)
-    if boundary === nothing && geom isa Cartesian && !all(forest.periodic)
+    if boundary === nothing && has_outer_face(geom, forest)
         throw(ArgumentError(
-            "the forest is not periodic in every dimension ($(forest.periodic)) but the " *
-            "vertex metric set has no boundary: its ghosts beyond the outer faces would " *
-            "hold whatever the allocation left."))
+            "the forest has an outer face (periodic: $(forest.periodic); on a layout, a " *
+            "face it does not glue) but the vertex metric set has no boundary: its ghosts " *
+            "beyond the outer faces would hold whatever the allocation left."))
     end
     M = FieldSet{T}(forest, NM; G=G, centering=vertexcentered(3), backend=backend)
     M.work .= T(NaN)
@@ -153,6 +153,12 @@ end
     @inbounds (α, β[1], β[2], β[3], γ[1, 1], γ[1, 2], γ[1, 3], γ[2, 2], γ[2, 3], γ[3, 3],
                K[1, 1], K[1, 2], K[1, 3], K[2, 2], K[2, 3], K[3, 3])
 
+# The hook of `Mv`'s outer faces: at the ghost vertex's position on a brick, and on a
+# forest of patches (step 26) at TreeAMR's logical position mapped through the atlas on
+# the ghost's patch, `WithPatch`, as the matter's hooks take it ([`MappedBoundary`](@ref)).
+metric_boundary(::Cartesian, at) = CellBoundary(AllVariables(at))
+metric_boundary(g::Mapped, at) = CellBoundary(WithPatch(AllVariables(MappedAt(at, g.layout))))
+
 # The owned vertices of `Mv` from the producer's adapter, bound to `Mv`.
 @kernel function vertex_copy_kernel!(Mw, at, ::Val{G}) where {G}
     I = @index(Global, NTuple)                       # local, owned
@@ -188,7 +194,7 @@ function vertex_metric!(vm::VertexMetricSet, adm, t)
     at = adm(M)
     map_blocks!(vertex_copy_kernel!, M, M.work, at, Val(M.G))
     hook = vm.boundary === nothing ? nothing :
-           CellBoundary(AllVariables(MetricBoundaryAt(vm.boundary, t)))
+           metric_boundary(vm.geometry, MetricBoundaryAt(vm.boundary, t))
     fill_ghosts!(M, vm.schedule; boundary=hook)
     return VertexMetric(vm)
 end

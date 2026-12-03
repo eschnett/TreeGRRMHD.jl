@@ -90,7 +90,7 @@ julia --project=. -e 'using Pkg; Pkg.test(; julia_args = ["--check-bounds=yes"])
 
 At 1.13 `Pkg.test()` runs with bounds checks at `auto`, so the third run
 is not the first (`CODE.md`, "Julia version"). Each full run takes roughly
-40–70 minutes on Trillium's nodes, and longer on Symmetry's AMD nodes, side
+40–60 minutes on Trillium's nodes, and longer on Symmetry's AMD nodes, side
 by side as `jobs/full-suite.toml` runs them (at four threads the shortest,
 with bounds checks the longest, Zen 2 nodes the slowest; `HISTORY.md`, "The test
 suite", has the measurements). The log names every upstream ID still probed as waiting;
@@ -306,6 +306,8 @@ The sharp edges, each explained in `CODE.md`, "Sharp edges":
   holds; a volume integral over the cells goes through `cell_weighted` (`Σ V hᴰ`); a
   cell's field is `cell_field` of `cell_𝔅`; a corner the brick does not read is
   `nothing` on its launch.
+- A layout's unglued face is an outer face under the case's hooks; until AMR-21 a
+  case with one declares its potential static.
 - An adapter is a snapshot of its producer's prepared state.
 - A kernel's sum over directions is written out, not `sum(ntuple(… Val(j) …))`.
 - A script picks the integrator's partition from the state's array type.

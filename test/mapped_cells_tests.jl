@@ -9,7 +9,7 @@
 # `rec_allocations`.
 
 using TreeMultiPatch: SevenPatchBall, layout_forest
-using SpacetimeMetrics: KerrSchild, Minkowski, boost
+using SpacetimeMetrics: KerrSchild
 using StaticArrays: SVector
 
 const MC = TreeGRRMHD
@@ -167,7 +167,7 @@ end
 # The brick under `ε = 0` against the brick, both from the brick's state (the testsets
 # below, in 2D and 3D).
 function mc_brick_through(D)
-    provider = Analytic(boost(Minkowski(), SVector(0.3, 0.1, -0.2)))
+    provider = Analytic(SHIFTED_FLAT)
     k, v₀ = ntuple(e -> e, D), (0.2, -0.1, 0.1)
     box = mc_box(D, 2; ε=0.0)
     case = mc_wave_case(D; A=0.1, k, v₀, roots=2, provider)
@@ -196,8 +196,9 @@ end
     # `matter_rhs_kernel!`'s volume, `light_kernel!`'s logical light cone, the totals'
     # `V`): with `ε = 0` the wavy box is the brick under the scale `L/n`, taken through the
     # non-affine branch, so its `du`, `Δt` and totals from the same state are the brick's
-    # up to rounding, in a boosted metric whose shift and `γ_ij` reach every term of the
-    # covector flux. Measured: equal to the bit, since the scale `L/n = 1/2` and the
+    # up to rounding, in flat spacetime in linear coordinates (`helpers/linear_minkowski.jl`),
+    # whose lapse, shift and non-diagonal `γ_ij` reach every term of the covector flux and
+    # its light cone. Measured: equal to the bit, since the scale `L/n = 1/2` and the
     # spacing are powers of two and every area and volume is exact; asserted to rounding.
     mc_brick_through(2)
 end
@@ -230,7 +231,7 @@ end
 # The uniform flow on the mesh's geometry and on the analytic frame's (the testsets
 # below, in 2D and 3D).
 function mc_uniform_check(D)
-    provider = Analytic(boost(Minkowski(), SVector(0.2, -0.1, 0.1)))
+    provider = Analytic(SHIFTED_FLAT)
     mesh = mc_uniform_drift(D, :mesh; provider)
     frame = mc_uniform_drift(D, :centre; provider)
     @info "A uniform flow on a wavy mesh, D = $D" mesh frame
@@ -248,15 +249,17 @@ end
     # divergence not over the cell's volume, a light cone not the covector's, or initial
     # data not uniform to the bit, would stir it. The negative control takes
     # TreeMultiPatch's `patch_frame` at the faces' and the cells' centres instead (the
-    # curved cells' areas and volumes, to `O(h²)`), and drifts. In a boosted Minkowski
-    # metric, uniform with a shift (the metric type `mc_brick_through` compiles for). Measured, at `t = 1/4`: the mesh's drift 0
-    # in 2D (38 steps) and in 3D (56); the analytic frame's 1.8e−2 and 3.3e−2.
+    # curved cells' areas and volumes, to `O(h²)`), and drifts. In flat spacetime in
+    # linear coordinates, uniform with `α = 0.8`, a shift `|β| = 0.27` and a non-diagonal
+    # `γ_ij` (the metric type `mc_brick_through` compiles for). Measured, at `t = 1/4`:
+    # the mesh's drift 6.7e−16 in 2D (38 steps) and 0 in 3D (57); the analytic frame's
+    # 1.5e−2 and 2.0e−2.
     mc_uniform_check(2)
 end
 
 @full_tier @testset "A uniform flow stays uniform to rounding on a wavy mesh, and not with the analytic frame: D=3" begin
-    # Guards the same in 3D, in a boosted Minkowski metric whose shift and `γ_ij` reach
-    # every term of the covector flux; in the full tier, a 3D study run twice, once per
+    # Guards the same in 3D, where the shift and `γ_ij` reach every term of the covector
+    # flux along all three axes; in the full tier, a 3D study run twice, once per
     # geometry, each compiled for the IMEX step (48 s on the laptop).
     mc_uniform_check(3)
 end
