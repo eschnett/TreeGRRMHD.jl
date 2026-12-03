@@ -8684,3 +8684,12 @@ The log names `waiting: AMR-20` and `AMR-21 waiting`. The MPI workload took 177â
 `bin/bitwise_compare.jl` in the same job, against `main` (6c692ba): every `du` and state
 of the four cases equal to the bit, and a right-hand side allocating 183200, 285696,
 4362304 and 4989104 bytes, step 25's on Trillium.
+
+**2026-12-03, out of the debug partitions (Erik).** With the multi-patch rungs the
+full suite outgrew the hour that `amddebugq` and Trillium's `debug` give a job: at step 26
+the bounds-checked run took 59m38s on Trillium's EPYC 9655, and Symmetry's Zen 2 and Zen
+3 nodes are slower. Asked whether to trim the full-tier studies or leave the debug
+partitions, Erik chose the second: the suite runs in `amdq` (on Trillium `compute`),
+`jobs/full-suite.toml` asks for two hours (2ecb4af), every full-tier study stays, and the
+tests are to be cleaned up later. Until then `CODE.md`'s rule that the suite fit
+`amddebugq`'s hour is withdrawn.

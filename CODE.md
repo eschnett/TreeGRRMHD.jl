@@ -7153,8 +7153,11 @@ finest curved runs, the 1000-step uniform flows, the vertex metric's and
 the magnetized star's convergence studies); `threaded` also the
 `@serial_tier` ones (the 1D studies); `mpi` runs `test/mpi_tests.jl` alone. The rules for a new testset are in
 `CLAUDE.md`, "Conventions". At its end the suite prints each file's wall time, longest
-first, and the MPI workload's own (`the MPI workload took …`): the full suite on Symmetry
-has to fit `amddebugq`'s hour three ways side by side, and these say where to cut.
+first, and the MPI workload's own (`the MPI workload took …`), which say where the time
+goes. The full suite runs three ways side by side in two hours, in Symmetry's `amdq` or
+Trillium's `compute` (`jobs/full-suite.toml`): every full-tier study is kept, and cutting
+the suite's time is left for a later clean-up of the tests ([HISTORY.md, "The test
+suite"](HISTORY.md#the-test-suite)).
 
 - `test/prerequisite_tests.jl`: the names the scheme calls, the IMEX
   contract, and a probe per upstream ID still waiting ([Requests still
