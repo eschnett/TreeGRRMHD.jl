@@ -35,8 +35,9 @@ The package's documents, and what goes in each:
   fixed, the release history, the suite's sizes and timings over time,
   and the implementation plan the package was built by, step by step
   ("The steps of the plan").
-- **`PLAN.md`**, only while a plan is under way (none is now; the
-  neutrinos' plan, steps 16–22, is in `HISTORY.md`): the work breakdown,
+- **`PLAN.md`**, only while a plan is under way (now the multi-patch
+  plan, every set on every patch, steps 23–32; the earlier plans, steps
+  0–22, are in `HISTORY.md`): the work breakdown,
   step by step, for the agents that implement it. When its last rung is done
   its steps move to `HISTORY.md` and the file is deleted.
 
@@ -299,6 +300,8 @@ The sharp edges, each explained in `CODE.md`, "Sharp edges":
   `gather_state!`, and nothing settles a state before reading it; a
   potential's hook must be a `DirichletBoundary`, whose rate is known.
 - Masks branch, never multiply.
+- A kernel takes `(geom, patches)` beside `origins` and `spacings` and asks
+  `point_position`; a weight or rate over the mesh reads `geometry_spacing`.
 - An adapter is a snapshot of its producer's prepared state.
 - A kernel's sum over directions is written out, not `sum(ntuple(… Val(j) …))`.
 - A script picks the integrator's partition from the state's array type.
@@ -375,7 +378,9 @@ Tests (`CODE.md`, "Tests"):
   test patterns this package inherits), `~/src/jl/TreeGeneralizedHarmonic`
   (the spacetime; its `CODE.md` and `notes/` for the formulation),
   `~/src/jl/EntropyEOS` (EOS and con2prim), `~/src/jl/SpacetimeMetrics`
-  (analytic backgrounds), `~/src/jl/IMEXRungeKutta` (the time integrator;
+  (analytic backgrounds), `~/src/jl/TreeMultiPatch` (the layouts of a
+  forest of patches, their maps and atlases; a dependency since step 23),
+  `~/src/jl/IMEXRungeKutta` (the time integrator;
   its `CODE.md` is the IMEX design; built in its own repository as the
   plan's steps 4a–4c, and like the others not edited from here).
   `~/src/jl/Con2Prim` is an abandoned prototype; do not depend on it.

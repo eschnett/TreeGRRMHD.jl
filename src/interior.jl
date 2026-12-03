@@ -84,12 +84,14 @@ interior_target(hole::HoleInterior, case; eos=case.eos) = InteriorTarget(hole, c
 end
 
 @kernel function interior_cells_kernel!(uU, fields, eos, provider, hole, t, @Const(origins),
-                                        @Const(spacings), ::Val{D}) where {D}
+                                        @Const(spacings), geom, patches,
+                                        ::Val{D}) where {D}
     I = @index(Global, NTuple)                       # local, owned
     b = I[D + 1]
     n = ntuple(e -> I[e], Val(D))
     h = @inbounds spacings[b]
-    xc = point_x(@inbounds(origins[b]), h, n, Val(cell_staggers(Val(D))))
+    xc = point_position(geom, patches, @inbounds(origins[b]), h, n,
+                        Val(cell_staggers(Val(D))), b)
     if in_hole(hole, xc)
         acc = cell_average(fields, eos, provider, xc, oftype(h, t), h, Val(D))
         @inbounds for v in 1:NU
@@ -99,13 +101,14 @@ end
 end
 
 @kernel function interior_points_kernel!(uA, potential, hole, t, @Const(origins),
-                                         @Const(spacings), ::Val{D}, ::Val{C},
+                                         @Const(spacings), geom, patches, ::Val{D},
+                                         ::Val{C},
                                          ::Val{j}) where {D,C,j}
     I = @index(Global, NTuple)                       # local, owned
     b = I[D + 1]
     n = ntuple(e -> I[e], Val(D))
     h = @inbounds spacings[b]
-    x = point_x(@inbounds(origins[b]), h, n, Val(C))
+    x = point_position(geom, patches, @inbounds(origins[b]), h, n, Val(C), b)
     if in_hole(hole, x)
         A, Φ̃ = potential(x, oftype(h, t))
         @inbounds uA[n..., 1, b] = j ≤ 3 ? A[j] : Φ̃
@@ -124,11 +127,13 @@ function paste_interior!(u, p::MHDProblem{T,D}, t) where {T,D}
     it = p.interior
     sets = p.sets
     map_blocks!(interior_cells_kernel!, sets[SEG_U], statearray(u, sets, SEG_U), it.fields, it.eos,
-                it.provider, it.hole, T(t), p.origins, p.spacings, Val(D))
+                it.provider, it.hole, T(t), p.origins, p.spacings, p.geometry, p.patches,
+                Val(D))
     for i in SEG_A:SEG_Φ
         s = sets[i]
         map_blocks!(interior_points_kernel!, s, statearray(u, sets, i), it.potential, it.hole,
-                    T(t), p.origins, p.spacings, Val(D), Val(staggers(s)), Val(i - SEG_A + 1))
+                    T(t), p.origins, p.spacings, p.geometry, p.patches, Val(D),
+                    Val(staggers(s)), Val(i - SEG_A + 1))
     end
     return u
 end

@@ -32,7 +32,9 @@ neutrinos' (steps 16–22):
 - step 19 — coupling to the matter (rungs 8e, 8f);
 - step 20 — the star with neutrinos (rung 8g);
 - step 21 — neutrinos on MPI ranks;
-- step 22 — review pass.
+- step 22 — review pass;
+- steps 23–32 — the multi-patch domains, `PLAN.md`'s current plan, rung by rung (P0–P7 of
+  `CODE.md`'s "Every patch: the ladder"); step 23 — the geometry provider (P0).
 
 The "rungs" are those of `CODE.md`'s "Validation ladder". The upstream
 items `AMR-n`, `EOS-n`, `GH-n` and `SM-n` are those of `PLAN.md`, "Upstream
@@ -6454,6 +6456,110 @@ for both, the cube-only design's part of it marked. His answers to the six choic
   and whether they are stored or recomputed in each kernel, which is a measurement ("Open
   questions").
 
+**2026-12-02, every patch (Erik).** Later the same day Erik chose the every-patch design and
+asked for it to be built. His answers:
+
+- **Every set on every patch.** The cube-only design is set aside, and with it its request
+  AMR-15, a field set on some of a forest's patches, which is withdrawn; GH-11 keeps only
+  what every patch needs. What the cube-only design was, so that it need not be rebuilt
+  from the edits a third time (its full text is `CODE.md` at commit `85b80c8`, "Multi-patch:
+  the cube only (proposed)"): the matter, `𝔈`, `A` and `Φ̃` on patch 1 alone, through
+  AMR-15, by the brick's scheme with no kernel changed; the cube's glued faces outer faces
+  to those sets, under the case's Dirichlet atmosphere and a conducting wall to the fields;
+  the vertex metric on the cube, extrapolated cubically four planes beyond its faces from
+  TreeGH's owned vertices; `ADMMatter` zero in the shells, so that TreeGH saw `T_ab = 0`
+  there; and rungs M1 (the cube alone against the brick, bit for bit), M2 (the
+  extrapolated metric's smoothness and the budget through the cube's faces) and M3 (the
+  coupled star on a ball). Why it was set aside: nothing beyond the cube — no ejecta, no
+  field, no magnetosphere, no neutrino luminosity at a distance — and matter reaching a
+  face left the run, TreeGH's source with it; and none of its own work (AMR-15, the
+  extrapolation, the adapter's zero) would have been used by the every-patch design, so
+  the cube first and the shells later would have cost both.
+- **The geometry from the mapped vertices**: chords, half the diagonals' cross product, the
+  trilinear cell. Set aside: TreeMultiPatch's `patch_frame`, the map's derivatives at each
+  face's and cell's centre, the curved cells' areas and volumes to `O(h²)`, with which the
+  six areas of a cell do not sum to zero, and a uniform state and a uniform field are held
+  only to truncation error.
+- **AMR-16's shape stays open**, (proposed) in `CODE.md`.
+- **This session builds rungs P0–P3**, the ones that need nothing upstream, as `PLAN.md`'s
+  steps 23–27.
+
+Two facts were found while writing the plan, and `CODE.md` corrected. **TreeMultiPatch is not
+in the General registry** (0.1.2; `CODE.md` had said it was): it comes by URL in
+`[sources]` until its plan's M3. And a check of what TreeAMR 0.3.3 builds, with this
+package's own operators on `PolarAnnulus(1, 2, (4, 2))` and `SevenPatchBall(1, 4, (2, 1))`
+at `N = 8`, every set filled with ones and unified: on the annulus every centering builds
+under `:copy`; on the ball every `G = 3` set is refused under `:copy` at the patch corners,
+and every set builds under `:interpolate`, the edge and face sets and the `G = 0` flux
+sets' `UnifySchedule`s included, although at a glue that exchanges two axes it then takes
+member `e` across for member `e`. So rung P3 needs nothing upstream after all, claiming
+nothing at a glue, and AMR-16 gained a line: a lone member is refused there. Erik asked
+which upstream items should come first; the answer, recorded in `PLAN.md`'s "Upstream
+requirements", is none before step 23, and AMR-16 and MP-1 before step 28 (P4).
+
+**2026-12-02, step 23: the geometry provider (rung P0).** Built: TreeMultiPatch a
+dependency, by URL in `[sources]` of `Project.toml` and `test/Project.toml` (`[compat]`
+`0.1.2`); `src/geometry.jl` with `Cartesian()` and `Mapped(layout, s₀)`; the `layout`
+keyword on `mhd_fields` (with `glue`), both `MHDProblem` forms and `rebuild`, `MHDCase`,
+`VertexMetricSet` and `OpticalDepth`; every kernel that read a block's corner or spacing
+taking `(geom, patches)` beside them and asking `point_position` (the face fluxes, the
+matter's right-hand side, the curl, the EMF, the potentials' and the gauge's right-hand
+sides, the charge, the light speed, the wall rates, the stage solve, both limiters' and the
+two-phase recovery's first pass, the ghost cells' `P`, the initial cell averages and
+potentials, the interior, `SampledADM`, `VertexMetric`'s gradient, M0's four kernels and the
+optical depth's sweep); the volume weights and rates through `geometry_spacing`.
+
+Measured, the claim of P0 (`bin/bitwise_compare.jl`, written for it): against `main` before
+the step (6c692ba, the code of df143d6), Balsara 1 (1D, PPM, 200 cells), the rotor (2D, MC,
+64²), the Cowling star with the vertex metric (3D, two levels, `N = 10`) and the star with
+M0's gray neutrinos, their optical depth and feedback (the same mesh): `du` after one
+right-hand side and the state after 5, 4, 3 and 5 steps equal to the bit, 2812, 58912,
+957504 and 1341504 numbers; a right-hand side allocates the same bytes on both trees
+(183200, 285696, 4361296 and 4989104, KernelAbstractions' CPU launches). Measured on
+Trillium (tri0634, AMD EPYC 9655, Julia 1.13.4, job 3006520), Symmetry's AMD nodes being
+all taken that evening, and the same on the laptop (aarch64). On a
+layout every launch captures the two arguments more, about 600 bytes a launch on the CPU
+(on the laptop, the field loop's right-hand side, 8 blocks of 8²: 243552 bytes against the
+brick's 228464, of which 4160 are TreeAMR's `unify!(du)` across a glue); the kernels
+themselves allocate nothing, and the queries are allocation-free (a test).
+
+Found while testing P0 under `AffineBox`, a periodic brick as one self-glued patch:
+
+- **The primary of a wrap's corner.** Where a point's copies across the wrap differ, as
+  they do in a metric that is not periodic (Kerr-Schild), the point where `2ᴰ` copies meet
+  takes another copy as its unified value across a self-glued patch than across a periodic
+  brick (in 3D the copies are equal on both, the unified value one of them in each; on a
+  brick the copy at the high corner). Not a difference of this package's; the test holds
+  every copy's tendency before `unify!(du)` there, and the unified `du` where the copies
+  agree.
+- **AMR-20.** TreeAMR 0.3.3 leaves the ghosts beyond three glued faces at once unfilled
+  under `glue = :copy`, neither filling nor refusing them: `NaN` in the vertex metric
+  `Mv` at the wrapped patch's eight corners, 8 × 4³ points of 16 variables, which the
+  eight owned corner cells' metric gradient reads, falling back to the multilinear
+  interpolant. Asked as AMR-20, wanted; the test leaves those out and counts them.
+
+Proposed by step 23 (each **(proposed)** in `CODE.md`):
+
+- **`Mapped`'s queries on a non-affine patch return `NaN` until P1**, and every constructor
+  that takes a layout refuses a forest with a block on one (`check_geometry`), rather than
+  computing positions or Jacobians there now: the plan gives those to step 24, with its
+  tests.
+- **One `s₀` for a layout**: the scale of its affine patches, which must all share it
+  (`layout_scale` refuses otherwise), so that `J = I` on every affine patch.
+- **P0 runs on forests that glue every face**: an outer face is refused, since its hooks
+  would read TreeAMR's logical positions (step 24) and the outer faces of a forest of patches
+  are step 26's. `outer_faces` on a forest of patches is written already, a face outer where
+  `neighbor_keys` finds no block across it, every entry `false` under the refusal; step 26
+  adds `kinked_faces`.
+- **A case on a layout**: `MHDCase(…; layout)` and `MHDCase(case; layout)`; `evolve!`
+  builds `layout_forest`, the case's roots and extents do not make the mesh, `periodic =
+  true` says the case has no hooks, and `refine`, `maxlevel > 0`, `checkpoint` and
+  `restart` are refused with a layout until P5.
+- **Neutrinos on a layout are refused until P7**: M0 needs outer faces.
+- **The queries' form** `(geom, patches, o, h, n, Val(C), b)`, `patches` a kernel argument
+  of its own beside `geom` (`nothing` on a brick), as `PLAN.md` asked, rather than a
+  provider that carries the device array; in P0 the kernels ask for positions only.
+
 ## Validation ladder
 
 **2026-10-14, step 5 — The staggered scheme in 1D: smooth problems (rung 1a).**
@@ -8043,3 +8149,18 @@ at step 22 are the checks added with the rule: `unified_tests.jl`'s 12 (48 s), t
 prerequisite names, the split interior count and the MPI workload's `unified=` lines. The
 MPI workload took 253–293 s. The measurements `unified_tests.jl` prints are the laptop's bit
 for bit.
+
+**2026-12-02, step 23.** At 83eff23 (the geometry provider, rung P0; tested as 5b30b7c, the
+same tree under its first message): **39026 tests, every run passing whole** with the
+tables, on Trillium (job 3006909 on tri0198, AMD EPYC 9655,
+`debug`, Julia 1.13.4; Symmetry's AMD nodes were all taken that evening, and Erik asked for
+another cluster) — 29m47s at one thread, 23m54s at four, 35m57s with `--check-bounds=yes`,
+and the clean-checkout check 23m33s at four threads, side by side on one node. The 67 tests
+more than on 2026-12-01 are `test/geometry_tests.jl`'s (99 s at one thread, 142 s with bounds
+checks); its log names `waiting: AMR-20`. The MPI workload took 179 s. The first try (job
+3006520) found one failure, `m0_tests.jl` calling `m0_state` with the signature of before the
+step (fixed in 83eff23), and showed that on Trillium `Pkg.test` cannot run in a job, whose
+depot is read-only (it takes a lock beside an installed package): the clean-checkout check is
+there the commit's `git archive`, instantiated afresh without a `Manifest.toml` on a login
+node (General and the `[sources]` URLs, TreeMultiPatch from GitHub), and its test
+environment, `test/Project.toml` with the package, run by `test/runtests.jl` in the job.

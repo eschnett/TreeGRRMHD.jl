@@ -46,7 +46,8 @@
     return (hi - lo) / h
 end
 
-@kernel function curl_kernel!(Bd, @Const(Aa), @Const(Ab), @Const(spacings), 𝔅̄d, ::Val{D},
+@kernel function curl_kernel!(Bd, @Const(Aa), @Const(Ab), @Const(spacings), geom, patches,
+                              𝔅̄d, ::Val{D},
                               ::Val{d}, ::Val{GB}, ::Val{GAa}, ::Val{GAb}) where {D,d,GB,GAa,GAb}
     I = @index(Global, NTuple)                       # stored: `stored = true`
     b = I[D + 1]
@@ -61,19 +62,25 @@ end
 end
 
 """
-    curl_A!(f::MHDFields, 𝔅̄, spacings; workgroupsize = nothing)
+    curl_A!(f::MHDFields, 𝔅̄, spacings, geom = Cartesian(), patches = nothing;
+            workgroupsize = nothing)
 
 `𝔅ᵈ = [dij] ∂ᵢ A_j + 𝔅̄ᵈ` on every **stored** face of `f.B[d]`, `d = 1:3`,
 from the ghost-filled `f.A` (the shared planes and the ghosts included), with
 the constant densitized background `𝔅̄::SVector{3}` (see the top of
-`src/curl.jl`). `spacings` is the per-block spacing on the sets' backend; `workgroupsize`
-is the problem's ([`MHDProblem`](@ref)).
+`src/curl.jl`). `spacings` is the per-block spacing on the sets' backend, `geom` and
+`patches` the problem's geometry provider and per-block patches (step 23; the curl of
+the circulations involves no map, and from rung P1 the background adds `𝐒_a · 𝔅̄`),
+`workgroupsize` the problem's ([`MHDProblem`](@ref)).
 """
-function curl_A!(f::MHDFields{D}, 𝔅̄::SVector{3}, spacings; workgroupsize=nothing) where {D}
+function curl_A!(f::MHDFields{D}, 𝔅̄::SVector{3}, spacings, geom=Cartesian(),
+                 patches=nothing;
+                 workgroupsize=nothing) where {D}
     ntuple(Val(3)) do d
         a, b = mod1(d + 1, 3), mod1(d + 2, 3)
         Bd = f.B[d]
-        map_blocks!(curl_kernel!, Bd, Bd.work, f.A[a].work, f.A[b].work, spacings, 𝔅̄[d],
+        map_blocks!(curl_kernel!, Bd, Bd.work, f.A[a].work, f.A[b].work, spacings, geom,
+                    patches, 𝔅̄[d],
                     Val(D), Val(d), Val(Bd.G), Val(f.A[a].G), Val(f.A[b].G); stored=true,
                     workgroupsize)
         nothing

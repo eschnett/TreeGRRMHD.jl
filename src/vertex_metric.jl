@@ -44,7 +44,8 @@ PointValue widths are even ("Metric at cells, faces and edges" in `CODE.md`).
 default_ops_M() = Operators(; prolongation=6, restriction=6)
 
 """
-    VertexMetricSet(T, forest; boundary, G = 4, ops = default_ops_M(), backend = CPU())
+    VertexMetricSet(T, forest; boundary, G = 4, ops = default_ops_M(), backend = CPU(),
+                    layout = nothing)
 
 The vertex metric set `Mv` of the coupling contract, on the matter's `forest`
 ("Metric at cells, faces and edges" in `CODE.md`; step 10, round 2): 16
@@ -60,18 +61,24 @@ with [`vertex_metric!`](@ref), which returns the provider the kernels read.
   a periodic forest. It has no default: what a producer's metric is beyond
   the domain is the case's to say.
 - `D = 3` only: the coupling is three-dimensional.
+- **`layout`** *(step 23)*: `nothing` for a brick, or the TreeMultiPatch layout whose
+  forest `forest` is; the per-block origins and spacings are then its geometry
+  provider's ([`GeometryProvider`](@ref)), physical on an affine patch.
 """
-struct VertexMetricSet{FS,SC,OP,OR,SP,BC}
+struct VertexMetricSet{FS,SC,OP,OR,SP,BC,GE,PA}
     M::FS
     schedule::SC
     ops::OP
     origins::OR                    # per block, on the set's backend
     spacings::SP
     boundary::BC                   # a coordinate provider, or `nothing`
+    geometry::GE                   # the geometry provider, `Cartesian()` on a brick (step 23)
+    patches::PA                    # per block its patch, `nothing` on a brick
 end
 
 function VertexMetricSet(::Type{T}, forest::Forest{D}; boundary, G::Integer=4,
-                         ops::Operators=default_ops_M(), backend=CPU()) where {T,D}
+                         ops::Operators=default_ops_M(), backend=CPU(),
+                         layout=nothing) where {T,D}
     D == 3 || throw(ArgumentError(
         "the vertex metric set is three-dimensional (the coupling is D = 3), got D = $D."))
     G ≥ 4 || throw(ArgumentError(
@@ -85,7 +92,9 @@ function VertexMetricSet(::Type{T}, forest::Forest{D}; boundary, G::Integer=4,
         "boundary is the metric at the outer faces, a provider evaluated at coordinates " *
         "(the case's own, e.g. Analytic(m)), or nothing on a periodic forest; got " *
         "$(typeof(boundary))."))
-    if boundary === nothing && !all(forest.periodic)
+    geom = geometry(T, layout)
+    check_geometry(geom, forest)
+    if boundary === nothing && geom isa Cartesian && !all(forest.periodic)
         throw(ArgumentError(
             "the forest is not periodic in every dimension ($(forest.periodic)) but the " *
             "vertex metric set has no boundary: its ghosts beyond the outer faces would " *
@@ -93,10 +102,10 @@ function VertexMetricSet(::Type{T}, forest::Forest{D}; boundary, G::Integer=4,
     end
     M = FieldSet{T}(forest, NM; G=G, centering=vertexcentered(3), backend=backend)
     M.work .= T(NaN)
-    schedule = GhostSchedule(M, ops)
-    origins = to_backend(backend, block_corners(forest, T))
-    spacings = to_backend(backend, block_spacings(forest, T))
-    return VertexMetricSet(M, schedule, ops, origins, spacings, boundary)
+    schedule = GhostSchedule(M, ops; atlas=layout)
+    origins, spacings, patches = block_geometry(geom, forest, T, backend)
+    return VertexMetricSet(M, schedule, ops, origins, spacings, boundary,
+                           geometry_on(backend, geom), patches)
 end
 
 """
@@ -112,9 +121,10 @@ function rebuild(vm::VertexMetricSet)
     vm.M.work .= T(NaN)
     backend = get_backend(vm.M.work)
     forest = vm.M.forest
-    return VertexMetricSet(vm.M, GhostSchedule(vm.M, vm.ops), vm.ops,
-                           to_backend(backend, block_corners(forest, T)),
-                           to_backend(backend, block_spacings(forest, T)), vm.boundary)
+    origins, spacings, patches = block_geometry(vm.geometry, forest, T, backend)
+    return VertexMetricSet(vm.M,
+                           GhostSchedule(vm.M, vm.ops; atlas=geometry_layout(vm.geometry)),
+                           vm.ops, origins, spacings, vm.boundary, vm.geometry, patches)
 end
 
 """
@@ -195,18 +205,21 @@ before TreeGH is loaded, and GH-1's reference in step 11 (step 10, round 2).
 `α`, `β`, `γ` are the analytic provider's to the bit; `K` is exact, so that
 what a comparison measures is this package's interpolation.
 """
-struct SampledADM{M,O,H,T}
+struct SampledADM{M,O,H,T,GE,PA}
     metric::M
     origins::O
     spacings::H
     t::T
+    geometry::GE
+    patches::PA
 end
 
 SampledADM(metric::SpacetimeMetrics.AbstractMetric, vm::VertexMetricSet, t) =
-    SampledADM(metric, vm.origins, vm.spacings, eltype(vm.M.work)(t))
+    SampledADM(metric, vm.origins, vm.spacings, eltype(vm.M.work)(t), vm.geometry,
+               vm.patches)
 
-struct SampledADMAt{M,O,H,T}
-    s::SampledADM{M,O,H,T}
+struct SampledADMAt{M,O,H,T,GE,PA}
+    s::SampledADM{M,O,H,T,GE,PA}
 end
 
 function (s::SampledADM)(fs::FieldSet)
@@ -218,11 +231,13 @@ end
 
 Adapt.adapt_structure(to, a::SampledADMAt) =
     SampledADMAt(SampledADM(a.s.metric, Adapt.adapt(to, a.s.origins),
-                            Adapt.adapt(to, a.s.spacings), a.s.t))
+                            Adapt.adapt(to, a.s.spacings), a.s.t, a.s.geometry,
+                            Adapt.adapt(to, a.s.patches)))
 
 @inline function (a::SampledADMAt)(n::NTuple{3,Int}, b)
     s = a.s
-    x = point_x(@inbounds(s.origins[b]), @inbounds(s.spacings[b]), n, Val((1, 1, 1)))
+    x = point_position(s.geometry, s.patches, @inbounds(s.origins[b]),
+                       @inbounds(s.spacings[b]), n, Val((1, 1, 1)), b)
     p = SVector(s.t, x[1], x[2], x[3])
     α, β, γ = SpacetimeMetrics.adm_decompose(s.metric, p)
     g, sdg = SpacetimeMetrics.dmetric(s.metric, p)
@@ -258,17 +273,21 @@ staggers and local index ("Metric at cells, faces and edges" in `CODE.md`).
 (`point_metric(prov, t, x)`) refuse it: the initial data, the boundary hooks
 and the interior take the case's own provider.
 """
-struct VertexMetric{W,SP} <: MetricProvider
+struct VertexMetric{W,SP,GE,PA} <: MetricProvider
     w::W                           # `Mv`'s working array
     spacings::SP                   # per block
     G::NTuple{3,Int}
+    geometry::GE                   # the set's geometry provider (step 23)
+    patches::PA                    # per block its patch, `nothing` on a brick
 end
 
 VertexMetric(vm::VertexMetricSet) =
-    VertexMetric(vm.M.work, vm.spacings, ntuple(e -> Int(vm.M.G[e]), 3))
+    VertexMetric(vm.M.work, vm.spacings, ntuple(e -> Int(vm.M.G[e]), 3), vm.geometry,
+                 vm.patches)
 
 Adapt.adapt_structure(to, p::VertexMetric) =
-    VertexMetric(Adapt.adapt(to, p.w), Adapt.adapt(to, p.spacings), p.G)
+    VertexMetric(Adapt.adapt(to, p.w), Adapt.adapt(to, p.spacings), p.G, p.geometry,
+                 Adapt.adapt(to, p.patches))
 
 # --- the interpolation --------------------------------------------------------------
 

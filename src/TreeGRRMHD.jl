@@ -83,6 +83,7 @@ import EntropyEOS
 import IMEXRungeKutta as IRK
 import SpacetimeMetrics
 import TreeIOHDF5
+import TreeMultiPatch
 
 # Devices
 export hostcopy
@@ -95,6 +96,10 @@ export NU, NP, NPRIM
 # The conversions
 export primitive_state, prim2con, con2prim_hydro, con2prim_ideal, guesses, cold_guesses,
        atmosphere_prim
+# The geometry provider (step 23; "The mapped patch" in `CODE.md`)
+export GeometryProvider, Cartesian, Mapped
+public geometry_on, layout_scale, point_position, edge_chord, face_area, cell_volume,
+       jacobian, inverse_jacobian, jacobian_det, handedness
 # The metric providers
 export MetricProvider, Flat, Analytic, MetricGradient, point_metric, metric_gradient
 # The vertex metric of the coupling contract (step 10, round 2)
@@ -178,6 +183,7 @@ include("variables.jl")
 include("prim2con.jl")
 include("con2prim.jl")
 include("metric.jl")
+include("geometry.jl")
 include("tov.jl")
 include("tov_table.jl")
 include("tov_pulsation.jl")

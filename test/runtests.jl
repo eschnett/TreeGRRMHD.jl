@@ -102,6 +102,11 @@ else
     # TreeAMR's rule of 2026-12-01: every state is unified, the prescribed walls' `du` is
     # the hook's rate, a regrid's state is the fill's. Uses `refinement_meshes.jl`'s `RF`.
     timed_include("unified_tests.jl")
+    # Step 23, rung P0: the geometry provider changes nothing — a brick under a one-patch
+    # affine atlas (`helpers/affine_box.jl`, a layout for the tests only) is the brick.
+    # Uses `recovery_states.jl`'s `rec_allocations`.
+    timed_include("helpers/affine_box.jl")
+    timed_include("geometry_tests.jl")
     # Step 9: analytic curved backgrounds — the Wald solution and the magnetized Bondi
     # flow on a Kerr-Schild hole, with its interior.
     timed_include("curved_tests.jl")

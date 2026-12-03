@@ -19,7 +19,8 @@
 """
     MHDCase(T, Val(D); fields, potential, eos, opts = Con2PrimOptions{T}(), proj, pol,
             model, provider = Flat(), 𝔅̄ = 0, periodic, extents, roots, interior = nothing,
-            static_potential = false, gauge_damping = nothing)
+            static_potential = false, gauge_damping = nothing, layout = nothing)
+    MHDCase(case::MHDCase; layout)
 
 A problem, as data:
 
@@ -43,7 +44,14 @@ A problem, as data:
   a potential growing in time needs under IMEX;
 - `gauge_damping`: the case's own `ξ`, or `nothing` for [`default_ξ`](@ref)'s
   `16/L` — a static potential with `Φ̃ ≠ 0` is a stationary solution of the
-  damped gauge only at `ξ = 0` (step 9, round 4).
+  damped gauge only at `ξ = 0` (step 9, round 4);
+- `layout` *(step 23)*: `nothing`, a brick of `roots` over `extents`, or a TreeMultiPatch
+  layout, whose forest [`evolve!`](@ref) builds (`layout_forest`) and whose geometry
+  every kernel reads ([`GeometryProvider`](@ref)). On a layout the case's `roots` and
+  `extents` do not make the mesh (the extents still set [`default_ξ`](@ref)), and
+  `periodic` says only whether the case has Dirichlet hooks (`true`: none, the layout
+  glues every face; "On a forest of patches" in `CODE.md`).
+  `MHDCase(case; layout)` is `case` on `layout`.
 
 Both callbacks become kernel arguments, so they must capture `isbits` values
 only. Where `fields` is an exact solution at every `t`, it is also the
@@ -52,7 +60,7 @@ dimension is given Dirichlet boundaries from the same two callbacks
 ([`case_boundary`](@ref), [`DirichletBoundary`](@ref); step 6), so there
 they must also be the solution outside the box for as long as the run lasts.
 """
-struct MHDCase{T,D,FL,PT,EOS,OPT,PRJ,POL,MOD,MET,IN}
+struct MHDCase{T,D,FL,PT,EOS,OPT,PRJ,POL,MOD,MET,IN,LA}
     fields::FL
     potential::PT
     eos::EOS
@@ -68,12 +76,17 @@ struct MHDCase{T,D,FL,PT,EOS,OPT,PRJ,POL,MOD,MET,IN}
     interior::IN
     static_potential::Bool
     gauge_damping::Union{Nothing,T}
+    layout::LA                   # `nothing` (a brick) or a TreeMultiPatch layout (step 23)
 end
 
 function MHDCase(::Type{T}, ::Val{D}; fields, potential, eos, opts=nothing, proj, pol,
                  model::Conductivity, provider::MetricProvider=Flat(), 𝔅̄=nothing,
                  periodic, extents, roots, interior=nothing,
-                 static_potential::Bool=false, gauge_damping=nothing) where {T,D}
+                 static_potential::Bool=false, gauge_damping=nothing,
+                 layout=nothing) where {T,D}
+    layout === nothing || layout isa TreeMultiPatch.PatchLayout{D} || throw(ArgumentError(
+        "layout is `nothing` (a brick) or a $(D)-dimensional TreeMultiPatch layout, got " *
+        "$(typeof(layout))"))
     per = periodic isa Tuple ? ntuple(d -> Bool(periodic[d]), D) : ntuple(_ -> Bool(periodic), D)
     length(extents) == D || throw(ArgumentError(
         "a case needs one extent per dimension, got $(length(extents)) for D = $D."))
@@ -85,10 +98,16 @@ function MHDCase(::Type{T}, ::Val{D}; fields, potential, eos, opts=nothing, proj
     o = opts === nothing ? EntropyEOS.Con2PrimOptions{T}() : opts
     B̄ = 𝔅̄ === nothing ? zero(SVector{3,T}) : SVector{3,T}(𝔅̄)
     return MHDCase{T,D,typeof(fields),typeof(potential),typeof(eos),typeof(o),typeof(proj),
-                   typeof(pol),typeof(model),typeof(provider),typeof(interior)}(
+                   typeof(pol),typeof(model),typeof(provider),typeof(interior),typeof(layout)}(
         fields, potential, eos, o, proj, pol, model, provider, B̄, per, ext, rs, interior,
-        static_potential, gauge_damping === nothing ? nothing : T(gauge_damping))
+        static_potential, gauge_damping === nothing ? nothing : T(gauge_damping), layout)
 end
+
+MHDCase(c::MHDCase{T,D}; layout) where {T,D} =
+    MHDCase(T, Val(D); fields=c.fields, potential=c.potential, eos=c.eos, opts=c.opts,
+            proj=c.proj, pol=c.pol, model=c.model, provider=c.provider, 𝔅̄=c.𝔅̄,
+            periodic=c.periodic, extents=c.extents, roots=c.roots, interior=c.interior,
+            static_potential=c.static_potential, gauge_damping=c.gauge_damping, layout)
 
 """
     recovery_options(eos, ρ_min) -> (; proj, pol)
@@ -157,12 +176,13 @@ end
 end
 
 @kernel function cell_average_kernel!(uU, fields, eos, provider, t, @Const(origins),
-                                      @Const(spacings), ::Val{D}) where {D}
+                                      @Const(spacings), geom, patches, ::Val{D}) where {D}
     I = @index(Global, NTuple)                       # local, owned
     b = I[D + 1]
     n = ntuple(e -> I[e], Val(D))
     h = @inbounds spacings[b]
-    xc = point_x(@inbounds(origins[b]), h, n, Val(cell_staggers(Val(D))))
+    xc = point_position(geom, patches, @inbounds(origins[b]), h, n,
+                        Val(cell_staggers(Val(D))), b)
     acc = cell_average(fields, eos, provider, xc, oftype(h, t), h, Val(D))
     @inbounds for v in 1:NU
         uU[n..., v, b] = acc[v]
@@ -170,12 +190,13 @@ end
 end
 
 @kernel function potential_kernel!(uA, potential, t, @Const(origins), @Const(spacings),
-                                   ::Val{D}, ::Val{C}, ::Val{j}) where {D,C,j}
+                                   geom, patches, ::Val{D}, ::Val{C},
+                                   ::Val{j}) where {D,C,j}
     I = @index(Global, NTuple)                       # local, owned
     b = I[D + 1]
     n = ntuple(e -> I[e], Val(D))
     h = @inbounds spacings[b]
-    x = point_x(@inbounds(origins[b]), h, n, Val(C))
+    x = point_position(geom, patches, @inbounds(origins[b]), h, n, Val(C), b)
     A, Φ̃ = potential(x, oftype(h, t))
     @inbounds uA[n..., 1, b] = j ≤ 3 ? A[j] : Φ̃
 end
@@ -194,14 +215,17 @@ function case_state!(u, p::MHDProblem{T,D}, case::MHDCase, t) where {T,D}
     sets = p.sets
     eos = eos_on(get_backend(sets[SEG_U].work), case.eos)
     map_blocks!(cell_average_kernel!, sets[SEG_U], statearray(u, sets, SEG_U), case.fields,
-                eos, case.provider, T(t), p.origins, p.spacings, Val(D))
+                eos, case.provider, T(t), p.origins, p.spacings, p.geometry, p.patches,
+                Val(D))
     for j in 1:3
         i = SEG_A + j - 1
         map_blocks!(potential_kernel!, sets[i], statearray(u, sets, i), case.potential, T(t),
-                    p.origins, p.spacings, Val(D), Val(staggers(sets[i])), Val(j))
+                    p.origins, p.spacings, p.geometry, p.patches, Val(D),
+                    Val(staggers(sets[i])), Val(j))
     end
     map_blocks!(potential_kernel!, sets[SEG_Φ], statearray(u, sets, SEG_Φ), case.potential,
-                T(t), p.origins, p.spacings, Val(D), Val(staggers(sets[SEG_Φ])), Val(4))
+                T(t), p.origins, p.spacings, p.geometry, p.patches, Val(D),
+                Val(staggers(sets[SEG_Φ])), Val(4))
     p.neutrinos === nothing || fill!(statearray(u, sets, SEG_NU), 0)   # no neutrinos yet
     # Every state is unified ("Every state is unified" in `CODE.md`): a coarse edge on a
     # coarse-fine face is the mean of its fine edges, not the potential at its own
@@ -434,13 +458,22 @@ unified ("Every state is unified" in `CODE.md`), so no copy is stale. *(Until
 function l1_errors(p::MHDProblem{T,D}, u, uref) where {T,D}
     diff = u .- uref
     forest = p.sets[SEG_U].forest
-    vol = prod(e -> forest.extents[e][2] - forest.extents[e][1], 1:D)
+    vol = domain_volume(p.geometry, p, forest)
     l1(i, v) = mesh_mapreduce(abs, +, zero(T), p.sets[i], stateview(diff, p.sets, i);
-                              vars=v, weight=key -> spacing(T, forest, key)^D,
+                              vars=v,
+                              weight=key -> geometry_spacing(p.geometry, T, forest, key)^D,
                               primaries=true) / T(vol)
     return (; U=ntuple(v -> l1(SEG_U, v), Val(NU)), A=ntuple(j -> l1(SEG_A + j - 1, 1), 3),
             Φ=l1(SEG_Φ, 1))
 end
+
+# The domain's volume: the brick's extents, or on a layout's forest the sum of its
+# owned cells' `hᴰ` (step 23; on an affine patch, the only kind rung P0 runs on).
+domain_volume(::Cartesian, p::MHDProblem{T,D}, forest) where {T,D} =
+    prod(e -> forest.extents[e][2] - forest.extents[e][1], 1:D)
+domain_volume(g::Mapped, p::MHDProblem{T,D}, forest) where {T,D} =
+    mesh_mapreduce(_ -> one(T), +, zero(T), p.sets[SEG_U]; vars=1,
+                   weight=key -> geometry_spacing(g, T, forest, key)^D)
 
 """
     central_density(p::MHDProblem, u, t; metric = p.provider) -> ρ
@@ -678,6 +711,13 @@ function evolve!(::Type{T}, case::MHDCase{T,D}, ::Val{D}; N::Integer, t_end, chu
     end
     checkpoint_every ≥ 1 || throw(ArgumentError(
         "checkpoint_every must be at least 1, got $checkpoint_every."))
+    layout = case.layout
+    layout === nothing || (refine === nothing && maxlevel == 0 && checkpoint === nothing &&
+                           restart === nothing) || throw(ArgumentError(
+        "a case on a layout runs on its unrefined forest without checkpoints until rung " *
+        "P5 (PLAN.md, step 29): only affine patches refine, and a checkpoint holds the " *
+        "layout in its recipe (CODE.md, \"Refinement on a ball\", \"Every patch: ranks, " *
+        "devices and checkpoints\")"))
     ξ = resolve_ξ(T, ξ, case)
     rs = roots isa Tuple ? ntuple(d -> Int(roots[d]), D) : ntuple(_ -> Int(roots), D)
     # What decides the numbers, which a restart must not change ("Checkpoints" in
@@ -697,9 +737,12 @@ function evolve!(::Type{T}, case::MHDCase{T,D}, ::Val{D}; N::Integer, t_end, chu
                           workgroupsize=workgroupsize, neutrinos=neutrinos)
     flagkw = (; refine_tol, coarsen_tol, maxlevel, ε, ε_g)
     if restart === nothing
-        forest = Forest{T}(rs; N=N, periodic=case.periodic, extents=case.extents, comm=comm)
+        forest = layout === nothing ?
+                 Forest{T}(rs; N=N, periodic=case.periodic, extents=case.extents,
+                           comm=comm) :
+                 TreeMultiPatch.layout_forest(T, layout; N=N, comm=comm)
         refine === nothing || refine(forest)
-        f = mhd_fields(T, forest; G=G, backend=backend)
+        f = mhd_fields(T, forest; G=G, backend=backend, layout=layout)
         passes = 0
         if maxlevel > 0
             passes = adapt_case!(f, case, () -> build(f); ops_U=ops_U, ops_A=ops_A,
@@ -828,7 +871,8 @@ function MHDProblem(f::MHDFields, case::MHDCase; limiter, ξ=nothing, interior=c
                       model=case.model, provider=case.provider, 𝔅̄=case.𝔅̄,
                       ξ=resolve_ξ(T, ξ, case), limiter=limiter,
                       boundary=case_boundary(case; eos),
-                      interior=interior_target(interior, case; eos), kw...)
+                      interior=interior_target(interior, case; eos), layout=case.layout,
+                      kw...)
 end
 
 """
