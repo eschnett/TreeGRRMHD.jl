@@ -6404,7 +6404,11 @@ The fields' half (step 25) adds `cell_face_areas` (a cell's six areas from its
 eight vertices, bit for bit `face_area`'s), `cell_field` (the cell's Cartesian
 field from its faces' fluxes), `edge_frame` (the electromotive force's frame at
 an edge) and `point_weight` (`|𝒥|`, the volume a point of a potential stands
-for). Every query is allocation-free and tested (`test/geometry_tests.jl`,
+for); and two that map a stencil's vertices once where face by face would map each
+up to four times, bit for bit the face-by-face numbers: `cell_geometry` (a cell's six
+areas, `s_p` and `V` from its eight vertices, which the charge reads) and
+`face_row_areas` (the row of faces a face-normal field is reconstructed from to an
+edge). Every query is allocation-free and tested (`test/geometry_tests.jl`,
 `test/mapped_cells_tests.jl`, `test/mapped_fields_tests.jl`). A kernel branches on `brick_block(g, patches,
 b)` — a compile-time `true` on `Cartesian`, `affine_patch` on `Mapped` —
 and takes the brick's arithmetic where it holds, so that the brick and an
@@ -6444,9 +6448,10 @@ them once after each regrid and keep them in field sets, some twenty
 numbers a cell (three areas and three chords, each a vector, and a volume).
 Which is faster is **(open)**: a measurement and not a choice of design, as
 it was for the analytic metric. Recomputed, a 3D right-hand side on a
-non-affine patch took 1.8 times the brick's on the laptop (a smoke
-measurement, [HISTORY.md, "Multi-patch domains"](HISTORY.md#multi-patch-domains));
-P5 measures it on the balls.
+non-affine patch took 1.7 times the brick's on the laptop with no field and 2.9
+times with one, most of the difference the electromotive force's stencil of
+faces (a smoke measurement on the wavy box, [HISTORY.md, "Multi-patch
+domains"](HISTORY.md#multi-patch-domains)); P5 measures it on the balls.
 
 **What rungs P0 and P1 run on** **(proposed)**: a layout's forest whose
 every face is glued (`check_geometry`, from the replicated forest). An
@@ -7240,7 +7245,8 @@ bit-identically to the host; "Precision and devices"):
   kernel asks at a point — on a non-affine patch the mesh's chords, areas and
   volumes from the mapped vertices, and `J`, `K` from `chart_jacobian` — with
   `brick_block`, `logical_light_cone`, and the fields' `cell_face_areas`,
-  `cell_field`, `edge_frame` and `point_weight` ("The mapped patch");
+  `cell_geometry`, `face_row_areas`, `cell_field`, `edge_frame` and `point_weight`
+  ("The mapped patch");
 - `src/vertex_metric.jl`: `VertexMetricSet(T, forest; boundary, layout)`, which
   holds `Mv`; `vertex_metric!(vm, adm, t)`, which fills it from any adapter
   in `ADMMetric`'s form and returns `VertexMetric`; `metric_fallbacks`;

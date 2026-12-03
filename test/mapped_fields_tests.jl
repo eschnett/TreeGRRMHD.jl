@@ -79,7 +79,10 @@ end
 
 @testset "A cell's field and a face's flux of a uniform field are exact on a wavy mesh: D=$D" for D in (2, 3)
     # Guards the geometry the fields read (step 25): `cell_face_areas` is `face_area`,
-    # face by face, bit for bit (the cell's field and the face's flux must use one area);
+    # face by face, bit for bit (the cell's field and the face's flux must use one area),
+    # and so are the queries that map a stencil's vertices once, `cell_geometry` (the
+    # charge's areas, `s_p` and `V`) and `face_row_areas` (the electromotive force's
+    # stencil of faces);
     # the cell's field from the inverse of its mean face areas (`cell_field`) is a
     # uniform field's to rounding, and `J 𝔅̄/𝒥` to `O(h²)`; and the initial potential, the
     # case's `A` at the straight edge's midpoint contracted with its chord, gives every
@@ -120,6 +123,15 @@ end
         S = MF.cell_face_areas(g, pa, os[b], hs[b], n, b)
         Sq = MF.face_areas_by_query(g, pa, os[b], hs[b], n, b)
         @test S === Sq
+        @test MF.cell_geometry(g, pa, os[b], hs[b], n, b) ===
+              MF.cell_geometry_by_query(g, pa, os[b], hs[b], n, b)
+        for j in 1:3, (e, f) in ((mod1(j + 2, 3), mod1(j + 1, 3)),
+                                 (mod1(j + 1, 3), mod1(j + 2, 3))), r in (1, 2)
+            e ≤ D || continue
+            @test MF.face_row_areas(g, pa, os[b], hs[b], n, Val(e), Val(f), Val(r), b) ===
+                  MF.face_row_areas_by_query(g, pa, os[b], hs[b], n, Val(e), Val(f), Val(r),
+                                             b)
+        end
         𝔅̄ = SVector(ntuple(a -> sum((S[a][1] + S[a][2]) .* 𝔅₀) / 2, 3))
         B = MF.cell_field(g, pa, os[b], hs[b], n, b, 𝔅̄)
         cellerr = max(cellerr, maximum(abs, B - 𝔅₀))
@@ -135,6 +147,9 @@ end
     n, b = ntuple(e -> e + 1, D), 1
     @test rec_allocations(MF.cell_field, g, pa, os[b], hs[b], n, b, 𝔅₀) == 0
     @test rec_allocations(MF.cell_face_areas, g, pa, os[b], hs[b], n, b) == 0
+    @test rec_allocations(MF.cell_geometry, g, pa, os[b], hs[b], n, b) == 0
+    @test rec_allocations(MF.face_row_areas, g, pa, os[b], hs[b], n, Val(min(D, 2)),
+                          Val(1), Val(2), b) == 0
 end
 
 # A uniform ideal state with a uniform field: the background `𝔅̄`, the flow `v`, `E = −v ×

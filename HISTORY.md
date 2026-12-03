@@ -6766,6 +6766,65 @@ uniform state and brick, and the waves and the tube in 2D and 3D, in the full ti
 laptop (one thread, compilation included): 4.2, 6.2, 3.9, 59.5 and 10.3 s in every tier
 (84 s), and 112, 10.5, 108, 255, 58 and 235 s more in the full (13 min).
 
+**The cost, found after the suite on Trillium** (`test/mapped_cells_tests.jl`, whose
+runs have `B = E = 0`, went from 419 to 850 s at one thread, the suite from 37 to 58
+min). A right-hand side on the laptop (one thread, the best of 21 after warm-up, 2 × 2
+roots of `N = 8`, PPM, a boosted Minkowski metric, the sound wave, with a field the
+background `(0.3, −0.2, 0.25)` and a sinusoidal potential), the brick against the wavy
+box (`ε = 0.04`), in ms:
+
+| | 2D brick | 2D wavy, `B = 0` | 2D wavy, field | 3D brick | 3D wavy, `B = 0` | 3D wavy, field |
+|---|---|---|---|---|---|---|
+| step 24 (9ce49dc) | 0.77 | 0.95 | refused | 15.9 | 23.3 | refused |
+| step 25 (8266ba5) | 0.74 | 1.89 | 2.05 | 15.7 | 71.7 | 72.9 |
+| after the fix | 0.77 | 1.12 | 1.72 | 16.7 | 28.5 | 51.7 |
+
+(the brick with a field 0.79 and 16.8 ms at step 24, 0.79–0.90 and 17.6–17.7 since; the
+brick's code is the same, and the spread is the laptop's). The 3D wavy
+box's phases at step 25 against step 24, `B = 0`: the curl 5.1 against 0.05, the
+primitives' fill 12.6 against 1.9, the fluxes 11.4 against 9.5, the electromotive force
+20.5 against 3.3, the tendencies 17.5 against 6.3. The profile put half the time in the
+wavy map's sines and nearly a third in `chart_jacobian`, from three causes:
+
+- **The test layout's Jacobian** (`helpers/wavy_box.jl`) evaluated `∂φ/∂u_a`, three sines
+  and cosines, for each of its `D²` entries: 160 ns a call against the map's 17. Each
+  axis's sine and cosine once now, 29 ns, the same numbers bit for bit at every point
+  tried. Every `J`, `K` and `𝒥` the gauge, the fluxes and the edges' frames ask for, and
+  the handedness `s_p` behind every `n_a` and `V`, got cheaper: 3D `B = 0` 71.7 → 53.8 ms.
+- **The same vertices mapped several times in one stencil.** The charge took each of its
+  six faces' `n_a` through `face_normal` and its volume through `cell_volume`, 32 maps and
+  7 Jacobians a cell for its 8 vertices; the electromotive force's reconstruction of the
+  face-normal fields took each of its 2 × 6 faces through `face_area`, 48 maps an edge
+  for 28 vertices. Two queries now map a stencil's vertices once, each bit for bit the
+  face-by-face numbers (tested): `cell_geometry` (the six areas, `s_p` and `V`; 8 maps
+  and 1 Jacobian) and `face_row_areas` (the row of faces along the transverse axis).
+- **The fields' arithmetic on no field.** With `𝔅̄ = 0` the curl mapped every stored face
+  to add `𝐒 · 0`, the cell's field mapped its 8 vertices to invert `M` on `𝔅̄ = 0`, and
+  the electromotive force mapped its 28 vertices to subtract `𝐒 · B★` with `B★ = 0`. A
+  zero background now reaches the curl as its component alone (the brick's launch), and
+  `cell_field` and the stencil's areas return at once on a zero field: outside a star's
+  field as well as on the wavy box with `B = 0`.
+
+The brick and an affine patch are untouched: `bin/bitwise_compare.jl` against `main`
+(6c692ba) on the laptop, every `du` and state of the four cases equal to the bit, a
+right-hand side allocating 97168, 122096, 2208528 and 2691136 bytes, step 25's. On the
+wavy box every `du` is step 25's to the bit with `B = 0`; with a field only `Φ̃`'s
+differs, by at most 5.0e−16 (1182 of its numbers in 3D): the Jacobians are the same
+numbers standalone at every edge's midpoint, but inlined into the gauge's kernels they
+compile to other roundings — the old layout alone, with `chart_jacobian` not inlined,
+moves the same `du` by as much. Every assertion of the three files holds unchanged, and
+every number their logs print is step 25's above. The files on the laptop (one thread,
+full tier, compilation included, in one process): `mapped_cells_tests.jl` 385 s at step
+24, 833 s at step 25, 415 s now; `mapped_fields_tests.jl` 595 s (13 min in the full
+tier and 84 s in every tier before); `geometry_tests.jl` 91 s.
+
+What is left bears on stored against recomputed geometry (**(open)**, P5's): with a
+field the 3D wavy box's right-hand side is 2.9 times the brick's, against 1.7 with none,
+and its electromotive force (17.1 ms, the brick's 3.2: 28 maps an edge), the curl (5.2
+against 0.05: 4 maps a stored face) and the primitives' fill (6.8 against 1.8: 8 maps a
+ghost cell's field) are the geometry recomputed, which stored areas would replace by
+reads; the wavy map is three sines a point, and the balls' maps are their own cost.
+
 Proposed by step 25 (each **(proposed)** in `CODE.md`, "The scheme on a mapped patch"):
 
 - **The cell's field from the inverse of its mean face areas**, `M⁻¹ 𝔅̄`, rather than `J

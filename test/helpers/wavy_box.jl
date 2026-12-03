@@ -75,11 +75,19 @@ end
     return ntuple(i -> w.origin[i] + w.extent[i] * (u[i] + φ), Val(D))
 end
 
+# `∂φ/∂u_a` once per `a`, from each axis's sine and cosine once (`wavy_dφ`'s numbers, bit
+# for bit): the scheme asks for `J` at every face, edge and vertex, and the `D²` entries
+# each evaluating `wavy_dφ` took `3D²` sines and cosines where `2D` do.
 @inline function TreeAMR.chart_jacobian(w::WavyBox{D}, ξ, p) where {D}
     u = wavy_u(w, ξ)
+    s = ntuple(e -> wavy_s(u[e], e), Val(D))
+    c = ntuple(e -> wavy_c(u[e], e), Val(D))
+    dφ = ntuple(Val(D)) do a
+        wavy_k(u[a], a) * prod(ntuple(e -> e == a ? c[e] : s[e], Val(D)))
+    end
     return ntuple(Val(D)) do i
         ntuple(Val(D)) do a
-            w.extent[i] * ((i == a) + w.ε * wavy_dφ(u, a)) / w.roots[a]
+            w.extent[i] * ((i == a) + w.ε * dφ[a]) / w.roots[a]
         end
     end
 end
@@ -139,6 +147,15 @@ function TreeGRRMHD.cell_face_areas(g::CentreFrame, patches, o, h::T, n::NTuple{
                                      b) where {T,D}
     return TreeGRRMHD.face_areas_by_query(g, patches, o, h, n, b)
 end
+
+# The queries that share a stencil's vertices take the control's areas and volumes face by
+# face and cell by cell.
+TreeGRRMHD.cell_geometry(g::CentreFrame, patches, o, h::T, n::NTuple{D,Int},
+                         b) where {T,D} =
+    TreeGRRMHD.cell_geometry_by_query(g, patches, o, h, n, b)
+TreeGRRMHD.face_row_areas(g::CentreFrame, patches, o, h::T, n::NTuple{D,Int}, ve::Val{e},
+                          vf::Val{f}, vr::Val{r}, b) where {T,D,e,f,r} =
+    TreeGRRMHD.face_row_areas_by_query(g, patches, o, h, n, ve, vf, vr, b)
 
 function TreeGRRMHD.edge_chord(g::CentreFrame, patches, o, h::T, n::NTuple{D,Int},
                                va::Val{a}, b) where {T,D,a}

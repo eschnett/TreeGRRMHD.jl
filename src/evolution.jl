@@ -672,13 +672,11 @@ end
         end) / (2 * h)
         @inbounds Pw[stored(n, GP)..., P_Q, b] = div / Pw[stored(n, GP)..., P_SQRTG, b]
     else
-        o = @inbounds origins[b]
-        divm = charge_flux_difference(Pw, n, b, Val(GP), geom, patches, o, h, Val(1))
-        D ≥ 2 && (divm += charge_flux_difference(Pw, n, b, Val(GP), geom, patches, o, h,
-                                                 Val(min(D, 2))))
-        D ≥ 3 && (divm += charge_flux_difference(Pw, n, b, Val(GP), geom, patches, o, h,
-                                                 Val(min(D, 3))))
-        V = cell_volume(geom, patches, o, h, n, b)
+        # The cell's six areas, `s_p` and `V` from its eight vertices, each mapped once.
+        S, s, V = cell_geometry(geom, patches, @inbounds(origins[b]), h, n, b)
+        divm = charge_flux_difference(Pw, n, b, Val(GP), S, s, Val(1))
+        D ≥ 2 && (divm += charge_flux_difference(Pw, n, b, Val(GP), S, s, Val(min(D, 2))))
+        D ≥ 3 && (divm += charge_flux_difference(Pw, n, b, Val(GP), S, s, Val(min(D, 3))))
         @inbounds Pw[stored(n, GP)..., P_Q, b] = divm / (V * h * Pw[stored(n, GP)..., P_SQRTG, b])
     end
 end
@@ -691,14 +689,14 @@ end
 end
 
 # The net flux of the face mean of `𝔈` through the cell `n`'s two faces normal to `a`, on a
-# non-affine patch: `n_a(n + e_a) · (𝔈(n + e_a) + 𝔈(n))/2 − n_a(n) · (𝔈(n) + 𝔈(n − e_a))/2`.
-@inline function charge_flux_difference(Pw, n, b, vG::Val, geom, patches, o, h,
-                                        va::Val{a}) where {a}
+# non-affine patch: `n_a(n + e_a) · (𝔈(n + e_a) + 𝔈(n))/2 − n_a(n) · (𝔈(n) + 𝔈(n − e_a))/2`,
+# `n_a = s_p 𝐒_a` from the cell's areas `S` ([`cell_geometry`](@ref)).
+@inline function charge_flux_difference(Pw, n, b, vG::Val, S, s, va::Val{a}) where {a}
     𝔈₀ = cell_𝔈(Pw, n, b, vG)
     𝔈₊ = cell_𝔈(Pw, shift(n, a, 1), b, vG)
     𝔈₋ = cell_𝔈(Pw, shift(n, a, -1), b, vG)
-    n₊ = face_normal(geom, patches, o, h, shift(n, a, 1), va, b)
-    n₋ = face_normal(geom, patches, o, h, n, va, b)
+    n₊ = s * @inbounds(S[a][2])
+    n₋ = s * @inbounds(S[a][1])
     return sum(n₊ .* (𝔈₊ + 𝔈₀)) / 2 - sum(n₋ .* (𝔈₀ + 𝔈₋)) / 2
 end
 
@@ -892,8 +890,12 @@ end
                                   ::Val{e}, vf::Val{f}, geom, patches, o, h, isg,
                                   B★) where {D,G,e,f}
     if e ≤ D
-        q(k) = face_departure(Bw, shift(n, e, k), b, Val(G), vf, geom, patches, o, h, isg,
-                              B★)
+        # The stencil's faces' areas, `k = −(r + 1) … r`, their vertices mapped once; with
+        # no field in the four cells, `B★ = 0`, no flux of it to take, and none mapped.
+        r = stencil_radius(lim)
+        S = departure_areas(geom, patches, o, h, n, Val(e), vf, Val(r), b, B★)
+        q(k) = face_departure(Bw, shift(n, e, k), b, Val(G), @inbounds(S[k + r + 2]),
+                              isg, B★)
         q₋₂, q₋₁, q₀, q₊₁ = q(-2), q(-1), q(0), q(1)
         if stencil_radius(lim) == 1
             L = q₋₁ + slope(lim, q₋₁ - q₋₂, q₀ - q₋₁) / 2
@@ -905,16 +907,24 @@ end
         end
         return L, R
     else
-        q = face_departure(Bw, n, b, Val(G), vf, geom, patches, o, h, isg, B★)
+        # (Not `S`: a variable the closure `q` above captures and is assigned twice is
+        # boxed, on every path.)
+        Sn = iszero(B★) ? B★ : face_area(geom, patches, o, h, n, vf, b)
+        q = face_departure(Bw, n, b, Val(G), Sn, isg, B★)
         return q, q
     end
 end
 
-@inline function face_departure(Bw, c, b, ::Val{G}, vf::Val, geom, patches, o, h, isg,
-                                B★) where {G}
-    S = face_area(geom, patches, o, h, c, vf, b)
-    return @inbounds(Bw[stored(c, G)..., 1, b]) * isg - sum(S .* B★)
+# The areas of `edge_pair_mapped`'s stencil, `face_row_areas`'s, or zeros where `B★ = 0`.
+@inline function departure_areas(geom, patches, o, h, n, ve::Val, vf::Val, vr::Val{r}, b,
+                                 B★) where {r}
+    iszero(B★) && return ntuple(_ -> B★, Val(2r + 2))
+    return face_row_areas(geom, patches, o, h, n, ve, vf, vr, b)
 end
+
+# The face `c`'s departure, its area `S`.
+@inline face_departure(Bw, c, b, ::Val{G}, S, isg, B★) where {G} =
+    @inbounds(Bw[stored(c, G)..., 1, b]) * isg - sum(S .* B★)
 
 # `−Σ_d (F_d[n + e_d] − F_d[n])`, written out per dimension so that every
 # tuple index is a constant (TreeHydro, measured in its step 14).

@@ -409,17 +409,26 @@ end
 
 @inline function signed_volume(g, p, o, h::T, n, ::Val{2}) where {T}
     X(i, j) = mapped_vertex(g, p, o, h, (n[1] + i, n[2] + j))
-    return diagonal_area(X(0, 0), X(1, 0), X(0, 1), X(1, 1))[3] / (h * h)
+    return quad_volume(X(0, 0), X(1, 0), X(0, 1), X(1, 1), h)
 end
 
 @inline function signed_volume(g, p, o, h::T, n, ::Val{3}) where {T}
     X(i, j, k) = mapped_vertex(g, p, o, h, (n[1] + i, n[2] + j, n[3] + k))
-    x000 = X(0, 0, 0)
+    return trilinear_volume(X(0, 0, 0), X(1, 0, 0), X(0, 1, 0), X(0, 0, 1), X(1, 1, 0),
+                            X(1, 0, 1), X(0, 1, 1), X(1, 1, 1), h)
+end
+
+# The signed area of the quadrilateral through `x00, x10, x01, x11` in the `xy`-plane, over
+# `h²`: a 2D cell's volume per logical volume.
+@inline quad_volume(x00, x10, x01, x11, h) = diagonal_area(x00, x10, x01, x11)[3] / (h * h)
+
+# The signed volume of the trilinear cell through its eight vertices `x_{ijk}`, over `h³`.
+@inline function trilinear_volume(x000, x100, x010, x001, x110, x101, x011, x111, h)
     # Relative to one vertex, for the rounding: the six areas sum to zero, so the origin
     # does not change the exact volume.
-    r100, r010, r001 = X(1, 0, 0) - x000, X(0, 1, 0) - x000, X(0, 0, 1) - x000
-    r110, r101, r011 = X(1, 1, 0) - x000, X(1, 0, 1) - x000, X(0, 1, 1) - x000
-    r111 = X(1, 1, 1) - x000
+    r100, r010, r001 = x100 - x000, x010 - x000, x001 - x000
+    r110, r101, r011 = x110 - x000, x101 - x000, x011 - x000
+    r111 = x111 - x000
     r000 = zero(r100)
     # `x̄_f · 𝐒_f` of a face through `x00, x10, x01, x11` in its own cyclic orientation.
     flux(x00, x10, x01, x11) = sum((x00 + x10 + x01 + x11) .* diagonal_area(x00, x10, x01,
@@ -527,14 +536,24 @@ end
                                  b) where {T,D}
     on_affine(g, patches, b) &&
         return ntuple(a -> (unit3(T, Val(a)), unit3(T, Val(a))), Val(3))
-    p = block_patch(patches, b)
-    # The vertex `n + i` (`i ∈ {0, 1}³`), as `corner_vertex` maps it: the offsets along
-    # the present directions in the index, along the missing ones in `ζ`.
+    return vertex_face_areas(cell_vertices(g, block_patch(patches, b), o, h, n), h,
+                             Val(D))
+end
+
+# The cell `n`'s eight vertices `n + i` (`i ∈ {0, 1}³`) on its (non-affine) patch `p`, as
+# `corner_vertex` maps them: the offsets along the present directions in the index, along
+# the missing ones in `ζ`. In the order `x000, x100, x010, x001, x110, x101, x011, x111`.
+@inline function cell_vertices(g::Mapped, p::Int, o, h::T, n::NTuple{D,Int}) where {T,D}
     X(i1, i2, i3) = mapped_vertex(g, p, o, h,
                                   ntuple(e -> n[e] + (e == 1 ? i1 : e == 2 ? i2 : i3),
                                          Val(D)), (i1, i2, i3))
-    x000, x100, x010, x001 = X(0, 0, 0), X(1, 0, 0), X(0, 1, 0), X(0, 0, 1)
-    x110, x101, x011, x111 = X(1, 1, 0), X(1, 0, 1), X(0, 1, 1), X(1, 1, 1)
+    return (X(0, 0, 0), X(1, 0, 0), X(0, 1, 0), X(0, 0, 1), X(1, 1, 0), X(1, 0, 1),
+            X(0, 1, 1), X(1, 1, 1))
+end
+
+# The cell's six vector areas from its eight vertices ([`cell_face_areas`](@ref)).
+@inline function vertex_face_areas(X, h, ::Val{D}) where {D}
+    x000, x100, x010, x001, x110, x101, x011, x111 = X
     hh = h * h
     # Each face through its corners `(j, k)` along `(b, c)`, `(a, b, c)` cyclic, as
     # `face_area` takes them: (1, 2, 3) corners `(j, k)` = (y, z); (2, 3, 1) (z, x);
@@ -551,6 +570,79 @@ end
     return (S1, S2, S3)
 end
 
+# The signed volume per logical volume from the cell's eight vertices, `signed_volume`'s
+# numbers.
+@inline vertex_volume(X, h, ::Val{1}) = (X[2][1] - X[1][1]) / h
+@inline vertex_volume(X, h, ::Val{2}) = quad_volume(X[1], X[2], X[3], X[5], h)
+@inline vertex_volume(X, h, ::Val{3}) = trilinear_volume(X..., h)
+
+"""
+    cell_geometry(g, patches, o, h, n, b) -> (S, s_p, V)
+
+The cell `n`'s six vector areas as [`cell_face_areas`](@ref) gives them, the patch's
+handedness `s_p` ([`handedness`](@ref)) and the cell's volume ([`cell_volume`](@ref)),
+each bit for bit: on a non-affine patch from the cell's eight vertices, each mapped once,
+and one Jacobian for `s_p`. What a kernel that reads a cell's normals and its volume
+together asks (the charge, step 25).
+"""
+@inline cell_geometry(g::GeometryProvider, patches, o, h, n, b) =
+    cell_geometry_by_query(g, patches, o, h, n, b)
+
+# The same through `cell_face_areas`, `handedness` and `cell_volume`.
+@inline cell_geometry_by_query(g, patches, o, h, n, b) =
+    (cell_face_areas(g, patches, o, h, n, b), handedness(g, patches, h, b),
+     cell_volume(g, patches, o, h, n, b))
+
+@inline function cell_geometry(g::Mapped, patches, o, h::T, n::NTuple{D,Int},
+                               b) where {T,D}
+    on_affine(g, patches, b) &&
+        return (ntuple(a -> (unit3(T, Val(a)), unit3(T, Val(a))), Val(3)), one(T), one(T))
+    X = cell_vertices(g, block_patch(patches, b), o, h, n)
+    s = handedness(g, patches, h, b)
+    return (vertex_face_areas(X, h, Val(D)), s, s * vertex_volume(X, h, Val(D)))
+end
+
+"""
+    face_row_areas(g, patches, o, h, n, Val(e), Val(f), Val(r), b) -> NTuple{2r + 2}
+
+The vector areas of the faces normal to `f` at `n + k e_e`, `k = −(r + 1) … r`, each as
+[`face_area`](@ref) gives it, bit for bit: the stencil of a face-normal field's
+reconstruction along the present direction `e` to an edge (step 25). On a non-affine patch
+the row's `2(2r + 3)` vertices are each mapped once, where face by face it took
+`4(2r + 2)`.
+"""
+@inline face_row_areas(g::GeometryProvider, patches, o, h, n, ve::Val, vf::Val, vr::Val,
+                       b) = face_row_areas_by_query(g, patches, o, h, n, ve, vf, vr, b)
+
+# The same through `face_area`, face by face.
+@inline function face_row_areas_by_query(g, patches, o, h, n, ::Val{e}, vf::Val,
+                                         ::Val{r}, b) where {e,r}
+    return ntuple(i -> face_area(g, patches, o, h, shift(n, e, i - r - 2), vf, b),
+                  Val(2r + 2))
+end
+
+@inline function face_row_areas(g::Mapped, patches, o, h::T, n::NTuple{D,Int}, ::Val{e},
+                                ::Val{f}, ::Val{r}, b) where {T,D,e,f,r}
+    on_affine(g, patches, b) && return ntuple(_ -> unit3(T, Val(f)), Val(2r + 2))
+    p = block_patch(patches, b)
+    # The face's corners `(j, k)` along `(f + 1, f + 2)`; one of them is `e`, the other `c`.
+    vb, vc = mod1(f + 1, 3), mod1(f + 2, 3)
+    c = vb == e ? vc : vb
+    # The vertex `n + i e_e + l e_c` (`l ∈ {0, 1}`), as `corner_vertex` maps it.
+    V(i, l) = mapped_vertex(g, p, o, h,
+                            ntuple(d -> n[d] + (d == e ? i : 0) + (d == c ? l : 0), Val(D)),
+                            ntuple(d -> d == c ? l : 0, Val(3)))
+    lo = ntuple(i -> V(i - r - 2, 0), Val(2r + 3))
+    hi = ntuple(i -> V(i - r - 2, 1), Val(2r + 3))
+    hh = h * h
+    return ntuple(Val(2r + 2)) do i
+        # `(x00, x10, x01, x11)` of `face_area`: `x10` one step along `f + 1`.
+        @inbounds vb == e ?
+                  diagonal_area(lo[i], lo[i + 1], hi[i], hi[i + 1]) / hh :
+                  diagonal_area(lo[i], hi[i], lo[i + 1], hi[i + 1]) / hh
+    end
+end
+
 """
     cell_field(g, patches, o, h, n, b, 𝔅̄) -> SVector{3}
 
@@ -559,11 +651,15 @@ each logical axis ([`cell_𝔅`](@ref)): `𝔅̄` itself on a brick and an affin
 other patch the solution of `M 𝔅 = 𝔅̄`, `M`'s row `a` the mean of the cell's two
 `a`-faces' vector areas (step 25). `M⁻¹` is `J/𝒥` to `O(h²)`, and a uniform field, whose
 faces hold `𝐒_a · 𝔅`, is its own cell field to rounding **(proposed)**: "The scheme on a
-mapped patch" in `CODE.md`.
+mapped patch" in `CODE.md`. A cell whose faces hold no flux has no field, and its
+areas are not mapped.
 """
 @inline function cell_field(g::GeometryProvider, patches, o, h::T, n, b,
                             𝔅̄::SVector{3,T}) where {T}
     brick_block(g, patches, b) && return 𝔅̄
+    # No flux through any face, no field: no areas to map (outside a star's field, and
+    # every cell of a run with none).
+    iszero(𝔅̄) && return 𝔅̄
     S = cell_face_areas(g, patches, o, h, n, b)
     m1, m2, m3 = (S[1][1] + S[1][2]) / 2, (S[2][1] + S[2][2]) / 2, (S[3][1] + S[3][2]) / 2
     # Cramer's rule: `𝔅 = Σ_a 𝔅̄^a (m_b × m_c) / (m_1 · (m_2 × m_3))`, `(a, b, c)` cyclic.
