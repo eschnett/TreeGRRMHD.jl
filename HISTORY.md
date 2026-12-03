@@ -6992,6 +6992,112 @@ The files' times on the laptop, each alone, one thread, compilation included: in
 quick tier, before → after, `geometry_tests.jl` 114 → 117 s, `mapped_cells_tests.jl` 75
 → 75 s and `mapped_fields_tests.jl` 57 → 57 s; in the full tier 123, 426 and 617 s.
 
+**2026-12-03, step 27: the cube is the brick (rung P3).** Built: the glue orders of
+"Across a glue" in the default operators, `default_ops_U`, `_W` and `_A` at `glue = 2` and
+`default_ops_Φ` at 4, which a set that copies across its glue ignores; without them TreeAMR
+0.3.3 refuses every set under `glue = :interpolate` ("needs the order of the interpolation
+across a glue"), and the plan's check of 2026-12-02 had built its sets with its own
+operators. No kernel changed. Tests: `test/cube_brick.jl` (the case, the problems and the
+comparison) and `test/cube_brick_tests.jl`; a testset of `test/device_tests.jl`; the AMR-16
+probe in `test/prerequisite_tests.jl`.
+
+Measured (`test/cube_brick_tests.jl`, the laptop, aarch64, at one and four threads, the
+same bits): on `SevenPatchBall(1, 4, (4, 1))` at `N = 8` (160 blocks, 64 in the cube) with
+every set interpolated across its glues, against the brick `[−1, 1]³` of `4³` roots with
+Dirichlet hooks on every face, both `:ppm`, the same case — `ρ`, `p`, `v`, `E` varying along
+every axis, `Yₑ = 1/2`, the static potential `A = (sin(πy + 0.3), sin(πz + 0.7), sin(πx +
+1.1))/10` with `Φ̃ = sin(π(x − z))/20` and the background `𝔅̄ = (0.3, −0.2, 0.25)`, the field
+the curl's, `Constant(10)` — in Kerr-Schild (`M = 1/4`, `a = 0.15`) translated to `(6, 1,
+1/2)`, off the ball:
+
+- **The lattice.** Every cube block's first cell and spacing (`1/16`) are a brick block's to
+  the bit, and the initial state is the brick's on all 64 (no number differs).
+- **One right-hand side.** The 8 blocks whose stencils reach no glue have the brick's `du`
+  bit for bit; 152461 numbers differ elsewhere in the cube, none deeper than 2.5 cells from
+  its faces, so every point at least 3 cells in is equal: the reach of a right-hand side,
+  PPM's three cells. A block "whose stencils reach no glue" is one whose stored points, its
+  `G = 3` ghost layers included, lie inside the cube; on this ball that is the inner `2³`,
+  exactly the cube blocks without a kinked face.
+- **One step** of `Δt = 1/256` (the ball's CFL step 0.0065, the shells' light speed binding;
+  the brick's 0.0083): every point at least 9 cells in is equal, the deepest that differs
+  8.5 cells in (380507 numbers), three right-hand sides of SSP3(4,3,3)'s explicit part. In
+  an exploratory run at `Δt = 0.0065` the deepest was 7.5, the difference at 8.5 rounding
+  to the brick's bits there by chance; 9 cells is the stencils' reach. So the 8 blocks,
+  which begin 8 cells in, are not all equal after a step, and the test claims the points.
+- **Every ghost is written.** Under `:interpolate` the ghosts of the cube's corner blocks
+  beyond three glued faces are interpolated in the shells: the primitives' NaN count per
+  block after a right-hand side, 2744 (the one slot a ghost does not carry), is the brick's
+  in all 160 blocks; `du` and the state after the step are finite everywhere on the ball,
+  and every state is unified. AMR-20, found under `:copy` on a self-glued patch, does not
+  arise here.
+- **The cost** (the laptop, one thread): a right-hand side 0.64 s on the ball against 0.20
+  s on the brick; the file 51 s in the quick tier (the build and compilation, 47.6 s, and
+  the comparison) and 80 s in the full tier (the step 28.5 s more); at four threads 49 s.
+
+Found: **the shells' ghosts reach into the cube's centre.** Refining the cube's central `2³`
+roots on both meshes, to compare "the same leaves" across a coarse-fine face as well, was
+refused by TreeAMR: a ghost of the shell over the cube's `−x` face, 0.3125 of its radial
+root beyond its inner face, lies 0.94 inside the cube, in a refined leaf, and a set
+interpolated across a glue needs every block within reach of the glue at one level. With
+`m = 1` the shells' radial cells are about `3/8` long, so `G = 3` of them reach most of the
+way to the centre of a cube of half-width 1. Not pursued (refinement on a ball is P5's); the
+reach is recorded in `CODE.md`, "Refinement on a ball", for the boxes' margin.
+
+Proposed by step 27 (each **(proposed)** in `CODE.md`):
+
+- **The glue orders in the default operators**, `U` and `A_d` at 2 beside `W`'s 2 and `Φ̃`'s
+  4 ("Across a glue"), rather than a refusal of a ball until P4: `U`'s ghosts are never
+  filled across a glue (`W`'s are), and `A_d`'s fill beyond a kinked glue is wrong until
+  AMR-16 whatever its order, and P4's from `W` after it.
+- **The claim after a step is per point**, every point at least 9 cells from the cube's
+  faces, rather than per block: on a ball the suite can afford, the blocks whose stencils
+  reach no glue lie within a step's reach.
+
+**2026-12-03, step 27 on a device: to the device's rounding (Erik).** The plan claimed the
+cube's `du` bit for bit on a device too. The device tests on an H200 (Symmetry job 625485,
+at ed8cadb; SimLaunch resolved Julia 1.14.0-beta2 there, not the floor) passed every
+device-against-host comparison, 470 tests, and failed the cube against the brick, 3 of 6:
+every number of the cube differed somewhere, the deepest 15.5 cells in, the cube's centre.
+Diagnosed with the case of `test/cube_brick.jl` on an H200 and an H100 (Trillium job
+1479171):
+
+- **Rounding, not a fault.** In the 8 claimed blocks the initial state's cells already
+  differed, 216 numbers by at most 4.4·10⁻¹⁶ (of values up to 2.4), though both meshes call
+  `cell_average` at the same `point_x`; `du` by at most 3.0·10⁻¹⁴ in the cells (of up to
+  3.0) and 4·10⁻¹⁷ in the potentials. Each mesh's device run departs from its host run by
+  more, 5.7·10⁻¹³ in `du`.
+- **The cause is the `fma` contraction, and only it.** With it switched off the device's
+  numbers are the CPU's claims bit for bit: the initial state equal on the whole cube, the 8
+  blocks' `du` equal, the deepest difference 2.5 cells in after a right-hand side and 8.5
+  after a step, as on the CPU. The two meshes' kernels are compiled for different providers
+  (`Mapped`'s per-block branch takes the brick's arithmetic, inlined into other code), and
+  the contraction differs between them.
+- **CUDA.jl 6.4.2 has no switch for it.** `JULIA_LLVM_ARGS=-nvptx-fma-level=0` and
+  `LLVM.clopts` change nothing: GPUCompiler 2.26 compiles through the NVPTX back-end of
+  `NVPTX_LLVM_Backend_jll` with `fma_contraction = true` written into the call; `ptxas`
+  runs without `--fmad=false`, and fuses a plain `mul.f64` and `add.f64` itself; and
+  CUDACore runs the compiler in the world it froze at `__init__` (`invoke_frozen`), so a
+  method redefined after loading reaches `@device_code_ptx` but not the kernel launched.
+  Switched off for the diagnostic only, by all three: `mcgen` re-evaluated with the flag
+  false, `ptxas` given `--fmad=false`, the frozen world moved to the current one; a kernel
+  `a*b + c` then compiles to `DMUL` and `DADD`.
+
+Erik chose the claim to the device's rounding over bit for bit with the contraction
+switched off, which would rest on CUDA.jl's internals: on a device the test bounds each
+set's difference between the cube and the brick by the brick's own departure from its host
+run in that set, and claims the 8 blocks and the reach of what exceeds it (`CODE.md`,
+"Precision and devices" and rung P3). The CPU's claims stay bit for bit.
+
+Measured at 313909d on an H100 (Trillium job 1479279, Julia 1.13.4, CUDA.jl 6.4.2, 24
+threads): `test/device_tests.jl` passes whole, 476 of 476, in 35 minutes. After one
+right-hand side the brick's device run departs from its host run by 9.0·10⁻¹⁴ in the
+cells and 2.8–5.7·10⁻¹³ in the potentials; within that the 8 blocks agree, and 152401
+numbers of the cube differ by more (168434 at all), the deepest 2.5 cells in, as on the
+CPU. After one step the bounds are 1.7·10⁻¹³ in the cells and 1.1–2.2·10⁻¹⁵ in the
+potentials, and the deepest number beyond them 7.5 cells in (365245 numbers). Trillium's
+GPU `debug` partition allows one hour, so `jobs/device-tests.toml` runs there with `--queue
+compute`.
+
 ## Validation ladder
 
 **2026-10-14, step 5 — The staggered scheme in 1D: smooth problems (rung 1a).**
@@ -8693,3 +8799,28 @@ partitions, Erik chose the second: the suite runs in `amdq` (on Trillium `comput
 `jobs/full-suite.toml` asks for two hours (2ecb4af), every full-tier study stays, and the
 tests are to be cleaned up later. Until then `CODE.md`'s rule that the suite fit
 `amddebugq`'s hour is withdrawn.
+
+**2026-12-03, step 27.** At ed8cadb (the cube is the brick, rung P3, with ba6a8b5's
+real shift in the mapped tests and f539ef7 before it): **103660 tests, every run passing
+whole**, on Trillium (job 3009950 on tri0327, AMD EPYC 9655, `compute`, Julia 1.13.4) —
+side by side on one node:
+
+```
+Test Summary: |   Pass   Total      Time
+TreeGRRMHD.jl | 103660  103660  51m39.4s
+TreeGRRMHD.jl | 103660  103660  39m11.4s
+TreeGRRMHD.jl | 103660  103660  60m42.8s
+TreeGRRMHD.jl | 103660  103660  38m51.1s
+```
+
+at one thread, at four, with `--check-bounds=yes`, and the clean-checkout check at four
+threads (the commit's `git archive`, resolved without a `Manifest.toml` on a login node,
+its test environment run by `test/runtests.jl` in the job); the job took 1h01m. Beside
+them the quick tier at one thread with bounds checks: `103480 passed, 22 broken (left
+out), 36m00s`. `test/cube_brick_tests.jl` took 64, 49 and 73 s (one thread, four, bounds
+checks) and 51 s in the quick tier; the multi-patch files at one thread:
+`mapped_fields_tests.jl` 635 s, `mapped_cells_tests.jl` 440 s, `annulus_tests.jl` 135
+s, `geometry_tests.jl` 108 s. The log names `waiting: AMR-16` (the new probe), AMR-20
+and AMR-21. `bin/bitwise_compare.jl` in the same job, against `main` (6c692ba): every
+`du` and state of the four cases equal to the bit, a right-hand side allocating 183200,
+285696, 4362304 and 4989104 bytes, step 26's.

@@ -1036,12 +1036,22 @@ the three `A_j` and `Φ̃` unless told otherwise ("Field sets" and
   children, where the PointValue width-2 fill of step 8 did. Every variable
   has its own slope, so a ghost is not a convex mixture of whole states; the
   48 perturbed magnetized runs saw no blow-up and no repaired ghost with it.
+
+Each also carries its order across a glue (`glue`, TreeAMR's M20), which a set
+interpolated across the glues of a forest of patches (`mhd_fields(…; glue =
+:interpolate)`, the balls) needs and a set that copies ignores, so that a brick's
+and the annulus's runs are unchanged: `W` 2, multilinear, and `Φ̃` 4, as "Across a
+glue" in `CODE.md` sets them; `U` 2, whose ghosts are never filled across a glue
+(`W`'s are), and `A_j` 2, whose fill beyond a kinked glue is wrong until AMR-16 and
+rung P4's from `W` after it (proposed in step 27).
 """
-default_ops_U() = Operators(; prolongation=3, restriction=2, family=Conservative, bounded=true)
+default_ops_U() = Operators(; prolongation=3, restriction=2, family=Conservative, bounded=true,
+                            glue=2)
 default_ops_A() = Operators(; prolongation=3, restriction=2, family=Conservative,
-                            vertex_prolongation=4)
-default_ops_Φ() = Operators(; prolongation=4, restriction=4)
-default_ops_W() = Operators(; prolongation=3, restriction=2, family=Conservative, bounded=true)
+                            vertex_prolongation=4, glue=2)
+default_ops_Φ() = Operators(; prolongation=4, restriction=4, glue=4)
+default_ops_W() = Operators(; prolongation=3, restriction=2, family=Conservative, bounded=true,
+                            glue=2)
 
 """
     adapt_case!(f::MHDFields, case, build; ops_U, ops_A, ops_Φ, refine_tol, coarsen_tol,

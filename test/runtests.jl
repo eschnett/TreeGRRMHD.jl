@@ -122,6 +122,11 @@ else
     # case's hooks. Uses `mapped_cells_tests.jl`'s and `mapped_fields_tests.jl`'s helpers,
     # `geometry_tests.jl`'s `bits_equal` and `helpers/affine_box.jl`'s `AffineBox`.
     timed_include("annulus_tests.jl")
+    # Step 27, rung P3: the cube is the brick — the seven-patch ball under interpolated
+    # glues, a block of the cube whose stencils reach no glue against the brick
+    # (`cube_brick.jl`'s case and comparison, which `device_tests.jl` makes on a device).
+    timed_include("cube_brick.jl")
+    timed_include("cube_brick_tests.jl")
     # Step 9: analytic curved backgrounds — the Wald solution and the magnetized Bondi
     # flow on a Kerr-Schild hole, with its interior.
     timed_include("curved_tests.jl")
