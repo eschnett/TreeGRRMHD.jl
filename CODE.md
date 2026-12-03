@@ -61,8 +61,8 @@ with a workaround; EntropyEOS's fixed-entropy inversion) are under
 [Requests still waiting](#requests-still-waiting). A run on a forest of
 patches, TreeGH's ball, is designed with every set on every patch and is
 being built by `PLAN.md` ([Multi-patch domains](#multi-patch-domains)); its
-first rung, the geometry provider, is built ([Every patch: the
-ladder](#every-patch-the-ladder), P0). The
+first rungs are built ([Every patch: the ladder](#every-patch-the-ladder)):
+the geometry provider (P0), and the whole scheme on one mapped patch (P1). The
 numbers
 below about the scheme are measured where they say so and unmeasured
 otherwise.*
@@ -6247,7 +6247,9 @@ than `J/𝒥` at its centre; the electromotive force in the edge's frame, whose
 column along the edge is the chord, and its face-normal fields reconstructed as
 their departure from a reference field's flux; and the charge through the cell's
 own faces rather than from each neighbour's own `n_a`. Each makes a uniform
-state with a uniform field exact, which the designed forms held only to `O(h²)`.
+state with a uniform field exact, which the alternatives hold only to `O(h²)`.
+Also the initial `A_d` at the straight edge's midpoint, and a potential's point
+weighted by `|𝒥|` in the volume integrals ("The mapped patch").
 
 Open:
 
@@ -6429,7 +6431,7 @@ block lies on an affine patch): `conserved_totals`, `conserved_scales`,
 `l1_errors`' cells and `domain_volume`, the neutrino totals, and
 `ohm_tally`'s injected totals, which the reset accumulates as `V Δ(√γ …)`.
 A point of a potential's set, an edge, a face or a vertex, stands for `|𝒥| hᴰ`
-(`point_weight`, step 25): `l1_errors`' potentials (`point_weighted`),
+(`point_weight`, step 25) **(proposed)**: `l1_errors`' potentials (`point_weighted`),
 `outside_l1`'s and `field_l1`'s; `cell_profile` carries each cell's `V`, which
 `field_diagnostics` and `field_drift` weight by.
 
@@ -6446,15 +6448,14 @@ non-affine patch took 1.8 times the brick's on the laptop (a smoke
 measurement, [HISTORY.md, "Multi-patch domains"](HISTORY.md#multi-patch-domains));
 P5 measures it on the balls.
 
-**What rungs P0 and P1a run on** **(proposed)**: a layout's forest whose
+**What rungs P0 and P1 run on** **(proposed)**: a layout's forest whose
 every face is glued (`check_geometry`, from the replicated forest). An
 outer face is refused, since the walls and hooks of a forest of patches are
 P2's; for the same reason `M0Leakage` on a layout is refused until P7.
 `outer_faces` on a forest of patches already reads a face as outer where no
 block lies across it (`neighbor_keys`), every entry `false` under the
-refusal; P2 adds `kinked_faces` beside it. Since step 24 a block may lie on
-a non-affine patch, with one more refusal (step 24 also refused a field there,
-`check_mapped_fields`, until step 25 built the fields' half, which lifted it):
+refusal; P2 adds `kinked_faces` beside it. A block may lie on a non-affine
+patch, with one more refusal:
 
 - **A non-affine patch's leaves at one level** **(proposed)**: a coarse-fine
   face inside a curved patch is refused, since the flux correction and the
@@ -6470,8 +6471,9 @@ cells, the sources, the time step and the positions (step 24, P1a); the
 fields — `𝔅`, the face-normal field, the electromotive force, the gauge, the
 charge, `𝔅̄` and the initial `A_d` (step 25, P1b). A uniform state with a
 uniform field, the background's or a linear potential's, is a fixed point to
-rounding on any mesh, with a shift; the three forms that make it so where the
-design first had others are marked **(proposed)** below.
+rounding on any mesh, with a shift; the forms that make it so are marked
+**(proposed)** below (the alternatives, and what they cost, in [HISTORY.md,
+"Multi-patch domains"](HISTORY.md#multi-patch-domains)).
 
 - **The cells.** With `F^i` the flux of "The equations" along the Cartesian
   direction `i`,
@@ -6561,10 +6563,9 @@ design first had others are marked **(proposed)** below.
   means of `𝔈`, `q = (1/(V h √γ)) Σ_a [n_a · (𝔈(n + e_a) + 𝔈(n))/2](n + ½e_a)
   − [n_a · (𝔈(n) + 𝔈(n − e_a))/2](n − ½e_a)` **(proposed)**: the brick's
   centred difference where `n_a = e_a`, and zero for a uniform `𝔈` on any
-  mesh, since the areas close the cell. The form first written, each
-  neighbour's `𝔈` with its own `n_a`, the mean of its two faces', does not
-  close, and its `O(h²)` charge drives Ampère's `q v` and `q β` terms in a
-  uniform flow.
+  mesh, since the areas close the cell. Each neighbour's `𝔈` with its own
+  `n_a`, the mean of its two faces', would not close, and its `O(h²)` charge
+  would drive Ampère's `q v` and `q β` terms in a uniform flow.
 - **The time step** takes each cell's light cone along its logical axes,
   that of the covector `∇ζ^a = K^a_i` at the cell's centre
   (`logical_light_cone`) **(proposed**; the faces' `n_a/V` differ
@@ -6576,8 +6577,9 @@ design first had others are marked **(proposed)** below.
   and the neutrinos' centre take `x = chart_map(layout, ξ, p)`; a case's
   callbacks are in physical coordinates, as today. The initial `A_d` is the
   case's Cartesian potential at the midpoint of the straight edge between the
-  mapped vertices contracted with the chord (`case_potential`), which a linear
-  potential gives exactly; along a missing direction the vertex's `A_3`; and the initial `U` a quadrature over the mapped cell: the `3ᴰ`
+  mapped vertices contracted with the chord (`case_potential`) **(proposed)**,
+  which a linear potential gives exactly; along a missing direction the vertex's
+  `A_3`; and the initial `U` a quadrature over the mapped cell: the `3ᴰ`
   Gauss points of the brick's rule placed in `ζ` and mapped, each weighted
   by `|𝒥|` there, `Σ w 𝒥 U / Σ w 𝒥`, written as the centre's value plus
   weighted differences so that a uniform state is its own average bit for

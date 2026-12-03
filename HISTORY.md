@@ -6669,6 +6669,114 @@ Proposed by step 24 (each **(proposed)** in `CODE.md`):
 - **The hooks on a layout through `WithPatch`** (`MappedBoundary`), the relative potential
   hook refused until AMR-21.
 
+**2026-12-03, step 25: the mapped fields (rung P1b).** Built: the fields' half of the
+scheme on a non-affine patch, each kernel branching on `brick_block` so that the brick and
+an affine patch keep their arithmetic: the background's flux `𝐒_d · 𝔅̄` through each face
+(`curl_kernel!`); the cell's Cartesian field from its faces (`cell_field`, through
+`cell_face_areas`, the cell's six areas from its eight mapped vertices), in the recovery,
+the ghosts' `P`, the stage solve, the reset and the two-phase recovery's first pass; the
+face state's normal field moved along `J_d` to the face's own flux (`face_state`'s mapped
+method); the electromotive force in the edge's frame (`edge_frame`, `uct_hll_emf`'s mapped
+method, `edge_pair_mapped`); the gauge's `β^a = K^a β` at the vertex and its flux of `|𝒥|
+Φ̃` with `γ^{ab} = K^a K^b γ^{ij}` (`gauge_potential`'s and `gauge_flux`'s mapped methods);
+the charge through the cell's own faces (`charge_kernel!`); the initial `A_d` at the
+straight edge's midpoint contracted with the chord (`case_potential`); the potentials'
+points weighted by `|𝒥|` in `l1_errors` (`point_weighted`), `outside_l1` and `field_l1`,
+and the cells' `V` in `cell_profile` and the field diagnostics. `check_mapped_fields` and
+its refusal are gone. `oblique_case` takes three directions. Tests:
+`test/mapped_fields_tests.jl`; `helpers/wavy_box.jl`'s negative control reads the analytic
+tangent at an edge and the analytic areas in a cell's field too.
+
+Measured (`test/mapped_fields_tests.jl`, the laptop, one thread; then the suite on
+Trillium, "The test suite"):
+
+- **A uniform state with a uniform field stays uniform.** The flow `v = (0.3, −0.2, 0)`
+  (`0.1` along `z` in 3D) through the background `𝔅̄ = (0.3, −0.2, 0.25)` under
+  `IdealConductor`, in a boosted Minkowski metric, to `t = 1/4`: the cells change by 2.2e−16
+  (2D, 38 steps) and 3.2e−16 (3D, 56) of the state's largest value, the owned faces' `𝔅` by
+  4.2e−16 and 4.3e−16, `∇·𝔅` 3.2e−16 and 5.9e−16, the totals not at all; with the analytic
+  frame at the faces', cells' and edges' centres (the negative control) the cells drift
+  1.1e−2 and 9.8e−3, `∇·𝔅` 3.2e−3 and 3.3e−3.
+- **The forms the design first wrote do not hold it.** Each was measured before it was
+  replaced: the cell's field `J 𝔅̄/𝒥` with `J` at the centre is 1.9e−2 and 2.8e−2 off a
+  uniform field on 16² and 16³ cells, where `M⁻¹ 𝔅̄` (the mean face areas) is 1.7e−16 off;
+  the electromotive force's `β^a = K^a β` with `K` from `J` at the edge leaves the shift's
+  term `O(h²)` off the Cartesian one along the chord, which the edge frame (`J` with its
+  column along the edge the chord) makes exact; the face-normal fields' reconstructed jump
+  at an edge is the faces' areas' variation for a uniform field, which the upwind term
+  would dissipate; and the charge from each neighbour's own `n_a` does not close a cell,
+  so a uniform `𝔈` had a charge of `O(h²)` and Ampère's `q v` term stirred the flow.
+- **A uniform field's potential by the chord.** `½ 𝔅₀ × x` (in 2D `A_z` for the in-plane
+  components) at the straight edges' midpoints contracted with their chords gives every
+  face away from the wrap the flux `𝐒 · 𝔅₀` to 5.6e−16 (2D) and 4.2e−16 (3D), by Stokes'
+  theorem.
+- **The brick through the mapped arithmetic, with a field.** `ε = 0` on the box `[0,
+  √2]²` and `[0, √3]³` (the scale `√2/2`, `√3/2`, not powers of two) under the oblique
+  Alfvén wave in a boosted Minkowski metric: `du` the brick's to 1.2e−14 and 3.7e−14 of its
+  scale, the potentials' scaled by the chord; the totals to 1.4 and 12.7 eps of the largest
+  scale (in 3D `Σ V hᴰ D` 57 eps of its own: the vertices' positions round at `eps |x|`,
+  the cells' volumes at about `16 eps`, alike in every cell).
+- **The waves**, along the diagonal (`oblique_case`, now in 3D too, on `[0, √3]³`), MC,
+  against the exact solution. The vacuum EM wave to `t = 1/4` on 16²–64²: `S_x` 1.83, 1.76
+  on the brick and 1.67, 1.99 on the wavy mesh, `τ` 1.83, 1.76 and 1.68, 1.93, `𝔈ˣ` 1.74,
+  1.83 and 1.93, 2.12, `𝔈ᶻ` 1.99, 1.95 and 2.15, 2.13. The Alfvén wave to an eighth of its
+  period: `S_x` 1.97, 2.45 and 1.98, 2.31, `S_z` 2.27, 2.20 and 2.02, 2.52, `τ` 1.44, 2.09
+  and 1.57, 2.08. From 16³ to 32³ (the EM wave to `1/8`, the Alfvén wave to `1/16` of its
+  period): EM `S_x` 1.69 and 1.84, `τ` 1.77 and 1.78, `𝔈ˣ` 1.82 and 2.10, `𝔈ᶻ` 1.82 and
+  1.91; Alfvén `S_x` 2.25 and 2.11, `S_z` 2.25 and 2.18, `τ` 2.42 and 1.88. The wavy mesh's
+  errors are 1.4–4 times the brick's; the totals 0.13–2.6 ulp a step; `∇·𝔅` below 5.4e−16
+  after every step.
+- **The resistive tube** (`resistive_tube_case`'s states, `σ = 10`, made periodic with its
+  left state on `[1/4, 3/4]`) to `t = 1/5`, MC, against a 1D brick run on 1024 cells
+  interpolated to each cell's centre: from 16 to 64 cells, over the range, `D` 0.55 on the
+  1D brick and 0.57 on the wavy mesh (2D), `S_x` 0.48 and 0.50, `τ` 0.63 and 0.74, `𝔈ᶻ`
+  0.58 and 0.55; from 16³ to 32³, `D` 0.61 and 0.39, `S_x` 0.28 and 0.31, `τ` 0.51 and 0.66,
+  `𝔈ᶻ` 0.77 and 0.46; the wavy errors 0.91–1.28 times the brick's. Between neighbouring
+  resolutions the rates scatter from 0.28 to 0.82, on both meshes. Every stage resistive,
+  none falling back.
+- **P0 still holds.** `bin/bitwise_compare.jl` against step 24 (9ce49dc) on the laptop:
+  every `du` and state of the four cases equal to the bit, a right-hand side allocating
+  the same bytes (97168, 122096, 2208528, 2691136 on aarch64): the curl's and the charge's
+  new `origins` argument is `nothing` on the brick.
+
+**The tests' bounds, set before the measurement and changed after it** (this step's own
+assertions, before any commit): the wave rates had been asserted at 1.6 on every pair of
+resolutions, which the brick's own Alfvén `τ` misses from 16² to 32² (1.44): now every rate
+of both meshes at least 1.4 and the finest pair's at least 1.6. The tube's rates had been
+asserted at 0.45 between neighbours, which the brick itself misses (0.28 for `S_x`, 0.38
+for `𝔈ᶻ`): now the rate over the whole range at least 0.25 on both meshes, within 0.15 of
+the brick's in 2D, and the errors within 1.5 times the brick's at each resolution. The
+brick-through totals had been asserted at 16 eps of each total, which `D`'s misses in 3D
+(57 eps, above): now 16 eps of the largest. The uniform state's drift had been taken per
+variable, relative to the variable's own largest value, which for `S_z` in 2D is itself
+rounding: now relative to the state's largest; and the faces' `𝔅` at the owned faces,
+since in 3D the curl at the ghosts beyond three glued faces reads ghosts AMR-20 leaves
+unfilled. A 3D tube to `t = 1/10`, tried to save time, fell at 0.24 for the wavy mesh's
+`D` from 16³ (errors 1.07 times the brick's at 32³) and was put back to `t = 1/5`.
+
+**Tiered**: the pointwise checks, the uniform field's faces and cell field (2D and 3D), the
+2D uniform state and the 2D brick through the mapped arithmetic in every tier; the 3D
+uniform state and brick, and the waves and the tube in 2D and 3D, in the full tier. On the
+laptop (one thread, compilation included): 4.2, 6.2, 3.9, 59.5 and 10.3 s in every tier
+(84 s), and 112, 10.5, 108, 255, 58 and 235 s more in the full (13 min).
+
+Proposed by step 25 (each **(proposed)** in `CODE.md`, "The scheme on a mapped patch"):
+
+- **The cell's field from the inverse of its mean face areas**, `M⁻¹ 𝔅̄`, rather than `J
+  𝔅̄/𝒥` at the cell's centre (`CODE.md`'s first text): a uniform field exact.
+- **The electromotive force in the edge's frame**, `J` with its column along the edge
+  replaced by the chord, `β^a = K̃^a β` and the light cones of `K̃^a`, rather than `J` and
+  `K` at the edge's midpoint: a uniform field's shift term exact.
+- **The face-normal fields reconstructed as their departure** from the flux of the four
+  cells' mean field, which the frame's areas add back: no jump, so no dissipation, for a
+  uniform field on cells of unequal size (the Riemann solver's reasoning of step 24).
+- **The charge through the cell's own faces**, the faces' means of `𝔈`, rather than each
+  neighbour's `𝔈` with its own `n_a`: zero for a uniform `𝔈`.
+- **The initial `A_d` at the straight edge's midpoint** (the mean of its two mapped
+  vertices), which "the edge's midpoint" had left open: a linear potential exact.
+- **A potential's point weighted by `|𝒥|`** in the volume integrals and means over the
+  potentials (`point_weight`).
+
 ## Validation ladder
 
 **2026-10-14, step 5 — The staggered scheme in 1D: smooth problems (rung 1a).**
