@@ -7325,7 +7325,12 @@ first, and the MPI workload's own (`the MPI workload took …`), which say where
 goes. The full suite runs three ways side by side in two hours, in Symmetry's `amdq` or
 Trillium's `compute` (`jobs/full-suite.toml`): every full-tier study is kept, and cutting
 the suite's time is left for a later clean-up of the tests ([HISTORY.md, "The test
-suite"](HISTORY.md#the-test-suite)).
+suite"](HISTORY.md#the-test-suite)). On GitHub the quick tier at one thread takes about 34 minutes of its
+cell's 60 on a fast runner and 55 on a slow one, which runs every file 1.6 times as long
+(measured at steps 25 and 26); how it fits on every runner is **(open)**, Erik's: the
+threading test's subprocess and the device tests' CPU stand-in, which GitHub's four vCPUs
+slow most, out of the quick tier, or a longer limit ([HISTORY.md, "Multi-patch
+domains"](HISTORY.md#multi-patch-domains), step 27a).
 
 - `test/prerequisite_tests.jl`: the names the scheme calls, the IMEX
   contract, and a probe per upstream ID still waiting ([Requests still
@@ -7356,7 +7361,9 @@ suite"](HISTORY.md#the-test-suite)).
 - `test/geometry_tests.jl` (step 23, rung P0): the geometry provider's
   queries, the refusals, and a brick under a one-patch affine atlas against
   the brick, bit for bit, in 2D and 3D, through a run and the vertex
-  metric; its layout, `AffineBox`, is `test/helpers/affine_box.jl`. Layouts
+  metric (the 3D right-hand side in a shifted metric and the 3D run in the
+  full tier, the 3D kernels in Kerr-Schild and the vertex metric in every
+  tier); its layout, `AffineBox`, is `test/helpers/affine_box.jl`. Layouts
   that exist only for tests live in `test/helpers/`, written against
   TreeAMR's atlas interface and TreeMultiPatch's `PatchLayout`; so does the
   uniform metric with a lapse, a shift and a non-diagonal `γ_ij` that this

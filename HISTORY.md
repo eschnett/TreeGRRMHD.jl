@@ -7135,6 +7135,61 @@ components, and P3's test asserting the refusal until AMR-16 **(proposed)** (`PL
 The AMR-16 probe now asks whether `TensorField(:A, 1; basis = :chart)` is accepted, which
 0.3.6 refuses.
 
+**2026-12-07, step 27a: the sets as tensor components.** `[compat]` `TreeAMR = "0.3.6"`, in
+the package and in `coupled/` (TreeIOHDF5 0.2.5 is the first to admit it; 0.2.6 resolves;
+TreeGH's `main` resolves beside it). Every Cartesian set a schedule is built for declares
+its variables by `components` (`set_components`, `src/fieldsets.jl`): `U` (`D`, `S_i`, `τ`,
+`D Yₑ`, `D s`, `𝔈ⁱ`), `W` (`ρ★`, `s`, `Yₑ`, `uⁱ`, `Eⁱ`), `Φ̃`, `Mv` (`α`, `βⁱ`, `γ_ij` and
+`K_ij` symmetric, the upper triangle row by row as stored), `Nν` and `Nτ` (scalars). No
+set stores `𝔅ⁱ` as a Cartesian component today (`P`'s cell field has no schedule), so
+the antisymmetric pair, whose `𝔅^y = 𝔅_zx = −𝔅_xz` TreeAMR's `B[1, 3]` could not hold
+with the stored sign, was not needed. The staggered sets declare nothing until AMR-16,
+and neither do the scratch sets without a schedule (`P`, `X`, the step cache), which a
+forest with a mirror would need declared (`CODE.md`, "Every patch: symmetric balls").
+`hostcopy`'s host set now takes the device set's glue, components and declarations. P3's
+test and its device twin assert the ball's refusal (`ArgumentError` at `A_1`, the glue of
+patches 2 and 4) **(proposed)**, `test/cube_brick.jl` kept for step 28.
+
+Measured on the laptop (aarch64, Julia 1.13.4, TreeAMR 0.3.6, at a load of 9–13 from other
+work on 12 cores): `bin/bitwise_compare.jl` against `main` (6c692ba, resolved to 0.3.6):
+every `du` and state of the four cases equal to the bit (2812, 58912, 957504 and 1341504
+numbers), a right-hand side allocating 97168, 122096, 2208528 and 2691136 bytes (`main`
+2207664 for the vertex metric's, as since step 25). `test/tensor_components_tests.jl`:
+each set's derived parity, quarter turn and half turn are the hand-written keywords on
+bricks with mirrors in 1D to 3D and a seam in 2D and 3D, 125 tests in 7 s; a swapped pair
+of `γ_ij` slots shows as a rotation that differs.
+
+**The quick tier on GitHub.** Step 26's one-thread cell passed its tests at 59m32s and was
+cut off at 60; step 25's, started the same minute on another runner, took 36m. GitHub's
+per-file times of the two (the suite prints them) show the difference is the runner: every
+file common to both took 1.5–1.9 times as long at step 26 (the median 1.62, step 23's and
+the every-state-unified pull request's 1.30 and 1.49), and normalized by that factor the
+step-26 tier is 2047 s of files against step 25's 1992 s. What steps 23–27 added to the
+quick tier, normalized to step 25's runner: `geometry_tests.jl` 179 s, `mapped_cells_tests.jl`
+89 s, `mapped_fields_tests.jl` 75 s, `annulus_tests.jl` 77 s, and the cube about 60 s
+(Trillium's 51 s); against the laptop, GitHub's fast runner is 1.26 times as slow and the
+slow one 2.07 (the median over the files that did not change). So the tier fits 60 minutes
+on a fast runner with room and not on a slow one, which takes 1.6 times as long, and no
+tiering of step 26's and 27's own testsets brings it under 45 minutes on every runner.
+Moved, by the rule of `CLAUDE.md` (the files' times in the quick tier at one thread on the
+laptop, in the suite, compilation included): `cube_brick_tests.jl` 45 s → 7 s, the refusal
+in place of the claims; `geometry_tests.jl` 113 s → 69 s, its 3D right-hand side in a
+shifted metric (29 s alone) and its 3D run (30 s) to `@full_tier`, split from their 2D
+twins as step 24 split `mapped_cells_tests.jl`'s, the 3D kernels under the atlas in
+Kerr-Schild and the vertex metric staying in every tier; `tensor_components_tests.jl` adds
+8 s. Tried and not kept: the annulus's uniform state through both circles to `@full_tier`
+saved 7 s of the file's 71 alone, its compilation moving to the next testset. The quick
+tier of the whole suite at one thread, no bounds checks, on the laptop: 27m30s wall
+(`103417 passed, 29 broken`, files 1602 s) at step 27's tip (a03e9bc, TreeAMR 0.3.3)
+against 26m38s (`103521 passed, 30 broken`, files 1586 s) at step 27a, the 82 s the moves
+saved partly hidden by the machine's other work (the other files 58 s slower). On
+GitHub that is about 34 minutes of job on a fast runner and 55 on a slow one: under 45
+on the first, not on the second. Left **(open)** in `CODE.md`, "Tests", Erik's to decide:
+the two files whose quick-tier cost GitHub's four-vCPU runners multiply most,
+`threading_tests.jl` (its subprocess at another thread count; 173–257 s there against 27 s
+on the laptop) and the device tests' CPU stand-in (157–249 s against 100 s), out of the
+quick tier, or a longer limit on the one-thread cell.
+
 ## Validation ladder
 
 **2026-10-14, step 5 — The staggered scheme in 1D: smooth problems (rung 1a).**
