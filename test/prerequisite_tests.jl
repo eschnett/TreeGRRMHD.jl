@@ -83,7 +83,7 @@ prereq_values(nvars, tag) =
                  :RegridFlag, :Refine, :Coarsen, :Keep, :regrid!, :adapt_to_initial_data!,
                  :total_mass, :firing_boxes, :UnifySchedule, :unify!, :isunified,
                  :unified_deviation, :root_position, :level, :blockkey,
-                 :communicator, :blockrange)
+                 :communicator, :blockrange, :TensorField)
         @test name in names(TreeAMR)
     end
     # The communicator verbs a distributed run combines its own host values with

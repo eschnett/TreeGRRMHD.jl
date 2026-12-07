@@ -262,7 +262,8 @@ function m0_state(c0::M0Leakage, f::MHDFields{D}, ops, backend, eos, geom) where
         "direction flips across a periodic face, so the blocks on either side would " *
         "carry the same face at different velocities and the neutrinos' totals would " *
         "not be conserved (measured in step 18)."))
-    Nν = FieldSet{T}(forest, NNU; G=f.U.G, centering=cellcentered(D), backend=backend)
+    Nν = FieldSet{T}(forest, NNU; G=f.U.G, centering=cellcentered(D),
+                     components=set_components(:Nν), backend=backend)
     Fν = ntuple(d -> FieldSet{T}(forest, NNU; G=0, centering=face_centering(Val(D), d),
                                  backend=backend), D)
     od = c.optical_depth ? OpticalDepth(T, forest; backend=backend, ops=ops) : nothing

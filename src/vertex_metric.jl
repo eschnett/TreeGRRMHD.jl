@@ -100,7 +100,8 @@ function VertexMetricSet(::Type{T}, forest::Forest{D}; boundary, G::Integer=4,
             "face it does not glue) but the vertex metric set has no boundary: its ghosts " *
             "beyond the outer faces would hold whatever the allocation left."))
     end
-    M = FieldSet{T}(forest, NM; G=G, centering=vertexcentered(3), backend=backend)
+    M = FieldSet{T}(forest, NM; G=G, centering=vertexcentered(3),
+                     components=set_components(:Mv), backend=backend)
     M.work .= T(NaN)
     schedule = GhostSchedule(M, ops; atlas=layout)
     origins, spacings, patches = block_geometry(geom, forest, T, backend)

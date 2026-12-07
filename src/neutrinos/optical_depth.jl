@@ -220,7 +220,8 @@ function OpticalDepth(::Type{T}, forest::Forest{D}; backend=CPU(),
     all(forest.periodic) && throw(ArgumentError(
         "OpticalDepth needs an outer face: on a forest periodic in every direction the " *
         "optical depth has no boundary to be measured to, and every sweep would raise it."))
-    Nτ = FieldSet{T}(forest, NTAU; G=1, centering=cellcentered(D), backend=backend)
+    Nτ = FieldSet{T}(forest, NTAU; G=1, centering=cellcentered(D),
+                     components=set_components(:Nτ), backend=backend)
     work = FieldSet{T}(forest, NTAU_WORK; G=0, centering=cellcentered(D), backend=backend)
     _, spacings, patches = block_geometry(geom, forest, T, backend)
     return OpticalDepth(Nτ, work, ops, GhostSchedule(Nτ, ops; atlas=layout),

@@ -381,11 +381,14 @@ This is a **physics package** in TreeAMR's sense (its `CODE.md`,
 "Companion interface"): it uses TreeAMR's exports and its `public`
 communicator verbs, with one exception — `tov_boxes!` reads `Forest`'s
 field `leaves` —, and bounds TreeAMR from below within a minor series,
-`TreeAMR = "0.3.3"`: 0.3 is the release of closed blocks (M22), and 0.3.3 the
+`TreeAMR = "0.3.6"`: 0.3 is the release of closed blocks (M22), 0.3.3 the
 first with `isunified` and `unified_deviation`, which check that every
-stored state is unified ([Every state is unified](#every-state-is-unified)).
-Beside it the resolver takes TreeIOHDF5 0.2.2, the first to admit 0.3.3 (0.2.1
-takes TreeAMR 0.3.0–0.3.1). The prerequisite tests check the
+stored state is unified ([Every state is unified](#every-state-is-unified)),
+and 0.3.6 the first whose field sets take their variables as tensor
+components (M24), as every Cartesian set of this package declares them
+([Every patch: symmetric balls](#every-patch-symmetric-balls)). Beside it the
+resolver takes TreeIOHDF5 0.2.5 or later, the first to admit 0.3.6 (0.2.4
+takes TreeAMR 0.3.3–0.3.5). The prerequisite tests check the
 names it calls against the exports and the public names, and `src/device.jl` uploads its own metadata with
 `KernelAbstractions.allocate` rather than reaching for TreeAMR's internal
 `todevice`.
@@ -679,7 +682,7 @@ calls the new method, allocates nothing.
 
 For [multi-patch domains](#multi-patch-domains), a dependency since their
 first step (step 23): the layouts, their forests, maps and atlases, on
-TreeAMR 0.3.3 as this package is, `[compat]` `0.1.2`. It is not in the
+TreeAMR 0.3 as this package is, `[compat]` `0.1.2`. It is not in the
 General registry yet (its plan's M3, Erik's): until it is, it comes by URL
 in `[sources]` (`rev = "main"`), in `Project.toml` and in
 `test/Project.toml`, whose test layouts are written against its
@@ -5435,7 +5438,8 @@ software float (`wrap`, `ceilint`, `floorint`, `roundint`, `tofloat64`) for host
 control flow; they are tested at `Float32x2` too, which is a claim about them and not about
 the physics. `src/device.jl` carries TreeHydro's and TreeGH's `to_backend` (per-block
 metadata a kernel reads, uploaded once) and `hostcopy`/`hostcopy!` (a field set brought to
-the host for a viewer; on the CPU `hostcopy` returns the set itself).
+the host for a viewer; on the CPU `hostcopy` returns the set itself; the host's set takes
+the device set's layout and declarations, its components among them).
 
 A SpacetimeMetrics metric is an `isbits` kernel argument: inside a `map_blocks!` kernel it
 gives the ADM split, `K_ij` and a ForwardDiff derivative bit-identical to the host at
@@ -6935,21 +6939,34 @@ TreeMultiPatch's balls reduced by mirrors and turns about `z` (TreeAMR's
 They follow from the two kinds, **after the full ball** **(proposed)**:
 today every forest of this package is a brick without reflecting faces.
 
-Every set declares its variables as tensor components (TreeAMR 0.3.6,
+A set declares its variables as tensor components (TreeAMR 0.3.6,
 "Variables and their symmetries"), and TreeAMR derives from them what
 each mirror and turn does; no set declares a `parity`, `rotation` or
 `halfturn` by hand.
 
-- **A Cartesian set**: the matter's `S_i` and `𝔈^i` as vectors, `D`, `τ`,
-  `Φ̃` and the other densities as scalars, `Mv`'s `α`, `β^i`, `γ_ij` and
-  `K_ij` as their tensors' components, in the Cartesian basis.
+- **A Cartesian set**, every one a schedule is built for — `U`, `W`, `Φ̃`,
+  `Mv`, `Nν` and `Nτ` — declares them today (`set_components` in
+  `src/fieldsets.jl`): the matter's `S_i` and `𝔈^i` and `W`'s `uⁱ` and `Eⁱ`
+  as vectors, `D`, `τ`, `Φ̃`, the entropies, `Yₑ` and the neutrinos'
+  densities and depths as scalars, `Mv`'s `α`, `β^i`, `γ_ij` and `K_ij` as
+  their tensors' components, in the Cartesian basis. On a forest without
+  mirrors or turns, every forest of this package today, the derived
+  declarations change no number (`bin/bitwise_compare.jl`); on one with
+  them, each set's are the keywords a downstream writes by hand
+  (`test/tensor_components_tests.jl`). The scratch sets no schedule is
+  built for — `P`, `X`, the step cache and the work sets — declare
+  nothing yet: TreeAMR builds no set without a parity on a forest with a
+  mirror, so they declare theirs with the reduced balls.
 - **A group of chart components** (AMR-16): a mirror face reverses one
   chart axis and a turned entry permutes two, and the rule that carries
   them across a glue carries them across these too. This is the quarter
   turn's `A_x ↔ A_y`, which a single set cannot say (TreeAMR's "a set
   asymmetric in a turn's plane across a turned entry"); a brick's
   `RotationPair` is the group of two. This part of AMR-16 may land after
-  the rest.
+  the rest. Until AMR-16 the staggered sets — `A_d`, `F_d`, `EMF_d` and
+  `Fν_d` — declare nothing: a Cartesian declaration of a chart
+  component would be false on a patch whose chart axes are not the
+  Cartesian ones.
 - `𝔅`, an axial vector, is the antisymmetric pair `𝔅_{bc}`, derived, and
   declares nothing.
 
@@ -7103,7 +7120,12 @@ an **(open)** above.
   domains"](HISTORY.md#multi-patch-domains). `bin/bitwise_compare.jl` still
   holds every case to `main` (6c692ba) bit for bit; the suite, 103660 tests,
   passes whole at one and four threads, with bounds checks and from a clean
-  checkout (HISTORY.md, "The test suite").
+  checkout (HISTORY.md, "The test suite"). Under TreeAMR 0.3.6 (step 27a)
+  `test/cube_brick_tests.jl` and `test/device_tests.jl` assert that the ball
+  is refused at its first edge set, `A_1` across the glue of patches 2 and 4,
+  an `ArgumentError` naming a set staggered by axis across a glue that
+  exchanges two axes; `test/cube_brick.jl` keeps the case, the problems and
+  the comparison for step 28.
 - **P4, a kinked glue in 2D**, on MP-1's disk: a square in four shells.
   The waves and a vortex through a glue and through a patch corner
   converge at second order in L1 and in L∞; the totals and the flux
@@ -7283,6 +7305,12 @@ it names has the reasons.
   prepared from the state at every chunk boundary (`resume_neutrinos!`,
   which makes a restart exact), and a monitor between steps reads `P` and
   never refreshes it ("Neutrinos", "Field sets and interface").
+- **A set's variables are declared as tensor components, or not at all.** A
+  Cartesian set that a schedule is built for passes `components =
+  set_components(…)`, a slot added to it a component there; a staggered set
+  passes none until AMR-16, and no set writes `parity`, `rotation` or
+  `halfturn` by hand ([Every patch: symmetric
+  balls](#every-patch-symmetric-balls)).
 
 ## Tests
 
@@ -7302,6 +7330,11 @@ suite"](HISTORY.md#the-test-suite)).
 - `test/prerequisite_tests.jl`: the names the scheme calls, the IMEX
   contract, and a probe per upstream ID still waiting ([Requests still
   waiting](#requests-still-waiting), "Retiring a probe").
+- `test/tensor_components_tests.jl` (step 27a): each Cartesian set's
+  components ([Every patch: symmetric balls](#every-patch-symmetric-balls))
+  give the parity, quarter turn and half turn that the keywords written by
+  hand give, on bricks with mirrors and turns in 1D to 3D; the sets the
+  package builds carry them, and the staggered sets none.
 - `test/precision_tests.jl` (the bridges over `Base`'s gaps at a software
   floating-point type) and `test/units_tests.jl` (the geometric units and
   the density factor to an EOS's).
@@ -7354,12 +7387,13 @@ suite"](HISTORY.md#the-test-suite)).
   glued face's flux and edge's EMF one number and the cells' rate the circles'
   flux, in every tier; the plane waves across the ring against the brick and the
   rotor off-centre across a glue in the full tier.
-- `test/cube_brick_tests.jl` (step 27, rung P3): the seven-patch ball under
-  interpolated glues, its cube's lattice and initial state the brick's, and a
+- `test/cube_brick_tests.jl` (step 27, rung P3): since TreeAMR 0.3.5 the
+  seven-patch ball's refusal at its first edge set, until AMR-16, in every
+  tier, and in `test/device_tests.jl` on a device. Its case, problems and
+  comparison are `test/cube_brick.jl`'s, kept for step 28, which makes step
+  27's claims again (the cube's lattice and initial state the brick's, a
   right-hand side of the cube against the brick on the blocks whose stencils
-  reach no glue, in every tier; the state after one step in the full tier. Its
-  case, problems and comparison are `test/cube_brick.jl`'s, which
-  `test/device_tests.jl` also runs on a device.
+  reach no glue, and the state after one step).
 - `test/unified_tests.jl`: every state unified after every step, the
   prescribed walls following their hook, a regrid's state the fill's, each
   against the right-hand side without the rule ([Every state is
@@ -7523,7 +7557,9 @@ bit-identically to the host; "Precision and devices"):
 
 **The scheme on the mesh** (the kernels are written for D = 1, 2, 3):
 - `src/fieldsets.jl`: `mhd_fields`, every set of the table in "Field sets"
-  in D = 1, 2, 3, and the diagnostics set `X`;
+  in D = 1, 2, 3, and the diagnostics set `X`; `set_components`, the
+  Cartesian sets' variables as tensor components ("Every patch: symmetric
+  balls");
 - `src/curl.jl`: `curl_A!`, `𝔅 = curl A + 𝔅̄` on every stored face;
   `cell_𝔅` ("Where the fields live");
 - `src/reconstruction.jl`: PLM, and with `limiter = :ppm`, `:wenoz`,

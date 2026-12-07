@@ -63,6 +63,9 @@ else
     # landed: before any physics, so that a release that lost a name is
     # found here rather than by a `MethodError` in the middle of a step.
     timed_include("prerequisite_tests.jl")
+    # Step 27a: every Cartesian set declares its variables as tensor components (TreeAMR
+    # 0.3.6), and TreeAMR derives the keywords a downstream would write by hand.
+    timed_include("tensor_components_tests.jl")
     # Step 1: the units, the variables and the 3+1 primitive recovery.
     timed_include("units_tests.jl")
     # The helpers (moved out of the test files 2026-11-08) are included before
