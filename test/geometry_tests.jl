@@ -117,14 +117,8 @@ end
     @test_throws ArgumentError MHDCase(case; layout=GEO_BOX3)    # a 3D layout, a 2D case
 end
 
-@testset "A brick under a one-patch affine atlas has the brick's du bit for bit: D=$D" for D in
-                                                                                         (2, 3)
-    # Guards rung P0 ("Every patch: the ladder" in `CODE.md`): the layout's per-block
-    # origins and spacings not the brick's (`o + s·lo` and `s·h`, exact for a dyadic `o`
-    # and `s`), a kernel reading the logical position or spacing on an affine patch, the
-    # glue of a wrapped patch filling otherwise than the brick's periodic wrap, and the
-    # volume weights and rates not the physical ones. At one and four threads, as the
-    # suite runs.
+# Rung P0's claim on one right-hand side, in `D` dimensions.
+function geo_brick_du(D)
     case, layout = D == 2 ? (geo_case2(), GEO_BOX2) : (geo_case3(GEO_SHIFTED), GEO_BOX3)
     pb, pl, lc = geo_problems(case, layout; N=8, limiter=:ppm)
     @test pl.geometry isa Mapped && pb.geometry isa Cartesian
@@ -143,6 +137,25 @@ end
     @test maximum(abs, dub) > 0
     @test GEO.max_rate(pl, ul, 0.0) === GEO.max_rate(pb, ub, 0.0)
     @test all(map(===, conserved_totals(pl, ul), conserved_totals(pb, ub)))
+    return nothing
+end
+
+@testset "A brick under a one-patch affine atlas has the brick's du bit for bit: D=2" begin
+    # Guards rung P0 ("Every patch: the ladder" in `CODE.md`): the layout's per-block
+    # origins and spacings not the brick's (`o + s·lo` and `s·h`, exact for a dyadic `o`
+    # and `s`), a kernel reading the logical position or spacing on an affine patch, the
+    # glue of a wrapped patch filling otherwise than the brick's periodic wrap, and the
+    # volume weights and rates not the physical ones. At one and four threads, as the
+    # suite runs.
+    geo_brick_du(2)
+end
+
+@full_tier @testset "A brick under a one-patch affine atlas has the brick's du bit for bit: D=3" begin
+    # Guards the same in 3D, in a shifted metric; in the full tier since step 27a, for the
+    # quick tier's time on GitHub (29 s on the laptop, most of it compiling the 3D kernels
+    # under the atlas): the next testset makes the claim in 3D in every tier, before the
+    # unify and in Kerr-Schild.
+    geo_brick_du(3)
 end
 
 @testset "Every kernel's tendency on a curved metric under the atlas is the brick's, copy for copy" begin
@@ -171,11 +184,8 @@ end
     @test GEO.max_rate(pl, ul, 0.0) === GEO.max_rate(pb, ub, 0.0)
 end
 
-@testset "A run under a one-patch affine atlas is the brick's run bit for bit: D=$D" for D in
-                                                                                      (2, 3)
-    # Guards the same through `evolve!` (the layout's forest from `layout_forest`, `Δt`
-    # from the physical spacings, the stage solve and both limiters): a few steps on the
-    # brick and under the atlas, every state and the step count equal.
+# Rung P0's claim through a few steps of `evolve!`, in `D` dimensions.
+function geo_run(D)
     case, layout = D == 2 ? (geo_case2(), GEO_BOX2) : (geo_case3(GEO_SHIFTED), GEO_BOX3)
     t_end = D == 2 ? 0.02 : 0.01
     rb = evolve!(case, Val(D); N=8, t_end, limiter=:mc)
@@ -183,6 +193,20 @@ end
     @test rl.nsteps == rb.nsteps ≥ 2
     @test bits_equal(rl.u, rb.u)
     @info "A run under a one-patch affine atlas, D = $D" rb.nsteps
+    return nothing
+end
+
+@testset "A run under a one-patch affine atlas is the brick's run bit for bit: D=2" begin
+    # Guards the same through `evolve!` (the layout's forest from `layout_forest`, `Δt`
+    # from the physical spacings, the stage solve and both limiters): a few steps on the
+    # brick and under the atlas, every state and the step count equal.
+    geo_run(2)
+end
+
+@full_tier @testset "A run under a one-patch affine atlas is the brick's run bit for bit: D=3" begin
+    # Guards the same in 3D; in the full tier since step 27a, for the quick tier's time
+    # on GitHub (30 s on the laptop), the 2D run making the claim of the same code.
+    geo_run(3)
 end
 
 # Whether, along every dimension, the stored index `i` of block `b` lies beyond its
