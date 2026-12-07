@@ -354,15 +354,22 @@ end
                   "the curve is split by leaf counts only; wanted for the tabulated star")
 end
 
-@testset "AMR-16: a family of sets that an axis map permutes (when landed)" begin
+@testset "AMR-16: chart components across sets and glues (when landed)" begin
     # Guards nothing yet (step 27 added the probe, its request's downstream check): without
-    # it the staggered sets' numbers at a glue that exchanges two axes are wrong on a ball
-    # (TreeAMR 0.3.3 takes member `e` there for member `e`), so `cube_brick_tests.jl` claims
-    # nothing at a glue, and rung P4 waits for it.
-    landed = isdefined(TreeAMR, :AxisFamily)
+    # it no staggered set of this package builds on a ball, since TreeAMR 0.3.5 refuses an
+    # edge or a face set across a glue that exchanges its axes; P3's claims and rung P4 wait
+    # for it. TreeAMR 0.3.6 declares components in the Cartesian basis only (its M24).
+    landed = isdefined(TreeAMR, :TensorField) &&
+             try
+                 TreeAMR.TensorField(:A, 1; basis=:chart)
+                 true
+             catch e
+                 e isa ArgumentError || rethrow()
+                 false
+             end
     prereq_report("AMR-16", landed,
-                  landed ? "`AxisFamily`" :
-                  "no family of sets an axis map permutes; wanted by step 28 (P4)")
+                  landed ? "`TensorField(…; basis = :chart)`" :
+                  "no chart basis for a set's components; wanted by P3's ball and step 28 (P4)")
 end
 
 @testset "AMR-21: a relative hook handed the ghost's patch (when landed)" begin

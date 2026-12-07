@@ -7098,6 +7098,43 @@ potentials, and the deepest number beyond them 7.5 cells in (365245 numbers). Tr
 GPU `debug` partition allows one hour, so `jobs/device-tests.toml` runs there with `--queue
 compute`.
 
+**2026-12-07, AMR-16 on TreeAMR's tensor components (Erik).** AMR-16 asked for an
+`AxisFamily`: `D` edge or face sets, member `d` the component along logical axis `d`, a
+glue's axis map `σ` carrying member `e` onto `sign(σ[e])` times member `|σ[e]|`, under a
+new `glue = :shared` at a kinked entry; and, as its last point, that TreeAMR refuse a lone
+member at a glue that exchanges two axes. TreeAMR reviewed it on 2026-12-03 (its
+`HISTORY.md`, "Domain and boundaries"): the sign rule is right for a vector, a matter flux
+or a circulation, and wrong for a flux formed by Stokes' theorem, which needs the
+orientation, and a family should not declare a parity per variable either. Erik answered
+both with tensor types, which became TreeAMR's M24: every field a tensor with a rank,
+index symmetries and a basis, a set's variables declared as its components, and what each
+map does to them derived, an axial vector stored as the antisymmetric pair it is dual to
+(`𝔅^x` as `𝔅_yz`), which transforms with no orientation of its own. TreeAMR released the
+refusal in 0.3.5 (2026-12-03), for a set interpolated across its glues and a unify
+schedule too, and M24 in 0.3.6 (2026-12-06), in the Cartesian basis only; the chart basis,
+a field's components across more sets than a `RotationPair`, and what a glue does to
+components it left for AMR-16 and AMR-17. Erik asked on 2026-12-07 for this package's plan
+and AMR-16 to follow: AMR-16 is now the chart basis, a group of sets holding a field's
+components, and a glue's signed permutation acting on them through `variable_action`
+(`CODE.md`, [AMR-16](CODE.md#amr-16--chart-components-across-sets-and-glues-req)); AMR-17
+interpolates a chart group beyond a kinked glue with the charts' Jacobians. Set aside with
+the family: its name and type, the member rule written out by hand, and `glue = :shared`,
+since the basis says what a glue does to a component. Proposed with it, each marked in the
+request: a basis per index, so that a matter flux is Cartesian in its conserved index and
+chart in its face index; a group as a `RotationPair` of `D` sets; and chart components
+shared on a kinked glued face, not interpolated beyond it until AMR-17.
+
+What 0.3.5 does to step 27: under TreeAMR 0.3.6 (resolved beside TreeIOHDF5 0.2.6, Julia
+1.13, 2026-12-07) `cb_problems()` is refused at the ball's first edge set, `ArgumentError:
+face (2, 2, 1) is glued to face (4, 1, 1) with axis 2 of patch 2 onto axis 1 of patch 4,
+and this set is vertex-centered along the one and cell-centered along the other …`. Step
+27's pull request resolved TreeAMR 0.3.3 beside TreeIOHDF5 0.2.2 on 2026-12-03; its claims
+hold there, and are made again with AMR-16 in step 28. The plan gains step 27a,
+which waits for nothing: TreeAMR 0.3.6 in `[compat]`, the Cartesian sets declared by
+components, and P3's test asserting the refusal until AMR-16 **(proposed)** (`PLAN.md`).
+The AMR-16 probe now asks whether `TensorField(:A, 1; basis = :chart)` is accepted, which
+0.3.6 refuses.
+
 ## Validation ladder
 
 **2026-10-14, step 5 — The staggered scheme in 1D: smooth problems (rung 1a).**

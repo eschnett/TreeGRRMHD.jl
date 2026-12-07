@@ -25,6 +25,7 @@ can carry.
 - [Step 25 — The mapped fields (P1b)](#step-25--the-mapped-fields-p1b)
 - [Step 26 — The annulus (P2)](#step-26--the-annulus-p2)
 - [Step 27 — The cube is the brick (P3)](#step-27--the-cube-is-the-brick-p3)
+- [Step 27a — The sets as tensor components](#step-27a--the-sets-as-tensor-components)
 - [Step 28 — A kinked glue in 2D (P4)](#step-28--a-kinked-glue-in-2d-p4)
 - [Step 29 — The balls (P5)](#step-29--the-balls-p5)
 - [Step 30 — The coupled star on a ball (P6)](#step-30--the-coupled-star-on-a-ball-p6)
@@ -107,7 +108,8 @@ Stated in full in `CODE.md`, "Requests still waiting":
 | ID | what | needed by | state |
 |---|---|---|---|
 | — | TreeMultiPatch in General (its plan's M3) | nothing | waiting; by URL in `[sources]` until then |
-| AMR-16 | a family of sets that an axis map permutes | step 28 on | waiting; its shape **(proposed)**, Erik's to confirm |
+| — | TreeAMR 0.3.6: a set's variables as tensor components (its M24) | step 27a | landed (registered 2026-12-06; TreeIOHDF5 0.2.5 the first to admit it) |
+| AMR-16 | chart components across a group of sets and glues, on M24 | step 28 on, and P3's ball since TreeAMR 0.3.5 | waiting; its details **(proposed)**, TreeAMR's to settle |
 | MP-1 | a kinked layout in 2D, `FivePatchDisk` | step 28 | wanted; workaround: the disk in `test/helpers/`, marked MP-1 |
 | AMR-18 | bounded interpolation across a glue | step 28 measures without it | wanted |
 | GH-11 | the coupling on a ball | step 30 | waiting |
@@ -115,12 +117,15 @@ Stated in full in `CODE.md`, "Requests still waiting":
 | AMR-20 | a patch corner beyond three glued faces, filled or refused | step 23's test (found there) | wanted; workaround: the test leaves the corners out, marked AMR-20 |
 | AMR-21 | the relative hook handed the ghost's patch | step 26 on, a case whose potential depends on `t` (found in step 24) | wanted; step 26 runs static potentials only, the annulus's field waves wait |
 
-Steps 23–27 wait for nothing. What TreeAMR 0.3.3 builds was checked on
+Steps 23–27 waited for nothing. What TreeAMR 0.3.3 builds was checked on
 2026-12-02 (`HISTORY.md`, "Multi-patch domains"): every set of this package
 on `PolarAnnulus` under `glue = :copy`, and on `SevenPatchBall` under
 `glue = :interpolate` (`:copy` is refused at the patch corners), where the
 staggered sets' numbers at a glue that exchanges two axes are wrong until
-AMR-16.
+AMR-16. TreeAMR 0.3.5 refuses those staggered sets on the ball (checked on
+2026-12-07 under 0.3.6: `cb_problems()` is refused at the first edge set), so
+step 27's claims hold under 0.3.3 and 0.3.4 and wait for AMR-16 since; step
+27a waits for nothing.
 
 ## Step 23 — The geometry provider changes nothing (P0)
 
@@ -260,7 +265,8 @@ Changes:
   `affine_map(layout, 1)` giving the cube's physical origins and spacings
   and `s₀ = 2Lc/n`. The staggered sets' numbers at a glue that exchanges
   two axes are wrong until AMR-16; the test says so, marked AMR-16, and
-  claims nothing at a glue.
+  claims nothing at a glue. (Since TreeAMR 0.3.5 refuses those sets on the
+  ball, step 27a asserts the refusal and step 28 makes the claims again.)
 
 Accept:
 - With an analytic metric, every block of the cube whose stencils reach no
@@ -269,19 +275,58 @@ Accept:
   threads and on the device (the CPU stands in in the suite;
   `jobs/device-tests.toml` on an H200).
 
+## Step 27a — The sets as tensor components
+
+`CODE.md`: "Every patch: symmetric balls" (the declarations), "Points and
+mesh elements", "Every patch: the ladder" (P3), the compat paragraph under
+"Upstream prerequisites". Waits: none (TreeAMR 0.3.6).
+
+Changes:
+- `[compat]` `TreeAMR = "0.3.6"`, in the package and in `coupled/`; the
+  compat paragraph says why (M24) and which TreeIOHDF5 admits it.
+- Every Cartesian set declares its variables by `components`, in the
+  Cartesian basis: `U`, `W`, `Φ̃`, `Mv`, `Nν`, `Nτ`, and every other set a
+  schedule is built for (`D`, `τ`, the densities and `Φ̃` scalars; `S_i`,
+  `𝔈^i`, `uⁱ`, `β^i` vectors; `γ_ij`, `K_ij` symmetric). The staggered
+  sets declare nothing until AMR-16, whose chart basis they need: a
+  Cartesian declaration of `A_d` would be false on a patch whose chart
+  axes are not the Cartesian ones.
+- The ball under TreeAMR 0.3.5 and later: `cube_brick_tests.jl` and the
+  device test assert that `cb_problems()` is refused (an `ArgumentError`
+  naming an edge set across a glue that exchanges its axes), marked AMR-16,
+  in place of the claims, which step 28 makes again **(proposed)**, Erik's
+  to confirm.
+- The `quick` tier fits GitHub's 60 minutes at one thread with room: it
+  ran 59m32s on step 26's pull request and was cut off on step 27's. The
+  annulus's and the ball's slower testsets go to `@full_tier` or
+  `@serial_tier` as `CLAUDE.md`'s rule places them.
+
+Accept:
+- `bin/bitwise_compare.jl` holds every case to `main` (6c692ba) bit for
+  bit: the declarations change no number on a forest without mirrors or
+  turns, which is every forest of this package today.
+- Each set's derived action is what a keyword declaration would give,
+  checked by building the set both ways in one test.
+- The suite green at one and four threads, with bounds checks, and from a
+  clean checkout, under TreeAMR 0.3.6; the `quick` tier at one thread under
+  45 minutes on GitHub.
+
 ## Step 28 — A kinked glue in 2D (P4)
 
 `CODE.md`: "Across a glue", "Conservation across a glue", "Known risks"
 (the gauge at a patch corner). Waits: **AMR-16**; MP-1, or its workaround.
 
-Changes: the families (`A_d`, `EMF_d`, `F_d`, `Fν_d`) through AMR-16; `W`'s
-six slots and the pass after its fill that writes `B_d` and `A_d` beyond a
-kinked glue and floors `W` there; `kinked_faces` filled.
+Changes: the staggered sets (`A_d`, `EMF_d`, `F_d`, `Fν_d`) declared as
+chart components and filled and unified as AMR-16's groups; `W`'s six slots
+and the pass after its fill that writes `B_d` and `A_d` beyond a kinked glue
+and floors `W` there; `kinked_faces` filled. First, P3 again: the ball
+builds, and step 27's claims, on the CPU and on a device, are made as step
+27 made them, in place of step 27a's assertion of the refusal.
 
-Accept: rung P4 as `CODE.md` states it, and its three measurements
-recorded: the order through a kinked glue in L1 and L∞, the mean of two
-Riemann fluxes against the lowest patch's, and the gauge pulse through a
-corner.
+Accept: rung P3's claims again, under AMR-16; rung P4 as `CODE.md` states
+it, and its three measurements recorded: the order through a kinked glue in
+L1 and L∞, the mean of two Riemann fluxes against the lowest patch's, and
+the gauge pulse through a corner.
 
 ## Step 29 — The balls (P5)
 

@@ -423,23 +423,27 @@ their record: [HISTORY.md, "TreeAMR"](HISTORY.md#treeamr)):
   no clamp acts. Width 2 takes the plain kernel.
 
 Waiting, for [multi-patch domains](#multi-patch-domains): AMR-16, which
-nothing works around, from rung P4 on; AMR-17 to AMR-19 improve on it.
+nothing works around, from rung P4 on, and for P3's ball since TreeAMR 0.3.5;
+AMR-17 to AMR-19 improve on it.
 
-- **AMR-16 (req, multi-patch) A family of sets that an axis map permutes.**
-  `A_d`, `EMF_d` and the fluxes `F_d` are each `D` sets, one per logical
-  axis, and a glue between two shells of a ball exchanges two axes: `A_1`
-  here is `A_2` there, which no single set can say, and TreeAMR refuses
-  each of them at such a glue under `:copy`, and under `:interpolate`
-  builds it and takes member `e` there for member `e` (TreeAMR 0.3.3). As a family they are unified on a
-  glued face through the axis map, which is what keeps the matter
+- **AMR-16 (req, multi-patch) Chart components across sets and glues.**
+  `A_d`, `EMF_d` and the fluxes `F_d` are components in a patch's chart
+  basis, each in `D` sets, one per chart axis, and a glue between two
+  shells of a ball exchanges two axes: `A_1` here is `±A_2` there, a
+  variable of another set. TreeAMR 0.3.6 declares a set's variables as
+  tensor components (M24) in the Cartesian basis only, and since 0.3.5
+  refuses an edge or a face set across such a glue, so no staggered set
+  builds on a ball. With the chart basis, a field's components across a
+  group of sets and a glue's action on them, the copies on a glued face
+  are unified through the glue's map, which is what keeps the matter
   conserved and `∇·𝔅 = 0` across a glue ("Across a glue", "Conservation
   across a glue"; the request:
-  [AMR-16](#amr-16--a-family-of-sets-that-an-axis-map-permutes-req)).
-- **AMR-17 (later, multi-patch) A family's ghosts across a kinked glue, as
-  a covector.** Beyond a kinked glue `A_d`'s ghosts are read by the gauge
-  only, and this package derives them from three slots of the interpolated
-  cell set `W`; TreeAMR interpolating them with the maps' Jacobians would
-  retire the slots ([AMR-17](#amr-17--a-familys-ghosts-across-a-kinked-glue-as-a-covector-later)).
+  [AMR-16](#amr-16--chart-components-across-sets-and-glues-req)).
+- **AMR-17 (later, multi-patch) Chart components beyond a kinked glue.**
+  Beyond a kinked glue `A_d`'s ghosts are read by the gauge only, and this
+  package derives them from three slots of the interpolated cell set `W`;
+  TreeAMR interpolating a chart group with the maps' Jacobians would
+  retire the slots ([AMR-17](#amr-17--chart-components-beyond-a-kinked-glue-later)).
 - **AMR-18 (wanted, multi-patch) Bounded interpolation across a glue.** The
   matter's ghosts across a glue want what its ghosts at a coarse-fine face
   have, no new extremum (AMR-4, AMR-10); the glue's interpolation is
@@ -802,111 +806,141 @@ slowest part 3.3 times the mean (3.9 by count), and at 16 it is 1.3 (2.2).
 There, more and smaller blocks are the remedy, which this package's `N` and
 roots already choose.
 
-#### AMR-16 — A family of sets that an axis map permutes (req)
+#### AMR-16 — Chart components across sets and glues (req)
 
 **Why.** [Multi-patch: every patch](#multi-patch-every-patch), "Across a
-glue". The circulation of `A` along a logical edge, its
-electromotive force
-and the matter's flux through a logical face are stored one set per logical
-axis. A glue whose axis map exchanges two axes — between two shells of a
-ball the radial axis of each is a tangential axis of the other — carries
-member `e` here onto member `a` there. A single set does not survive that
-map (`check_glue_layout`), and a set that copies is refused at a ball's
-patch corners besides. On a glued face the elements themselves are shared:
-an edge or a face there is one element of both patches, and its number is
-one number up to a sign.
+glue". The circulation of `A` along a chart edge, its electromotive force
+and the matter's flux through a chart face are components in a patch's
+**chart basis**, along its chart axes: the one-forms `A_a` and `EMF_a`, and
+a flux whose face index `a` is a chart index. Each component has a centering
+of its own, along `a`, so one field's components lie in `D` sets. A glue
+between two shells of a ball exchanges a radial chart axis with a
+tangential one, so the image of `A_1` here is `±A_2` there, a variable of
+another set. On a glued face an edge or a face is one element of both
+patches, and its number is one number up to that sign.
 
-**API** (exported).
+TreeAMR 0.3.6 has the pieces (its "Variables and their symmetries", M24): a
+set's variables declared as components of a `TensorField`, the action of a
+signed permutation on them (`variable_action`), and a `RotationPair`, two
+sets that hold each other's images under a quarter turn. It leaves out
+what this asks: the chart basis, a field's components across more sets
+than a pair, and what a glue does to components. Since 0.3.5 it refuses an
+edge or a face set across a glue that exchanges its axes, copied or
+interpolated, with ghosts or as a unify schedule, so no staggered set of
+this package builds on a ball.
+
+**API** (exported; the names are TreeAMR's to choose).
 ```julia
-A = ntuple(d -> FieldSet(forest, 1; centering = edgecentered(D, d), G,
-                         glue = :shared), D)
-fam = AxisFamily(A)                             # member d: the component along logical axis d
-schedules = GhostSchedule(fam, ops; atlas)      # one per member, built together
-fill_ghosts!(fam, schedules; boundary = hooks)  # as a RotationPair's
-unify!(u, sets, schedules); isunified(u, sets, schedules)   # `sets` may hold families
-statevector(sets); scatter!(sets, u); gather!(u, sets); regrid!(forest, (fam => schedules, …))
+A  = TensorField(:A, 1; basis = :chart)                 # A_a, a chart one-form
+Fρ = TensorField(:Fρ, 1; basis = :chart)                # the mass flux through chart face a
+FS = TensorField(:FS, 2; basis = (:cartesian, :chart))  # S_i's flux through chart face a
+As = ntuple(d -> FieldSet(forest, 1; centering = edgecentered(D, d), G,
+                          components = [A[d]]), D)
+grp = SetGroup(As)                              # as a RotationPair, of D sets
+schedules = GhostSchedule(grp, ops; atlas)      # one per set, built together
+fill_ghosts!(grp, schedules; boundary = hooks)
+unify!(u, sets, schedules); isunified(u, sets, schedules)   # `sets` may hold groups
+statevector(sets); scatter!(sets, u); gather!(u, sets); regrid!(forest, (grp => schedules, …))
 ```
 
 **Semantics.**
-- **The members** are `D` sets on one forest, with one `nvars`, element
-  type and backend; member `d`'s centering and ghost widths are member
-  1's with the axes 1 and `d` exchanged — the edge family, the face family,
-  with or without ghosts. Anything else is refused, saying why.
-- **The rule.** Across a glue entry whose scatter map sends axis `e` to
-  `±a`, variable `v` of member `e` at a point is `sign(σ[e])` times
-  variable `v` of member `a` at the image point. `check_glue_layout` asks
-  the family: a member's layout survives the map into its image member's.
-- **Where a glue copies** — `glue = :copy` members on a layout whose maps
-  join smoothly, and a turned entry for every family — the ghosts across
-  are oriented copies of the image member, with the sign, and edges and
-  corners prolongate and restrict through the same rule. Under the identity
-  map this is today's fill, bit for bit.
-- **`glue = :shared`**, at a kinked entry: an element on a glued face, the
-  line of a patch corner included, is a member's own point on every patch
-  holding it, and the fill and `unify!` make its copies their mean in
-  member order, each read through the rule — stage A over the family, the
-  mean formed as `x₁ + Σ (x_m − x₁)/M`, so that copies that agree stay as
-  they are. The ghosts beyond a kinked entry are not written by the fill:
-  the application writes them, or the set has none (`G = 0`). Inside a
-  patch the members fill as today.
+- **The chart basis.** A field's `basis` is `:cartesian`, `:chart`, or a
+  tuple naming one for each index: a matter flux is TreeHydro's `F^{ia}`
+  with its first index the conserved vector's Cartesian one and its face
+  index `a` in the chart basis. Where a forest has no atlas, or a patch is
+  affine and unturned, the chart axes are the Cartesian ones, and a set
+  declared in the chart basis fills, unifies and regrids as the same set
+  declared in the Cartesian basis, bit for bit.
+- **A group** is the sets of one state that hold a field's components, on
+  one forest, with one element type and backend. Under every map the
+  forest applies — a mirror, a quarter or half turn, and a glue entry's
+  signed permutation — each variable's image is a variable of a set of the
+  group, and that set's layout is the map's image of the source set's
+  (centering and ghost widths, `check_glue_layout`'s question asked of the
+  group). Anything else is refused, naming the component. A `RotationPair`
+  is a group of two, and a set closed under every map a group of one.
+- **The rule.** At a glue entry whose map is the signed permutation `P`, a
+  component goes to the one component `variable_action` gives, with its
+  sign: `P` acts on the chart indices and the identity on the Cartesian
+  ones (0.3.6's rule for a glue). The orientation needs no rule of its own:
+  a flux is a vector index and a curl's flux an antisymmetric pair, as
+  TreeAMR's `B_jk`.
+- **Where a glue copies** — a turned entry, and `glue = :copy` on a
+  layout whose maps join smoothly — the ghosts across are copies of the
+  image set's points through the rule, and edges and corners prolongate
+  and restrict through it. Under the identity map this is today's fill,
+  bit for bit.
+- **At a kinked entry** a chart component is no scalar, since the basis
+  turns with the chart, and is not interpolated. An element on the glued
+  face, the line of a patch corner included, is a point of every patch
+  that holds it, and the fill and `unify!` make its copies their mean in
+  stage A, each read through the rule, the mean formed as
+  `x₁ + Σ (x_m − x₁)/M` so that copies that agree stay as they are. The
+  ghosts beyond a kinked entry are not written by the fill until AMR-17:
+  the application writes them, or the set has none (`G = 0`). A Cartesian
+  set beside the group is interpolated there as today.
 - **Counting.** The primary mask marks one copy of each element, and a
   fold with `primaries = true` counts each once.
 - **Regridding.** `regrid!`'s guard for a set interpolated across a glue
-  holds for a `:shared` family too: no refinement boundary at a kinked
-  entry.
-- **Beside a symmetry.** A reflecting patch face that mirrors logical axis
-  `j` is the rule with `σ[j] = −j`, and a turned entry the rule with its
-  own map; a family declares no `parity`, `rotation` or `halfturn`. This
-  part may land after the rest: this package's reduced balls come after
-  its full one.
-- **A lone member is refused** where its family would be needed: an edge
-  or a face set, or a unify schedule for one, at a glue entry that
-  exchanges two axes. TreeAMR 0.3.3 refuses such a set under `:copy`
-  (`check_glue_layout`) but builds it under `:interpolate`, and a
-  `UnifySchedule` for a `G = 0` set, without a word, and then takes member
-  `e` across the glue for member `e`.
-- **Not asked:** interpolated ghosts (AMR-17); a family at a refinement
-  boundary on a kinked glue; a tensor of higher rank.
+  holds for a group: no refinement boundary at a kinked entry.
+- **Ranks.** A group's sets and their bases enter `actionhash`, so a group
+  declared differently on two ranks is refused on all of them.
+- **Beside a symmetry.** A mirror reverses, and a turned entry turns, the
+  chart axes of the patch it acts on, and the rule follows. This part may
+  land after the rest: this package's reduced balls come after its full
+  one.
+- **Still refused:** an edge or a face set that is in no group, at a glue
+  entry that exchanges its axes (0.3.5's refusal), and a group whose
+  images are not its own.
+- **Not asked:** chart components interpolated beyond a kinked glue
+  (AMR-17); a group at a refinement boundary on a kinked glue; a map
+  composed with an internal symmetry.
 
 **Upstream acceptance.**
 - On a brick cut into patches, glued as it was and with the patches' axes
-  exchanged and reversed, an edge family and a face family with ghosts:
-  the fill, `unify!`, `isunified`, the folds and a regrid are the brick's
-  bit for bit, up to the rule's signs.
-- On the seven-patch ball `(2, 1)` and on a kinked layout in 2D, a
-  `:shared` edge family and a face family with `G = 0`: after `unify!`
+  exchanged and reversed, the chart one-form `A` in its `D` edge sets and
+  the flux `(Fρ, FS)` in its `D` face sets, with ghosts: the fill,
+  `unify!`, `isunified`, the folds and a regrid are the brick's bit for
+  bit, up to the rule's signs.
+- On the seven-patch ball `(2, 1)` and on a kinked layout in 2D, an edge
+  group and a face group, with `G = 0` and with ghosts: after `unify!`
   every element on a glue holds one number, up to its sign, on every patch
   holding it, at the corner lines of three and four patches too; a second
-  `unify!` changes no bit; the face family's unified numbers on the two
+  `unify!` changes no bit; the face group's unified numbers on the two
   sides of a glue sum to zero as outward fluxes; a fold over the primaries
   counts the distinct edges.
-- The same beside a vertex set interpolated across the glues, in one state
-  vector and one `regrid!` that refines the cube away from the glue.
+- The same beside a Cartesian vertex set interpolated across the glues, in
+  one state vector and one `regrid!` that refines the cube away from the
+  glue.
 - Over one, two and three ranks, and on a device.
 
-**Downstream check.** `AxisFamily` exists (`isdefined`;
-`test/prerequisite_tests.jl` logs `waiting: AMR-16` until it does, since step
-27); then rung P4 of [Every patch: the ladder](#every-patch-the-ladder).
+**Downstream check.** `TensorField(:A, 1; basis = :chart)` is accepted
+(`test/prerequisite_tests.jl` logs `waiting: AMR-16` until it is, since
+step 27); then the ball's problem builds again, P3's claims are made again
+(step 28), and rung P4 of [Every patch: the ladder](#every-patch-the-ladder).
 
-**Workaround:** none; no staggered set builds a schedule on a ball without
-it. The annulus (rung P2) does not need it: its glue is the identity.
+**Workaround:** none. Since TreeAMR 0.3.5 no staggered set of this package
+builds a schedule on a ball. The annulus (rung P2) does not need it: its
+glue is the identity.
 
-#### AMR-17 — A family's ghosts across a kinked glue, as a covector (later)
+#### AMR-17 — Chart components beyond a kinked glue (later)
 
-**API.** `AxisFamily(A; transform = :covector)` over members built with
-`glue = :interpolate`, the schedule taking the atlas and `Operators(…;
-glue = k)` as an interpolated set's does.
+**API.** None new: a group of chart-basis sets (AMR-16) built with `glue =
+:interpolate`, its schedule taking the atlas and `Operators(…; glue = k)`
+as a Cartesian set's does, and its ghosts beyond a kinked entry written.
 
-**Semantics.** A ghost of member `a` of patch `p`, at the logical point `ξ`
-its patch's map names past its box and located at `ξ′` of patch `q`, is
-`Σ_c M^c_a` times the interpolant of member `c` in `q` at `ξ′`, with `M^c_a
-= ∂ξ′^c/∂ξ^a` from the atlas's `chart_jacobian` of both patches. The
-matrix is folded into the stencil's weights at schedule build, so a fill
-costs `D` stencils a ghost. On a glued face `M` is the family's signed
-permutation, and the elements there stay shared (AMR-16).
+**Semantics.** A ghost of the one-form component `a` of patch `p`, at the
+chart point `ξ` its patch's map names past its box and located at `ξ′` of
+patch `q`, is `Σ_c M^c_a` times the interpolant of component `c` in `q` at
+`ξ′`, with `M^c_a = ∂ξ′^c/∂ξ^a` from the atlas's `chart_jacobian` of both
+patches; a vector index takes the inverse. The matrix is folded into the
+stencil's weights at schedule build, so a fill costs `D` stencils a ghost.
+On a glued face `M` is the entry's signed permutation, and the elements
+there stay shared (AMR-16).
 
-**Downstream check.** The keyword exists; then `W` loses its three slots of
-`A_i`, and P4's gauge pulse is rerun.
+**Downstream check.** A chart-basis group's ghosts beyond a kinked entry
+are written; then `W` loses its three slots of `A_i`, and P4's gauge pulse
+is rerun.
 
 **Workaround:** `W`'s `A_i`, from which the pass after `W`'s fill writes the
 ghost edges ("Across a glue"), marked AMR-17 in the code.
@@ -6257,8 +6291,12 @@ Decided by Erik ([HISTORY.md, "Multi-patch
 domains"](HISTORY.md#multi-patch-domains)): every set on every patch;
 TreeMultiPatch a dependency; only affine patches refine; `𝔅` beyond a
 kinked glue interpolated and not curled; `A`'s ghosts there from the
-interpolated cell set `W`, with AMR-17 left for later; and the geometry's
-numbers from the positions of the mesh's vertices ("The mapped patch").
+interpolated cell set `W`, with AMR-17 left for later; the geometry's
+numbers from the positions of the mesh's vertices ("The mapped patch"); and
+AMR-16 asked on TreeAMR's tensor components (its M24, released in 0.3.6): the
+staggered sets' numbers as components in each patch's chart basis, a field's
+components across a group of sets, and a glue's signed permutation acting on
+them ([AMR-16](#amr-16--chart-components-across-sets-and-glues-req)).
 
 Proposed by step 23 (rung P0), each marked where it is stated: one `s₀` for
 a layout ("The mapped patch"); forests that glue every face, and neutrinos on
@@ -6296,11 +6334,19 @@ and `A_d` at 2 beside `W`'s 2 and `Φ̃`'s 4, rather than a refusal until P4
 point, every point beyond a step's reach of the cube's faces, rather than per
 block ([Every patch: the ladder](#every-patch-the-ladder), P3).
 
+Proposed with AMR-16 on M24: the request's details, each marked in it — a basis
+per index, so that a matter flux is Cartesian in its conserved index and chart
+in its face index; a group as a `RotationPair` of `D` sets; chart components
+shared on a kinked glued face and not interpolated beyond it until AMR-17 —
+TreeAMR's to settle; and, since TreeAMR 0.3.5 refuses the ball's staggered
+sets, P3's test asserting that refusal until AMR-16 lands, its claims made
+again in step 28 ([Every patch: the ladder](#every-patch-the-ladder), P3).
+
 Open:
 
-1. **AMR-16's shape** **(proposed)**: a family of sets that an axis map
-   permutes, unified on a glue, as its request states. It is the item
-   that rung P4 and every rung after it wait for.
+1. **AMR-16's details** **(proposed)**, as its request states them. It is
+   the item that rung P4, every rung after it, and P3's claims under
+   TreeAMR 0.3.5 and later wait for.
 2. The measurements under [Open questions](#open-questions): stored or
    recomputed geometry, the order through a kinked glue, width 4 across a
    glue, `Mv` beyond the sphere.
@@ -6316,11 +6362,13 @@ scheme, on TreeMultiPatch's annulus and balls. The reason, beyond TreeGH's
 outer boundary, is what surrounds a star: a magnetosphere, ejecta and the
 neutrinos' luminosity reach far beyond any cube of blocks a run can afford.
 
-Upstream it needs AMR-16 (from rung P4) and GH-11 (from P6); AMR-17, AMR-18,
-AMR-19 and MP-1 improve on it ([Requests still waiting](#requests-still-waiting)).
-Rungs P0–P3 need nothing upstream. P0 is built (step 23), P1 (steps 24
-and 25: the cells, then the fields), P2, the annulus (step 26), and P3, the cube
-is the brick (step 27); P4, a kinked glue in 2D, waits for AMR-16.
+Upstream it needs AMR-16 (from rung P4, and for P3 since TreeAMR 0.3.5) and
+GH-11 (from P6); AMR-17, AMR-18, AMR-19 and MP-1 improve on it ([Requests still
+waiting](#requests-still-waiting)). Rungs P0–P2 need nothing upstream. P0 is
+built (step 23), P1 (steps 24 and 25: the cells, then the fields), P2, the
+annulus (step 26), and P3, the cube is the brick (step 27), measured under
+TreeAMR 0.3.3 and 0.3.4; since 0.3.5 TreeAMR refuses the ball's staggered sets,
+and P3's claims wait for AMR-16 with P4, a kinked glue in 2D.
 
 ### Points and mesh elements
 
@@ -6342,10 +6390,15 @@ two kinds, and the kind decides what a glue does with it:
   along a logical edge, `𝔅^d` the magnetic flux through a logical face,
   `EMF_d` the circulation of `αE + β × B`, `F_d` the matter's flux through a
   face — each per unit logical length or area. Such a number belongs to the
-  element. A glued face meets the face across it cell for cell (TreeAMR),
-  so an edge or a face on a glue is one element of both patches, and its
-  number is the same in both up to the sign of the glue's axis map. Nothing
-  is interpolated or transformed there: the two copies are **one number**.
+  element, and is a component in the patch's **chart basis** in TreeAMR's
+  terms ("Variables and their symmetries", M24): `A_a` and `EMF_a` of a
+  chart one-form, `F_d` of a flux whose face index is a chart index (its
+  other index the conserved vector's Cartesian one), and `𝔅` the
+  antisymmetric pair `𝔅_{bc}` of the curl. A glued face meets the face
+  across it cell for cell (TreeAMR), so an edge or a face on a glue is one
+  element of both patches, and its number is the same in both up to the
+  sign that the glue's signed permutation gives the component. Nothing is
+  interpolated or transformed there: the two copies are **one number**.
 
 So the cell-centred half of the scheme is a finite-volume scheme on a mapped
 grid with Cartesian vector components, its ghosts between patches
@@ -6377,7 +6430,7 @@ The matter in the cube only was the other design, set aside ([HISTORY.md,
 "Multi-patch domains"](HISTORY.md#multi-patch-domains)).
 
 A multi-patch run is `D = 2` (the annulus, and MP-1's disk, for tests) or
-`D = 3`. In `D = 2` the edge family has two members and `A_z` is a scalar
+`D = 3`. In `D = 2` the edge group has two sets and `A_z` is a scalar
 at the vertices.
 
 ### The mapped patch
@@ -6666,7 +6719,7 @@ then every set copies across them as across a block face (`glue = :copy`),
 which TreeAMR does today for every centering; or kinked (the balls, MP-1's
 disk). There the first kind of [Points and mesh
 elements](#points-and-mesh-elements) is interpolated (`glue =
-:interpolate`), and the second is AMR-16's family:
+:interpolate`), and the second is AMR-16's group of chart components:
 
 | set | kind | on a glued face | beyond a kinked glue |
 |---|---|---|---|
@@ -6674,22 +6727,30 @@ elements](#points-and-mesh-elements) is interpolated (`glue =
 | `W` (cells) — `ρ★, s, Yₑ, uⁱ, Eⁱ`, and on a kinked layout `Bⁱ`, `A_i` | Cartesian | no point there | interpolated, order 2 |
 | `Φ̃` (vertices) | scalar | one number: the patches' mean (TreeAMR's stage A) | interpolated, order 4 |
 | `Mv` (vertices) | Cartesian | from the producer, then the patches' mean | interpolated, order 6 |
-| `A_d` (edges) | circulation | one number through the axis map (AMR-16) | from `W`'s `A_i` |
-| `B_d` (faces), derived | flux | the curl of `A_d` | from `W`'s `Bⁱ` |
-| `F_d`, `EMF_d` (`G = 0`) | flux, circulation | one number through the axis map (AMR-16) | no ghosts |
+| `A_d` (edges) | chart one-form | one number through the glue's map (AMR-16) | from `W`'s `A_i` |
+| `B_d` (faces), derived | chart pair `𝔅_{bc}` | the curl of `A_d` | from `W`'s `Bⁱ` |
+| `F_d`, `EMF_d` (`G = 0`) | chart flux, chart one-form | one number through the glue's map (AMR-16) | no ghosts |
 | `Nν`, `Nτ` (cells) | Cartesian | no point there | interpolated, order 2 |
 | `P`, `X`, the step cache | scratch | — | computed, never exchanged |
 
-- **A family.** Across a glue whose axis map `σ` sends logical axis `e` to
-  `±a`, the circulation along `e` here is `sign(σ[e])` times the
-  circulation along `a` there, and the flux through a face normal to `e`
-  likewise. `A_d`, `EMF_d` and `F_d` (and `Fν_d`) are each a **family** of
-  `D` sets that an axis map permutes, where one set alone does not survive
-  it: between two shells the radial axes exchange with a tangential one,
-  and TreeAMR refuses `A_1` there today (`check_glue_layout`). AMR-16 is
-  that family: its elements on a glued face, the patch corners' lines
-  among them, are unified through the map by the fill and by `unify!`, as
-  the copies of a vertex of `Φ̃` are by TreeAMR's stage A.
+- **A group of chart components.** A glue's map is a signed permutation
+  `P` of the chart axes; across it, a chart component here is the
+  component `P` carries it onto there, with its sign, which TreeAMR's
+  `variable_action` gives (its "Variables and their symmetries", M24): the
+  circulation along `e` is `±` the circulation along `|P(e)|`, a flux
+  through a face normal to `e` likewise, its Cartesian index untouched,
+  and the curl's flux, the pair `𝔅_{bc}`, takes the orientation from its
+  two indices, with no rule of its own. `A_d`, `EMF_d` and `F_d` (and
+  `Fν_d`) each hold one chart component a set, so each is a **group** of
+  `D` sets that a glue's map permutes, where one set alone does not
+  survive it: between two shells the radial axes exchange with a
+  tangential one, and TreeAMR refuses `A_1` there since 0.3.5
+  (`check_glue_layout`, copied or interpolated). AMR-16 is the chart basis
+  and that group, a `RotationPair` of `D` sets: their elements on a glued
+  face, the patch corners' lines among them, are unified through the map
+  by the fill and by `unify!`, as the copies of a vertex of `Φ̃` are by
+  TreeAMR's stage A. On a brick the chart basis is the Cartesian one, and
+  the groups are the sets they are today.
 - **No field is differentiated across a kinked glue for a quantity a flux
   reads.** Two patches' solutions at one point differ by their truncation
   errors, `O(h²)` and not a common smooth function, so a difference taken
@@ -6712,10 +6773,11 @@ elements](#points-and-mesh-elements) is interpolated (`glue =
   exact gradient whatever `ψ` is, and `Φ̃` feeds nothing else.
 - **Why these ghosts come from `W`, and not from TreeAMR.** TreeAMR's glue
   interpolates a set's variables as scalars, which is right for Cartesian
-  components and for nothing else: its design carries no variable map
-  across a glue. An edge family's ghost is a circulation along the target
-  patch's logical axis, and the patch across holds circulations along its
-  own axes. Interpolating them takes `D` stencils on `D` staggered lattices
+  components and for nothing else: a glue is the identity on Cartesian
+  components (0.3.6), and AMR-16's chart components are shared on the
+  glued face, not interpolated beyond it. An edge's ghost is a circulation
+  along the target patch's chart axis, and the patch across holds
+  circulations along its own axes. Interpolating them takes `D` stencils on `D` staggered lattices
   and both maps' Jacobians in the weights (AMR-17), a larger request than
   AMR-16 itself. `W`'s route needs nothing upstream: `W` is interpolated
   already, and the pass that reads it exists already, for `𝔅`. It costs
@@ -6737,10 +6799,11 @@ elements](#points-and-mesh-elements) is interpolated (`glue =
   orders are the default operators' (`default_ops_U`, `_W`, `_A`, `_Φ`: `glue
   = 2`, 2, 2 and 4; a set that copies across its glue ignores them, so a
   brick's and the annulus's runs are unchanged). `U`'s 2 builds its schedule
-  (its ghosts are never filled across a glue: `W`'s are), and `A_d`'s 2 builds
-  the edge sets on a ball, whose ghosts beyond a kinked glue are P4's, from
-  `W`, and whose fill there TreeAMR 0.3.3 makes as if the axis map kept every
-  member (AMR-16) **(proposed**, step 27).
+  (its ghosts are never filled across a glue: `W`'s are), and `A_d`'s 2 built
+  the edge sets on a ball under TreeAMR 0.3.3 and 0.3.4, whose fill there took
+  each set's variable for itself across a glue that exchanges two axes; since
+  0.3.5 TreeAMR refuses them, and they build again with AMR-16, their ghosts
+  beyond a kinked glue P4's, from `W` **(proposed**, step 27).
 - **`W`'s ghosts are in the target patch's own continuation.** A ghost
   cell of a cube block beyond the cube's face sits where the cube's affine
   map puts it, inside a shell; TreeAMR locates it through the atlas and
@@ -6766,7 +6829,7 @@ neither the pass nor `W`'s fill.
 - **The matter's totals** are conserved across a glue to rounding. Both
   patches compute a Riemann flux at a shared face, each from its own cells
   on one side and its interpolated ghosts on the other, and `unify!` on the
-  family `F_d` makes the two one number; what leaves one patch enters the
+  group `F_d` makes the two one number; what leaves one patch enters the
   other. This is the flux correction of ["Conservation at coarse-fine
   faces"](#conservation-at-coarse-fine-faces) at a glue; interpolated
   ghosts alone would conserve nothing there.
@@ -6774,7 +6837,7 @@ neither the pass nor `W`'s fill.
 - **No monopole layer on a glue.** The magnetic flux through a face on a
   glue is the circulation of the edges around it, which are shared and
   hold one number; so the flux out of one patch is the flux into the
-  other, exactly. It is kept by `unify!(du)` on the family `A_d`: the
+  other, exactly. It is kept by `unify!(du)` on the group `A_d`: the
   right-hand side unifies `EMF_d` first, the constrained-transport
   correction at a glue, and what is left, the patches' two values of `ψ`
   at a shared vertex, differs by a gradient, which `unify!(du)` removes.
@@ -6835,8 +6898,8 @@ On an open affine patch all of it is the brick's bit for bit (a test).
   extensions"); on a ball it sits where only atmosphere is, and a cubic
   extrapolation along the radial axis closes it **(open)**.
 - **The neutrinos.** M0's rays are radial from the case's centre and its
-  closure is pointwise, so nothing in it changes; `Fν_d` is a family like
-  `F_d`. In the thirteen-patch ball's outer shells a radial face is a piece
+  closure is pointwise, so nothing in it changes; `Fν_d` is a group of
+  chart components like `F_d`. In the thirteen-patch ball's outer shells a radial face is a piece
   of a sphere, and the luminosity through it a sum over one layer of
   faces. The optical depth's sweep reads its neighbours across a glue from
   `Nτ`'s interpolated ghosts, with the distance between two centres from
@@ -6872,17 +6935,23 @@ TreeMultiPatch's balls reduced by mirrors and turns about `z` (TreeAMR's
 They follow from the two kinds, **after the full ball** **(proposed)**:
 today every forest of this package is a brick without reflecting faces.
 
-- **A Cartesian set** declares a parity per mirror label, the physical
-  axis: the matter's vectors and `𝔈` polar, `Φ̃` a scalar, `Mv`'s `β^i`,
-  `γ_ij` and `K_ij` as their tensors' components; and a `rotation` or
-  `halfturn` map, a signed permutation of its Cartesian components.
-- **A family** needs neither: a mirror face reverses one logical axis and a
-  turned entry permutes two, and the family's rule — component `e` goes to
-  `sign(σ[e])` times component `|σ[e]|` — is the whole of it. This is the
-  quarter turn's `A_x ↔ A_y`, which a single set cannot say (TreeAMR's "a
-  set asymmetric in a turn's plane across a turned entry"); a brick's
-  `RotationPair` is the same idea for two sets.
-- `𝔅`, an axial vector, is derived and declares nothing.
+Every set declares its variables as tensor components (TreeAMR 0.3.6,
+"Variables and their symmetries"), and TreeAMR derives from them what
+each mirror and turn does; no set declares a `parity`, `rotation` or
+`halfturn` by hand.
+
+- **A Cartesian set**: the matter's `S_i` and `𝔈^i` as vectors, `D`, `τ`,
+  `Φ̃` and the other densities as scalars, `Mv`'s `α`, `β^i`, `γ_ij` and
+  `K_ij` as their tensors' components, in the Cartesian basis.
+- **A group of chart components** (AMR-16): a mirror face reverses one
+  chart axis and a turned entry permutes two, and the rule that carries
+  them across a glue carries them across these too. This is the quarter
+  turn's `A_x ↔ A_y`, which a single set cannot say (TreeAMR's "a set
+  asymmetric in a turn's plane across a turned entry"); a brick's
+  `RotationPair` is the group of two. This part of AMR-16 may land after
+  the rest.
+- `𝔅`, an axial vector, is the antisymmetric pair `𝔅_{bc}`, derived, and
+  declares nothing.
 
 ### Every patch: ranks, devices and checkpoints
 
@@ -7001,12 +7070,16 @@ an **(open)** above.
   block of the cube whose stencils reach no glue has the `du` of the brick
   `[−Lc, Lc]³` of `n³` roots bit for bit, at one and four threads and on a
   device (where `s₀ h` is the brick's spacing to the bit: `Lc` and `n`
-  powers of two). Needs nothing upstream: TreeAMR 0.3.3 builds every set
-  of this package on the seven-patch ball under `glue = :interpolate`
-  (`:copy` is refused at the patch corners), the staggered sets and the
-  flux sets' unify schedules included. Their numbers at a glue that
-  exchanges two axes are wrong until AMR-16, since member `e` is taken
-  there for member `e`; P3 claims nothing at a glue. *(Done, step 27.)* On
+  powers of two). TreeAMR 0.3.3 and 0.3.4 build every set of this package
+  on the seven-patch ball under `glue = :interpolate` (`:copy` is refused
+  at the patch corners), the staggered sets and the flux sets' unify
+  schedules included, with numbers at a glue that exchanges two axes that
+  are wrong, each set's variable taken for itself there; P3 claims nothing
+  at a glue. **Since TreeAMR 0.3.5 the ball's staggered sets are refused**
+  (an edge or a face set across a glue that exchanges its axes), so the
+  claims below hold under 0.3.3 and 0.3.4 and are made again with AMR-16,
+  in step 28; until then the test asserts the refusal, marked AMR-16
+  **(proposed)**. *(Done under TreeAMR 0.3.3, step 27.)* On
   `SevenPatchBall(1, 4, (4, 1))`, `N = 8` (the cube's 64 blocks of `8³` cells
   and 96 in the shells), every set under `glue = :interpolate` at the default
   operators' glue orders, `:ppm`, a smooth state with every variable varying, a
@@ -7038,7 +7111,8 @@ an **(open)** above.
   pulse through a corner for many crossings, for the gauge's stability
   there ([Known risks](#known-risks)); the charge layer; the rotor and a
   blast through a corner, for the bounded interpolation; the mean of the
-  two fluxes against the lowest patch's. Needs AMR-16.
+  two fluxes against the lowest patch's. Needs AMR-16, and with it P3's
+  claims are made again on the ball, the staggered sets as AMR-16's groups.
 - **P5, the balls.** The spherical blast through the cube's faces and the
   shells' corners; the Cowling star in the cube with its atmosphere at
   rest in the shells; the magnetized star, its dipole reaching into the
@@ -9637,7 +9711,7 @@ One is open, in the [Neutrinos](#neutrinos) section:
 - **A moving centre** for M0's closure, for when a binary is built.
 
 And these, in [Multi-patch domains](#multi-patch-domains), beside AMR-16's
-shape, which waits for Erik:
+details, which wait for TreeAMR:
 - **Stored or evaluated geometry**: the areas and chords from the map in
   every kernel, or kept in sets ("The mapped patch").
 - **The order through a kinked glue**, and whether a shared face takes
