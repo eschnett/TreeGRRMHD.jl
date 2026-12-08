@@ -7125,7 +7125,9 @@ an **(open)** above.
   is refused at its first edge set, `A_1` across the glue of patches 2 and 4,
   an `ArgumentError` naming a set staggered by axis across a glue that
   exchanges two axes; `test/cube_brick.jl` keeps the case, the problems and
-  the comparison for step 28.
+  the comparison for step 28. The suite, 103770 tests, passes whole at one and
+  four threads and with bounds checks, from a clean checkout (HISTORY.md, "The
+  test suite").
 - **P4, a kinked glue in 2D**, on MP-1's disk: a square in four shells.
   The waves and a vortex through a glue and through a patch corner
   converge at second order in L1 and in L∞; the totals and the flux

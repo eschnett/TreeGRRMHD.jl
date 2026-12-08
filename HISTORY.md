@@ -8916,3 +8916,24 @@ s, `geometry_tests.jl` 108 s. The log names `waiting: AMR-16` (the new probe), A
 and AMR-21. `bin/bitwise_compare.jl` in the same job, against `main` (6c692ba): every
 `du` and state of the four cases equal to the bit, a right-hand side allocating 183200,
 285696, 4362304 and 4989104 bytes, step 26's.
+
+**2026-12-08, step 27a.** At ad25fdd (the sets as tensor components, under TreeAMR 0.3.6
+beside TreeIOHDF5 0.2.6): **103770 tests, every run passing whole**, on Trillium (job
+3049243 on tri0366, AMD EPYC 9655, `compute`, Julia 1.13.4), side by side on one node from
+the commit's snapshot, resolved without a `Manifest.toml` (`ci/full-suite-cluster.sh`):
+
+```
+Test Summary: |   Pass   Total      Time
+TreeGRRMHD.jl | 103770  103770  50m46.0s
+TreeGRRMHD.jl | 103770  103770  38m24.8s
+TreeGRRMHD.jl | 103770  103770  60m12.1s
+```
+
+at one thread, at four and with `--check-bounds=yes`; the job took 1h01m. The first run,
+at b78435d (job 3045090), left out the 7 testsets that read DD2, `103707 passed, 7
+broken`: `jobs/full-suite.toml` named the table directory on Symmetry only, and step 27's
+run had been a job of its own; ad25fdd names Trillium's copy. `test/cube_brick_tests.jl`,
+now the ball's refusal, took 6.1, 4.5 and 6.2 s (one thread, four, bounds checks), and
+`test/tensor_components_tests.jl` 8.3, 8.1 and 8.5 s; `geometry_tests.jl` 106 s at one
+thread. The log names `waiting:` AMR-14, AMR-16, AMR-20, AMR-21, EOS-3, EOS-16, GH-2,
+GH-6 and GH-7, and no `landed:`.
