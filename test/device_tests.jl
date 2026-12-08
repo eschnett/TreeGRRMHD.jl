@@ -30,6 +30,9 @@ if DEVICE_STANDALONE
     include(joinpath(@__DIR__, "tiers.jl"))
 end
 isdefined(@__MODULE__, :DD2_PRESENT) || include(joinpath(@__DIR__, "tables.jl"))
+# The seven-patch ball (step 27), the suite's `cube_brick_tests.jl` on a device: refused
+# since TreeAMR 0.3.5 until AMR-16.
+isdefined(@__MODULE__, :cb_problems) || include(joinpath(@__DIR__, "cube_brick.jl"))
 using KernelAbstractions: CPU, Backend, get_backend
 
 const DEVICE_NAME = lowercase(get(ENV, "TREEGRRMHD_TEST_BACKEND", ""))
@@ -270,6 +273,33 @@ function device_testsets()
                   "$(host.divB); " *
                   "resets $(map(c -> c.tally.resets, dev.r.chunks)) against " *
                   "$(map(c -> c.tally.resets, host.r.chunks))"
+        end
+    end
+    @testset "The seven-patch ball is refused on $DEVICE_LABEL at its first staggered set until AMR-16" begin
+        # Guards the refusal on a device: step 27 held the cube of the seven-patch ball to
+        # the brick here, to the device's rounding (`CODE.md`, "Every patch: the ladder",
+        # P3), under TreeAMR 0.3.3. Since 0.3.5 TreeAMR refuses the ball's edge sets across
+        # a glue that exchanges two axes, on every backend, before anything is launched;
+        # until AMR-16 lands this asserts the refusal **(proposed)**, as
+        # `cube_brick_tests.jl` does, and step 28 makes the claims on a device again with
+        # `cube_brick.jl`'s helpers. At `Float64`, so not on Metal, which has none; and not
+        # under MPI: a ball over ranks is rung P5's.
+        if DEVICE_MPI || DEVICE_NAME == "metal"
+            @info "the seven-patch ball is not built " *
+                  (DEVICE_MPI ? "under MPI (rung P5)" : "on Metal, which has no Float64")
+            @test_skip "the seven-patch ball"
+        else
+            err = try
+                cb_problems(; backend=DEVICE)
+                nothing
+            catch e
+                e
+            end
+            @test err isa ArgumentError
+            msg = err isa ArgumentError ? err.msg : ""
+            @test occursin(r"is glued to face \(\d, \d, \d\) with axis \d of patch \d onto axis \d",
+                           msg)
+            @test occursin("an edge or a face set", msg)
         end
     end
     return nothing

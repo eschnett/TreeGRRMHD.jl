@@ -619,8 +619,11 @@ function load_finish_hooks!()
             sc === nothing && return nothing
             f = p.f
             map_blocks!(start_kernel!, p.cache, sc, Uw, f.B[1].work, f.B[2].work, f.B[3].work,
-                        p.cache.work, p.origins, p.spacings, p.provider, t, p.eos, p.opts, p.proj,
-                        model, p.cache_on[], Val(D), GU, Val(GB_of(f)), Val(p.cache.G))
+                        p.cache.work, p.origins, p.spacings, p.geometry, p.patches,
+                        p.provider,
+                        t, p.eos, p.opts, p.proj, model, p.cache_on[], Val(D), GU,
+                        Val(GB_of(f)),
+                        Val(p.cache.G))
             map_blocks!(finish_kernel!, p.cache, sc, p.eos, p.opts, p.proj, Val(D))
             site = Main.FS_SITE[]
             if site !== :none

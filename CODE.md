@@ -59,9 +59,11 @@ and [Possible extensions](#possible-extensions). The
 upstream items still waiting (TreeGH's registration and regrid verbs, each
 with a workaround; EntropyEOS's fixed-entropy inversion) are under
 [Requests still waiting](#requests-still-waiting). A run on a forest of
-patches, TreeGH's ball, is designed in two ways — the matter in the cube
-only, or every set on every patch — with the choice between them open and
-neither built ([Multi-patch domains](#multi-patch-domains-proposed)). The
+patches, TreeGH's ball, is designed with every set on every patch and is
+being built by `PLAN.md` ([Multi-patch domains](#multi-patch-domains)); its
+first rungs are built ([Every patch: the ladder](#every-patch-the-ladder)):
+the geometry provider (P0), the whole scheme on one mapped patch (P1), and the
+annulus, its glue and its curved outer faces (P2). The
 numbers
 below about the scheme are measured where they say so and unmeasured
 otherwise.*
@@ -135,23 +137,12 @@ rather than diverging silently.
   - [Checkpoints](#checkpoints)
   - [Threads and devices under MPI](#threads-and-devices-under-mpi)
   - [Distributed tests](#distributed-tests)
-- [Multi-patch domains (proposed)](#multi-patch-domains-proposed)
-  - [The two designs](#the-two-designs)
-  - [Common to both designs](#common-to-both-designs)
+- [Multi-patch domains](#multi-patch-domains)
+  - [On a forest of patches](#on-a-forest-of-patches)
   - [The coupled script on a ball](#the-coupled-script-on-a-ball)
   - [Refinement on a ball](#refinement-on-a-ball)
-  - [What this asks Erik to decide](#what-this-asks-erik-to-decide)
-- [Multi-patch: the cube only (proposed)](#multi-patch-the-cube-only-proposed)
-  - [The cube and the shells](#the-cube-and-the-shells)
-  - [Sets on the cube's patch](#sets-on-the-cubes-patch)
-  - [The cube's faces](#the-cubes-faces)
-  - [The metric at the cube's faces](#the-metric-at-the-cubes-faces)
-  - [Matter for the shells](#matter-for-the-shells)
-  - [Cube only: ranks, devices and checkpoints](#cube-only-ranks-devices-and-checkpoints)
-  - [Cube only: symmetric balls](#cube-only-symmetric-balls)
-  - [Cube only: what it costs](#cube-only-what-it-costs)
-  - [Cube only: the ladder](#cube-only-the-ladder)
-- [Multi-patch: every patch (proposed)](#multi-patch-every-patch-proposed)
+  - [What is decided, and what is open](#what-is-decided-and-what-is-open)
+- [Multi-patch: every patch](#multi-patch-every-patch)
   - [Points and mesh elements](#points-and-mesh-elements)
   - [The mapped patch](#the-mapped-patch)
   - [The scheme on a mapped patch](#the-scheme-on-a-mapped-patch)
@@ -390,11 +381,14 @@ This is a **physics package** in TreeAMR's sense (its `CODE.md`,
 "Companion interface"): it uses TreeAMR's exports and its `public`
 communicator verbs, with one exception — `tov_boxes!` reads `Forest`'s
 field `leaves` —, and bounds TreeAMR from below within a minor series,
-`TreeAMR = "0.3.3"`: 0.3 is the release of closed blocks (M22), and 0.3.3 the
+`TreeAMR = "0.3.6"`: 0.3 is the release of closed blocks (M22), 0.3.3 the
 first with `isunified` and `unified_deviation`, which check that every
-stored state is unified ([Every state is unified](#every-state-is-unified)).
-Beside it the resolver takes TreeIOHDF5 0.2.2, the first to admit 0.3.3 (0.2.1
-takes TreeAMR 0.3.0–0.3.1). The prerequisite tests check the
+stored state is unified ([Every state is unified](#every-state-is-unified)),
+and 0.3.6 the first whose field sets take their variables as tensor
+components (M24), as every Cartesian set of this package declares them
+([Every patch: symmetric balls](#every-patch-symmetric-balls)). Beside it the
+resolver takes TreeIOHDF5 0.2.5 or later, the first to admit 0.3.6 (0.2.4
+takes TreeAMR 0.3.3–0.3.5). The prerequisite tests check the
 names it calls against the exports and the public names, and `src/device.jl` uploads its own metadata with
 `KernelAbstractions.allocate` rather than reaching for TreeAMR's internal
 `todevice`.
@@ -431,33 +425,28 @@ their record: [HISTORY.md, "TreeAMR"](HISTORY.md#treeamr)):
   bracket, the `2^D` points multilinear interpolation reads — bit for bit the unbounded value where
   no clamp acts. Width 2 takes the plain kernel.
 
-Waiting, for [multi-patch domains](#multi-patch-domains-proposed), whose
-two designs each need one item that nothing works around: AMR-15 the
-cube-only design, AMR-16 the every-patch one. AMR-17 to AMR-19 are the
-every-patch design's too.
+Waiting, for [multi-patch domains](#multi-patch-domains): AMR-16, which
+nothing works around, from rung P4 on, and for P3's ball since TreeAMR 0.3.5;
+AMR-17 to AMR-19 improve on it.
 
-- **AMR-15 (req, multi-patch) A field set on some of a forest's patches.**
-  In the cube-only design the matter is evolved in the cube of TreeGH's
-  ball, and a set over every patch would be refused where it copies across
-  the balls' patch corners, or would carry the matter's storage through the
-  shells for nothing. A set on patch 1 alone, whose glued faces are outer
-  faces to it, is a brick's set, and this package's scheme runs on it
-  unchanged ("Sets on the cube's patch"; the request:
-  [AMR-15](#amr-15--a-field-set-on-some-of-a-forests-patches-req)).
-- **AMR-16 (req, multi-patch) A family of sets that an axis map permutes.**
-  `A_d`, `EMF_d` and the fluxes `F_d` are each `D` sets, one per logical
-  axis, and a glue between two shells of a ball exchanges two axes: `A_1`
-  here is `A_2` there, which no single set can say, and TreeAMR refuses
-  each of them at such a glue today. As a family they are unified on a
-  glued face through the axis map, which is what keeps the matter
+- **AMR-16 (req, multi-patch) Chart components across sets and glues.**
+  `A_d`, `EMF_d` and the fluxes `F_d` are components in a patch's chart
+  basis, each in `D` sets, one per chart axis, and a glue between two
+  shells of a ball exchanges two axes: `A_1` here is `±A_2` there, a
+  variable of another set. TreeAMR 0.3.6 declares a set's variables as
+  tensor components (M24) in the Cartesian basis only, and since 0.3.5
+  refuses an edge or a face set across such a glue, so no staggered set
+  builds on a ball. With the chart basis, a field's components across a
+  group of sets and a glue's action on them, the copies on a glued face
+  are unified through the glue's map, which is what keeps the matter
   conserved and `∇·𝔅 = 0` across a glue ("Across a glue", "Conservation
   across a glue"; the request:
-  [AMR-16](#amr-16--a-family-of-sets-that-an-axis-map-permutes-req)).
-- **AMR-17 (later, multi-patch) A family's ghosts across a kinked glue, as
-  a covector.** Beyond a kinked glue `A_d`'s ghosts are read by the gauge
-  only, and this package derives them from three slots of the interpolated
-  cell set `W`; TreeAMR interpolating them with the maps' Jacobians would
-  retire the slots ([AMR-17](#amr-17--a-familys-ghosts-across-a-kinked-glue-as-a-covector-later)).
+  [AMR-16](#amr-16--chart-components-across-sets-and-glues-req)).
+- **AMR-17 (later, multi-patch) Chart components beyond a kinked glue.**
+  Beyond a kinked glue `A_d`'s ghosts are read by the gauge only, and this
+  package derives them from three slots of the interpolated cell set `W`;
+  TreeAMR interpolating a chart group with the maps' Jacobians would
+  retire the slots ([AMR-17](#amr-17--chart-components-beyond-a-kinked-glue-later)).
 - **AMR-18 (wanted, multi-patch) Bounded interpolation across a glue.** The
   matter's ghosts across a glue want what its ghosts at a coarse-fine face
   have, no new extremum (AMR-4, AMR-10); the glue's interpolation is
@@ -536,8 +525,7 @@ contract](#the-coupling-contract)). GH-5 is withdrawn.
 - **GH-11 (req, multi-patch) The coupling on a ball.** TreeGH's ball has
   its right-hand side and no more yet; a coupled run on it needs the
   contract's two adapters and the script's verbs there: `ADMMetric` at the
-  owned vertices of the cube, and in the every-patch design of the shells
-  too, in Cartesian components; the matter adapter called on every patch;
+  owned vertices of the cube and of the shells, in Cartesian components; the matter adapter called on every patch;
   the step's spacing, the regrid verbs with the atlas, the constraint
   norms, a gauge source and the start from 3+1 data ("The coupled script on
   a ball"; the request: [GH-11](#gh-11--the-coupling-on-a-ball-req)). GH-9
@@ -692,13 +680,16 @@ calls the new method, allocates nothing.
 
 ### TreeMultiPatch
 
-For [multi-patch domains](#multi-patch-domains-proposed), under either
-design, and a dependency from their first step and not before: the layouts,
-their forests, maps and atlases, registered in General, on TreeAMR 0.3.3 as
-this package is. What the designs use of it is there today (`layout_forest`,
-`check_layout`, `affine_patch`, `affine_map`, and for the every-patch
-design TreeAMR's `chart_map` and `chart_jacobian` for a layout, past each
-patch's box).
+For [multi-patch domains](#multi-patch-domains), a dependency since their
+first step (step 23): the layouts, their forests, maps and atlases, on
+TreeAMR 0.3 as this package is, `[compat]` `0.1.2`. It is not in the
+General registry yet (its plan's M3, Erik's): until it is, it comes by URL
+in `[sources]` (`rev = "main"`), in `Project.toml` and in
+`test/Project.toml`, whose test layouts are written against its
+`PatchLayout`. What the design uses of it is there today (`layout_forest`,
+`check_layout`, `affine_patch`, `affine_map`, and TreeAMR's `chart_map` and
+`chart_jacobian` for a layout, past each patch's box); step 23 uses the
+first four, `layout_patches` and the `PatchLayout` type.
 
 - **MP-1 (wanted, multi-patch) A kinked layout in two dimensions.** The
   every-patch design's hard part is a kinked glue and a patch corner, and
@@ -818,173 +809,141 @@ slowest part 3.3 times the mean (3.9 by count), and at 16 it is 1.3 (2.2).
 There, more and smaller blocks are the remedy, which this package's `N` and
 roots already choose.
 
-#### AMR-15 — A field set on some of a forest's patches (req)
+#### AMR-16 — Chart components across sets and glues (req)
 
-**Why.** The cube-only design ([Multi-patch: the cube
-only](#multi-patch-the-cube-only-proposed)); the every-patch design does
-not need it. On a ball this package's sets live on the cube, patch 1, and
-TreeGH's on every patch,
-on one forest, so that the coupling contract's adapters are bound and
-indexed as on a brick.
+**Why.** [Multi-patch: every patch](#multi-patch-every-patch), "Across a
+glue". The circulation of `A` along a chart edge, its electromotive force
+and the matter's flux through a chart face are components in a patch's
+**chart basis**, along its chart axes: the one-forms `A_a` and `EMF_a`, and
+a flux whose face index `a` is a chart index. Each component has a centering
+of its own, along `a`, so one field's components lie in `D` sets. A glue
+between two shells of a ball exchanges a radial chart axis with a
+tangential one, so the image of `A_1` here is `±A_2` there, a variable of
+another set. On a glued face an edge or a face is one element of both
+patches, and its number is one number up to that sign.
 
-**API** (the accessors exported or `public`).
+TreeAMR 0.3.6 has the pieces (its "Variables and their symmetries", M24): a
+set's variables declared as components of a `TensorField`, the action of a
+signed permutation on them (`variable_action`), and a `RotationPair`, two
+sets that hold each other's images under a quarter turn. It leaves out
+what this asks: the chart basis, a field's components across more sets
+than a pair, and what a glue does to components. Since 0.3.5 it refuses an
+edge or a face set across a glue that exchanges its axes, copied or
+interpolated, with ghosts or as a unify schedule, so no staggered set of
+this package builds on a ball.
+
+**API** (exported; the names are TreeAMR's to choose).
 ```julia
-FieldSet(forest, nvars; …, patches = 1:k)   # default: every patch
-set_patches(fs) -> UnitRange{Int}           # 1:npatches(forest) for a full set
-outer_faces(fs) -> Vector{NTuple{D,NTuple{2,Bool}}}
-                     # per local block of `fs`, low and high face along each dimension:
-                     # whether the set's hook fills beyond it
+A  = TensorField(:A, 1; basis = :chart)                 # A_a, a chart one-form
+Fρ = TensorField(:Fρ, 1; basis = :chart)                # the mass flux through chart face a
+FS = TensorField(:FS, 2; basis = (:cartesian, :chart))  # S_i's flux through chart face a
+As = ntuple(d -> FieldSet(forest, 1; centering = edgecentered(D, d), G,
+                          components = [A[d]]), D)
+grp = SetGroup(As)                              # as a RotationPair, of D sets
+schedules = GhostSchedule(grp, ops; atlas)      # one per set, built together
+fill_ghosts!(grp, schedules; boundary = hooks)
+unify!(u, sets, schedules); isunified(u, sets, schedules)   # `sets` may hold groups
+statevector(sets); scatter!(sets, u); gather!(u, sets); regrid!(forest, (grp => schedules, …))
 ```
 
 **Semantics.**
-- **The patches are a leading range**, `1:k`; any other selection is
-  refused, saying why. The curve runs through the patches' roots in order
-  and a rank holds a contiguous range of it, so a restricted set's blocks
-  are the first `nblocks(fs)` local blocks of every rank, zero on a rank
-  that holds none: local block `b` is one block in every set that has it.
-- **Storage**: the working array, `statelength`, `statevector`,
-  `staterange`, `scatter!`, `gather!`, `statearray`, `map_blocks!`, the
-  folds and reductions, `primary_mask` and `unify!` cover the set's blocks
-  and no others. A state vector, a `regrid!`, an `adapt_to_initial_data!`
-  and a `UnifySchedule` take restricted and full sets together.
-- **A cut face.** A glued face of a patch in the set whose patch across is
-  not in the set is an outer face of the set: `GhostSchedule` gives the
-  ghosts beyond it, and the regions beyond it and any other face, to the
-  set's hook, stage W prescribes its wall where the hook does, and nothing
-  of the glue — the copy, the interpolation, stage A, the patch-corner and
-  layout checks, the atlas — applies there. A glue between two patches of
-  the set, a turned entry from a patch to itself and a patch's own face
-  kinds are what they are for a full set.
-- **Conformity and the guard are the forest's**: a restricted set does not
-  relax "no refinement boundary at a glue" for the full sets regridded
-  with it, and asks for none itself.
-- **Checkpoints**: the companion interface writes a restricted set's
-  blocks and its `patches`; TreeIOHDF5 reads them back at any rank count.
-- **Not asked:** a zero-gradient or reflecting cut face per set; a
-  selection that is not a leading range; point interpolation on a
-  restricted set beyond flagging a point outside its patches.
-
-**Upstream acceptance.**
-- On the seven-patch ball `(2, 1)` and on a brick cut into patches, a
-  cell, a vertex, a face and an edge set with `patches = 1:1`, with
-  Dirichlet hooks and prescribed walls: the fill, `unify!`, `isunified`,
-  the folds, the norms and a regrid that refines a cube block away from
-  the glue are, bit for bit, those of the same sets on the brick
-  `Forest((n, n, n); …)` with the same leaves.
-- The same beside a full vertex set interpolated across the glues, in one
-  state vector and one `regrid!`: the full set's bits are those without
-  the restricted ones.
-- Over one, two and three ranks, a rank without a block of the restricted
-  set among them, and on a device.
-- `outer_faces` on the full and the reduced balls: every face of the cube
-  that is glued to a shell, and no mirror face or seam.
-
-**Downstream check.** `set_patches` exists (`isdefined`); then rung M1 of
-[Cube only: the ladder](#cube-only-the-ladder), the cube alone against the
-brick. AMR-15
-replaces this package's own `outer_faces` (`src/evolution.jl`).
-
-**Workaround:** none; nothing of the cube-only design runs without it.
-
-#### AMR-16 — A family of sets that an axis map permutes (req)
-
-**Why.** The every-patch design ([Multi-patch: every
-patch](#multi-patch-every-patch-proposed), "Across a glue"); the cube-only
-design does not need it. The circulation of `A` along a logical edge, its
-electromotive force
-and the matter's flux through a logical face are stored one set per logical
-axis. A glue whose axis map exchanges two axes — between two shells of a
-ball the radial axis of each is a tangential axis of the other — carries
-member `e` here onto member `a` there. A single set does not survive that
-map (`check_glue_layout`), and a set that copies is refused at a ball's
-patch corners besides. On a glued face the elements themselves are shared:
-an edge or a face there is one element of both patches, and its number is
-one number up to a sign.
-
-**API** (exported).
-```julia
-A = ntuple(d -> FieldSet(forest, 1; centering = edgecentered(D, d), G,
-                         glue = :shared), D)
-fam = AxisFamily(A)                             # member d: the component along logical axis d
-schedules = GhostSchedule(fam, ops; atlas)      # one per member, built together
-fill_ghosts!(fam, schedules; boundary = hooks)  # as a RotationPair's
-unify!(u, sets, schedules); isunified(u, sets, schedules)   # `sets` may hold families
-statevector(sets); scatter!(sets, u); gather!(u, sets); regrid!(forest, (fam => schedules, …))
-```
-
-**Semantics.**
-- **The members** are `D` sets on one forest, with one `nvars`, element
-  type and backend; member `d`'s centering and ghost widths are member
-  1's with the axes 1 and `d` exchanged — the edge family, the face family,
-  with or without ghosts. Anything else is refused, saying why.
-- **The rule.** Across a glue entry whose scatter map sends axis `e` to
-  `±a`, variable `v` of member `e` at a point is `sign(σ[e])` times
-  variable `v` of member `a` at the image point. `check_glue_layout` asks
-  the family: a member's layout survives the map into its image member's.
-- **Where a glue copies** — `glue = :copy` members on a layout whose maps
-  join smoothly, and a turned entry for every family — the ghosts across
-  are oriented copies of the image member, with the sign, and edges and
-  corners prolongate and restrict through the same rule. Under the identity
-  map this is today's fill, bit for bit.
-- **`glue = :shared`**, at a kinked entry: an element on a glued face, the
-  line of a patch corner included, is a member's own point on every patch
-  holding it, and the fill and `unify!` make its copies their mean in
-  member order, each read through the rule — stage A over the family, the
-  mean formed as `x₁ + Σ (x_m − x₁)/M`, so that copies that agree stay as
-  they are. The ghosts beyond a kinked entry are not written by the fill:
-  the application writes them, or the set has none (`G = 0`). Inside a
-  patch the members fill as today.
+- **The chart basis.** A field's `basis` is `:cartesian`, `:chart`, or a
+  tuple naming one for each index: a matter flux is TreeHydro's `F^{ia}`
+  with its first index the conserved vector's Cartesian one and its face
+  index `a` in the chart basis. Where a forest has no atlas, or a patch is
+  affine and unturned, the chart axes are the Cartesian ones, and a set
+  declared in the chart basis fills, unifies and regrids as the same set
+  declared in the Cartesian basis, bit for bit.
+- **A group** is the sets of one state that hold a field's components, on
+  one forest, with one element type and backend. Under every map the
+  forest applies — a mirror, a quarter or half turn, and a glue entry's
+  signed permutation — each variable's image is a variable of a set of the
+  group, and that set's layout is the map's image of the source set's
+  (centering and ghost widths, `check_glue_layout`'s question asked of the
+  group). Anything else is refused, naming the component. A `RotationPair`
+  is a group of two, and a set closed under every map a group of one.
+- **The rule.** At a glue entry whose map is the signed permutation `P`, a
+  component goes to the one component `variable_action` gives, with its
+  sign: `P` acts on the chart indices and the identity on the Cartesian
+  ones (0.3.6's rule for a glue). The orientation needs no rule of its own:
+  a flux is a vector index and a curl's flux an antisymmetric pair, as
+  TreeAMR's `B_jk`.
+- **Where a glue copies** — a turned entry, and `glue = :copy` on a
+  layout whose maps join smoothly — the ghosts across are copies of the
+  image set's points through the rule, and edges and corners prolongate
+  and restrict through it. Under the identity map this is today's fill,
+  bit for bit.
+- **At a kinked entry** a chart component is no scalar, since the basis
+  turns with the chart, and is not interpolated. An element on the glued
+  face, the line of a patch corner included, is a point of every patch
+  that holds it, and the fill and `unify!` make its copies their mean in
+  stage A, each read through the rule, the mean formed as
+  `x₁ + Σ (x_m − x₁)/M` so that copies that agree stay as they are. The
+  ghosts beyond a kinked entry are not written by the fill until AMR-17:
+  the application writes them, or the set has none (`G = 0`). A Cartesian
+  set beside the group is interpolated there as today.
 - **Counting.** The primary mask marks one copy of each element, and a
   fold with `primaries = true` counts each once.
 - **Regridding.** `regrid!`'s guard for a set interpolated across a glue
-  holds for a `:shared` family too: no refinement boundary at a kinked
-  entry.
-- **Beside a symmetry.** A reflecting patch face that mirrors logical axis
-  `j` is the rule with `σ[j] = −j`, and a turned entry the rule with its
-  own map; a family declares no `parity`, `rotation` or `halfturn`. This
-  part may land after the rest: this package's reduced balls come after
-  its full one.
-- **Not asked:** interpolated ghosts (AMR-17); a family at a refinement
-  boundary on a kinked glue; a tensor of higher rank.
+  holds for a group: no refinement boundary at a kinked entry.
+- **Ranks.** A group's sets and their bases enter `actionhash`, so a group
+  declared differently on two ranks is refused on all of them.
+- **Beside a symmetry.** A mirror reverses, and a turned entry turns, the
+  chart axes of the patch it acts on, and the rule follows. This part may
+  land after the rest: this package's reduced balls come after its full
+  one.
+- **Still refused:** an edge or a face set that is in no group, at a glue
+  entry that exchanges its axes (0.3.5's refusal), and a group whose
+  images are not its own.
+- **Not asked:** chart components interpolated beyond a kinked glue
+  (AMR-17); a group at a refinement boundary on a kinked glue; a map
+  composed with an internal symmetry.
 
 **Upstream acceptance.**
 - On a brick cut into patches, glued as it was and with the patches' axes
-  exchanged and reversed, an edge family and a face family with ghosts:
-  the fill, `unify!`, `isunified`, the folds and a regrid are the brick's
-  bit for bit, up to the rule's signs.
-- On the seven-patch ball `(2, 1)` and on a kinked layout in 2D, a
-  `:shared` edge family and a face family with `G = 0`: after `unify!`
+  exchanged and reversed, the chart one-form `A` in its `D` edge sets and
+  the flux `(Fρ, FS)` in its `D` face sets, with ghosts: the fill,
+  `unify!`, `isunified`, the folds and a regrid are the brick's bit for
+  bit, up to the rule's signs.
+- On the seven-patch ball `(2, 1)` and on a kinked layout in 2D, an edge
+  group and a face group, with `G = 0` and with ghosts: after `unify!`
   every element on a glue holds one number, up to its sign, on every patch
   holding it, at the corner lines of three and four patches too; a second
-  `unify!` changes no bit; the face family's unified numbers on the two
+  `unify!` changes no bit; the face group's unified numbers on the two
   sides of a glue sum to zero as outward fluxes; a fold over the primaries
   counts the distinct edges.
-- The same beside a vertex set interpolated across the glues, in one state
-  vector and one `regrid!` that refines the cube away from the glue.
+- The same beside a Cartesian vertex set interpolated across the glues, in
+  one state vector and one `regrid!` that refines the cube away from the
+  glue.
 - Over one, two and three ranks, and on a device.
 
-**Downstream check.** `AxisFamily` exists (`isdefined`); then rung P4 of
-[Every patch: the ladder](#every-patch-the-ladder).
+**Downstream check.** `TensorField(:A, 1; basis = :chart)` is accepted
+(`test/prerequisite_tests.jl` logs `waiting: AMR-16` until it is, since
+step 27); then the ball's problem builds again, P3's claims are made again
+(step 28), and rung P4 of [Every patch: the ladder](#every-patch-the-ladder).
 
-**Workaround:** none; no staggered set builds a schedule on a ball without
-it. The annulus (rung P2) does not need it: its glue is the identity.
+**Workaround:** none. Since TreeAMR 0.3.5 no staggered set of this package
+builds a schedule on a ball. The annulus (rung P2) does not need it: its
+glue is the identity.
 
-#### AMR-17 — A family's ghosts across a kinked glue, as a covector (later)
+#### AMR-17 — Chart components beyond a kinked glue (later)
 
-**API.** `AxisFamily(A; transform = :covector)` over members built with
-`glue = :interpolate`, the schedule taking the atlas and `Operators(…;
-glue = k)` as an interpolated set's does.
+**API.** None new: a group of chart-basis sets (AMR-16) built with `glue =
+:interpolate`, its schedule taking the atlas and `Operators(…; glue = k)`
+as a Cartesian set's does, and its ghosts beyond a kinked entry written.
 
-**Semantics.** A ghost of member `a` of patch `p`, at the logical point `ξ`
-its patch's map names past its box and located at `ξ′` of patch `q`, is
-`Σ_c M^c_a` times the interpolant of member `c` in `q` at `ξ′`, with `M^c_a
-= ∂ξ′^c/∂ξ^a` from the atlas's `chart_jacobian` of both patches. The
-matrix is folded into the stencil's weights at schedule build, so a fill
-costs `D` stencils a ghost. On a glued face `M` is the family's signed
-permutation, and the elements there stay shared (AMR-16).
+**Semantics.** A ghost of the one-form component `a` of patch `p`, at the
+chart point `ξ` its patch's map names past its box and located at `ξ′` of
+patch `q`, is `Σ_c M^c_a` times the interpolant of component `c` in `q` at
+`ξ′`, with `M^c_a = ∂ξ′^c/∂ξ^a` from the atlas's `chart_jacobian` of both
+patches; a vector index takes the inverse. The matrix is folded into the
+stencil's weights at schedule build, so a fill costs `D` stencils a ghost.
+On a glued face `M` is the entry's signed permutation, and the elements
+there stay shared (AMR-16).
 
-**Downstream check.** The keyword exists; then `W` loses its three slots of
-`A_i`, and P4's gauge pulse is rerun.
+**Downstream check.** A chart-basis group's ghosts beyond a kinked entry
+are written; then `W` loses its three slots of `A_i`, and P4's gauge pulse
+is rerun.
 
 **Workaround:** `W`'s `A_i`, from which the pass after `W`'s fill writes the
 ghost edges ("Across a glue"), marked AMR-17 in the code.
@@ -1029,6 +988,89 @@ condition there is outflow, which TreeAMR has as a face kind of the forest
 Asked, when a run's matter reaches the sphere: the zero-gradient clamp as
 a property of a field set at the forest's outer faces. No workaround is
 needed while the sphere is causally disconnected ("The outer boundary").
+
+#### AMR-20 — A patch corner beyond three glued faces, filled or refused (wanted)
+
+**Why.** Step 23 found it (rung P0): on a patch glued to itself along
+every dimension of a 3D forest (the tests' `AffineBox`, a periodic brick as
+one patch), the ghosts beyond three of its glued faces at once, the
+patch's eight corners, are left as they were by `fill_ghosts!` under `glue
+= :copy`: neither filled nor refused, for a cell set and a vertex set alike
+(TreeAMR 0.3.3). Two glued faces at once compose ("The corner at an axis"
+in TreeAMR's `CODE.md`) and fill; three do not, and `check_patch_corners`,
+which checks the pairs, lets the set through. A kernel that reads such a
+ghost reads whatever the set held — `NaN` in the vertex metric `Mv`, whose
+owned corner cell's gradient then falls back to the multilinear
+interpolant. No layout this package runs on wraps a patch in three
+dimensions; a forest that does should not fill silently otherwise than a
+periodic brick.
+
+**API.** None new.
+
+**Semantics.** A step across three glued faces of a patch at once is
+composed as a step across two is — taken one glue at a time in every
+order, a neighbour where every order reaches the same block with the same
+axis map — so that the wrapped patch fills its corners as the periodic
+brick does, bit for bit; or, where the orders disagree, `GhostSchedule`
+refuses the set as it refuses a two-face corner that does not compose.
+
+**Upstream acceptance.** A cell, vertex, face and edge set on one patch
+glued to itself along all three dimensions, filled, against the periodic
+brick of the same roots: every stored point equal to the bit.
+
+**Downstream check.** `test/geometry_tests.jl`'s vertex-metric testset
+detects it by the fill itself (no name is added): while `Mv` holds `NaN`
+in the wrapped patch's corners it logs `waiting: AMR-20` and compares
+everything else, and once they are filled it holds every point and every
+cell's `du` to the brick's.
+
+**Workaround:** the test leaves out of its comparison the corner ghosts
+and the eight owned cells whose metric gradient reads them, and counts
+them; marked AMR-20.
+
+#### AMR-21 — The relative hook handed the ghost's patch (wanted)
+
+**Why.** Step 24 found it (rung P1a): a hook on a forest of patches has to
+map TreeAMR's logical position through the atlas before it calls the case
+("The scheme on a mapped patch", positions), and a logical position names a
+point only together with its patch. TreeAMR 0.3.3 hands the patch to the
+hooks that set a ghost outright, `CellBoundary(WithPatch(…))`, which the
+matter's, the primitives' and a static potential's absolute hook use
+(`MappedBoundary`); its relative form, `CellBoundary(Relative(f))`, calls
+`f` by position alone and refuses `Relative(WithPatch(f))`. The potentials of
+a case whose potential depends on `t` take the relative hook ("Boundaries":
+Dirichlet in the field), so on a forest of patches with an outer face —
+the annulus's walls (P2, step 26), a ball's sphere (P5) — such a case has no
+hook. Step 26 ran P2 with static potentials only, and the field waves on the
+annulus, whose potentials move, wait for this item.
+
+**API.** `CellBoundary(Relative(WithPatch(f)); wall)` and
+`CellBoundary(Relative(WithPatch(AllVariables(f))); wall)`, with `f(x, p)`
+(and `f(x, p) -> vals`): the relative form's callback handed the patch of
+the ghost's block after the position, as `WithPatch` hands it elsewhere.
+
+**Semantics.** A ghost (and a prescribed wall point) becomes `f(x_g, p) +
+(u(r) − f(x_r, p))`, `x_g` and `x_r` the logical positions of the ghost and
+of its nearest evolved point `r`, both in the ghost's block's patch `p`;
+everything else as `Relative(f)`.
+
+**Upstream acceptance.** On a forest of patches with an outer face (the
+annulus), a vertex and an edge set filled with `Relative(WithPatch(f))`
+whose `f` maps the position through the layout, against the same fill with
+the mapped function written per patch by hand: every ghost and wall point
+equal to the bit; and on a brick `Relative(WithPatch(f))` with `f` ignoring
+`p` equal to `Relative(f)`.
+
+**Downstream check.** `test/prerequisite_tests.jl`'s testset "AMR-21" fills
+a vertex set on the annulus with the form and logs `waiting: AMR-21` while
+TreeAMR refuses it; `MappedBoundary`'s relative hook then takes it in place
+of the refusal, `test/mapped_cells_tests.jl`'s and `test/annulus_tests.jl`'s hook
+checks turn from the refusal to the fill, and the annulus gains the EM and Alfvén
+waves across the ring.
+
+**Workaround:** none. A static potential's absolute hook takes the patch today,
+and since P2 (step 26) a case on a layout with an outer face either declares its
+potential static or is refused at its first fill, naming AMR-21.
 
 #### EOS-3 — Public fixed-entropy inversion and entropy from energy (wanted)
 
@@ -1212,10 +1254,8 @@ julia --project=coupled -t 64 coupled/tov_coupled_study.jl N=10 t_end=400 γ0M=1
 #### GH-11 — The coupling on a ball (req)
 
 What the coupled script calls on TreeGH's cube and shells ([The coupled
-script on a ball](#the-coupled-script-on-a-ball)), under either design of
-[Multi-patch domains](#multi-patch-domains-proposed); where the two ask
-different things, the cube-only design's is a part of the every-patch
-design's, and each is marked. TreeGH's `CODE.md`, "The cube and the
+script on a ball](#the-coupled-script-on-a-ball)), for [Multi-patch
+domains](#multi-patch-domains). TreeGH's `CODE.md`, "The cube and the
 shells", has the right-hand side built there, with the matter adapter in
 its kernel, and lists the rest as not built: `evolve!`, the regrid with the
 atlas, a restore, the constraint monitors (`refuse_on_ball`), a gauge
@@ -1225,7 +1265,7 @@ item says which pieces the contract needs, and in what form.
 **API** (module-qualified and `public`, as GH-4's and GH-7's).
 ```julia
 adm = TreeGH.ADMMetric(TreeGH.prepare!(gh, ug, t)); at = adm(Mv)
-                     # `at(n, b)` at an owned vertex of a cube block; every patch: of any block
+                     # `at(n, b)` at an owned vertex of any block
 TreeGH.rhs!(dug, gh, t; matter)          # `matter(gh.U)` called on every patch
 TreeGH.step_spacing(gh) -> T             # the spacing `Δt = cfl · spacing / max_speed` is of
 TreeGH.flags(gh, u, t; …), TreeGH.regrid_pairs(gh, t), TreeGH.rebuild(gh, t)   # GH-7's
@@ -1234,30 +1274,26 @@ TreeGH.initial_state!(ug, gh, adm, t)    # GH-9's start from 3+1 data
 ```
 
 **Semantics.**
-- **`ADMMetric` on the cube** (both designs) binds to a vertex set on the
+- **`ADMMetric` on the cube** binds to a vertex set on the
   same forest and answers at the owned vertices of the cube's blocks, both
   planes of a glued face included, with the brick's accuracy: `α`, `β`, `γ`
   the decoded state, `K` at order `q` from the cube's stencil in physical
   units, reading TreeGH's interpolated ghosts beyond the glue.
-- **`ADMMetric` in the shells** (every patch) answers at the owned vertices
+- **`ADMMetric` in the shells** answers at the owned vertices
   of every other block too, in Cartesian components, `K` from the shell's
   own stencil through the chain rule. The copies of a glued vertex agree in
   `α`, `β` and `γ`, TreeGH's state being unified, and differ in `K` by the
-  two stencils' truncation. In the cube-only design the set is on patch 1
-  (AMR-15), and a block outside it is refused (`BoundsError`), as an index
-  outside the owned range is.
-- **The matter adapter is called at the owned vertices of every block**
-  (both designs), the shells' included, and at every copy of a glued point.
-  This package's adapter answers `(ρ, S_i, S_ij)` in Cartesian components:
-  everywhere in the every-patch design, and zero outside the cube in the
-  cube-only one.
+  two stencils' truncation.
+- **The matter adapter is called at the owned vertices of every block**,
+  the shells' included, and at every copy of a glued point. This package's
+  adapter answers `(ρ, S_i, S_ij)` in Cartesian components everywhere.
 - **`step_spacing`** is the ball's `hmin` (the cube's physical spacing or
   a shell's logical spacing over its logical speed, the least over the
   ranks) and `minimum_spacing(forest)` on a brick.
 - **The regrid verbs carry the atlas**: `flags` keeps the shells and the
   cube's blocks on its faces (`glue_frozen`), `regrid_pairs`' hook is the
-  sphere's, `rebuild` passes the layout to the new schedule. The script
-  passes `atlas = layout` to `regrid!`.
+  sphere's, `rebuild` passes the layout to the new schedule, since
+  TreeAMR's `regrid!` takes no atlas.
 - **`constraint_norms` on a ball** takes the matter as on a brick, its
   norms weighted by the volume element, each glued point once.
 - **A gauge source on a ball**: the brick's star runs TreeGH's frozen
@@ -1271,24 +1307,23 @@ TreeGH.initial_state!(ug, gh, adm, t)    # GH-9's start from 3+1 data
 **Upstream acceptance.**
 - On a ball with an analytic metric, `ADMMetric` at the cube's interior
   vertices is the brick's adapter on the brick `[−Lc, Lc]³` bit for bit,
-  and `K` converges at order `q` on the cube's glued faces; every patch: on
-  every patch.
+  and `K` converges at order `q` on the cube's glued faces and on every
+  patch.
 - TreeGH's static star with its matter (`test/matter_tests.jl`) at the
   centre of the cube: the right-hand side and the matter-corrected
-  constraints vanish at order `q` on every patch. Every patch: again with
-  the star displaced so that it straddles a glue.
+  constraints vanish at order `q` on every patch, and again with the star
+  displaced so that it straddles a glue.
 - GH-7's and GH-9's acceptance, on the ball.
 
 **Downstream check** (in `coupled/`). The coupled star on a ball against
-the brick's: rung M3 of [Cube only: the ladder](#cube-only-the-ladder), or
-P6 of [Every patch: the ladder](#every-patch-the-ladder).
+the brick's: rung P6 of [Every patch: the ladder](#every-patch-the-ladder).
 
 **Workaround:** none for the adapters and the verbs.
 
 #### MP-1 — A kinked layout in two dimensions (wanted)
 
-**Why.** Rung P4 of [Every patch: the ladder](#every-patch-the-ladder), in
-the every-patch design: a kinked glue and a patch
+**Why.** Rung P4 of [Every patch: the ladder](#every-patch-the-ladder): a
+kinked glue and a patch
 corner under this package's whole scheme, in tests of its usual size. The
 annulus has neither, and the balls are 3D.
 
@@ -2273,6 +2308,12 @@ In `D < 3` the components along missing directions take the centering
 that remains (in 1D, `A_x` is cell-centered and `A_y`, `A_z` are
 vertex-centered), and `𝔅̄` supplies what no translation-invariant `A` can.
 
+On a non-affine patch of a forest of patches the same sets hold the logical
+numbers: `A_d` the circulation along the edge per logical length, `𝔅ᵈ` the flux
+through the face per logical area, the cells' `𝔈` and `P`'s `B` Cartesian
+([The scheme on a mapped patch](#the-scheme-on-a-mapped-patch)); `∇·𝔅 = 0` per
+cell is the same sum.
+
 ### Field sets
 
 | set | centering | nvars | `G` | operators / at `regrid!` |
@@ -2537,6 +2578,10 @@ separated it. In 1D
 the EMF along `x` is the cell's own `αE_x + (β × B)_x` (no transverse
 direction to reconstruct along), and those along `y`, `z` are the 1D HLL
 fluxes of `𝔅ᶻ` and `𝔅ʸ`.
+
+On a non-affine patch the same average is taken in the edge's frame, with the
+face-normal fields reconstructed as their departure from a reference field's
+flux ([The scheme on a mapped patch](#the-scheme-on-a-mapped-patch)).
 
 Under every reconstruction the corner value of `E` is
 additive, `E₀ + δ_a + δ_b` with the method's one-dimensional offsets — for
@@ -4461,6 +4506,13 @@ fine `A`, and the magnetic flux through a coarse face equals the sum
 through its fine faces. `∇·B = 0` does not depend on this — it holds on
 each level by construction — but flux conservation across levels does.
 
+On a forest of patches the same holds on the affine patches, the only ones
+that refine; a non-affine patch's leaves are at one level (`check_geometry`),
+so no coarse-fine face lies inside one. There `F̂_d` is one number per face
+(each block's copy from the same four vertices, then `unify!`), and the
+totals `Σ V hᴰ U` telescope to rounding as on a brick (step 24, measured in
+`test/mapped_cells_tests.jl`).
+
 *Measured* (`test/refinement_tests.jl`; MC, HLLE, SSP3(4,3,3), static
 two-level meshes and adaptive ones; with the potentials' conservative
 transfer and the matter's ghost fill in primitives; the first measurements
@@ -5386,7 +5438,8 @@ software float (`wrap`, `ceilint`, `floorint`, `roundint`, `tofloat64`) for host
 control flow; they are tested at `Float32x2` too, which is a claim about them and not about
 the physics. `src/device.jl` carries TreeHydro's and TreeGH's `to_backend` (per-block
 metadata a kernel reads, uploaded once) and `hostcopy`/`hostcopy!` (a field set brought to
-the host for a viewer; on the CPU `hostcopy` returns the set itself).
+the host for a viewer; on the CPU `hostcopy` returns the set itself; the host's set takes
+the device set's layout and declarations, its components among them).
 
 A SpacetimeMetrics metric is an `isbits` kernel argument: inside a `map_blocks!` kernel it
 gives the ADM split, `K_ij` and a ForwardDiff derivative bit-identical to the host at
@@ -5407,7 +5460,9 @@ holds arrays) and is passed to a CPU kernel as it is; it carries an `Adapt` rule
 device.
 
 Every kernel of the scheme and of the driver's initial data takes its geometry as
-`to_backend` arrays of the block origins and spacings and its physics as `isbits` arguments
+`to_backend` arrays of the block origins and spacings, with the geometry provider and the
+blocks' patches beside them (`nothing` on a brick; [The mapped patch](#the-mapped-patch)),
+and its physics as `isbits` arguments
 (the EOS, the options, the model, the provider, a case's callable
 `WaveFields`/`WavePotential`), and is generic in `T`: the Alfvén wave runs in `Float32`
 throughout — the matter and field kernels, the stage solve and the reset — and lands within
@@ -5479,6 +5534,17 @@ recoveries):
 - **the policy's flag word exactly**, but at `Float32` without its not-converged bit:
   EntropyEOS is validated at `Float64` only, and on the H200 one cell of the star at
   `Float32` failed to converge where the host's converged.
+
+**Two kernels compiled apart round apart**, on a device, even where their source
+arithmetic is the same: the same expression inlined into different code is contracted
+into different `fma`s. So a claim that two meshes agree bit for bit — the cube of a ball
+and the brick (rung P3, "Every patch: the ladder") — holds on the CPU, and on a device to
+the device's own rounding: the two differ by no more than one of them differs from its
+host run. CUDA.jl 6.4 offers no switch for the contraction: GPUCompiler asks the NVPTX
+back-end for it, `ptxas` runs with its default `--fmad=true`, and the compiler runs in the
+world CUDA.jl froze at its `__init__`, so neither `JULIA_LLVM_ARGS` nor a method redefined
+after loading reaches it ([HISTORY.md, "Multi-patch
+domains"](HISTORY.md#multi-patch-domains)).
 
 Measured on Apple's M3 Pro (Metal.jl 1.11.1, `Float32`): every assertion holds with both
 recoveries, 152 of 152; the Cowling star of `bin/tov_cowling.jl` at `N = 8`, two roots, to
@@ -6052,7 +6118,7 @@ which no other rank count could read and which carried no device array:
 - **CI** runs the MPI comparison as a job of its own (`TREEGRRMHD_TEST_TIER=mpi`); the
   other cells skip it (`TREEGRRMHD_TEST_MPI=0`), and the device runs stay on Symmetry.
 
-## Multi-patch domains (proposed)
+## Multi-patch domains
 
 How this package runs on a forest of patches: TreeGH's spacetime on
 TreeMultiPatch's balls, a Cartesian cube inside spherical shells out to a
@@ -6063,75 +6129,44 @@ radii from the star, which grows the tabulated star's oscillation at
 at `L = 96` ("Validation ladder" 7, [Known risks](#known-risks)); on a ball
 it is a sphere that the far region reaches at the cost of `log L`.
 
-**There are two designs, and the choice between them is not made:**
+**Every set of this package lives on every patch** ([Multi-patch: every
+patch](#multi-patch-every-patch)): one scheme evolves the matter, `𝔈`, `A`
+and `Φ̃` in the shells as in the cube, out to the sphere, so that ejecta, a
+magnetosphere and the neutrinos' luminosity at a distance are in the run.
+The other design, the matter in the cube only with `T_ab = 0` handed to
+TreeGH in the shells, was set aside; it and the reasons are in
+[HISTORY.md, "Multi-patch domains"](HISTORY.md#multi-patch-domains). This
+section holds what any forest of patches asks of the package — the layout,
+the coordinates, the coupled script, the refinement — and what is decided
+and open; the scheme is the next section. `PLAN.md`, steps 23 on, builds it
+rung by rung ([Every patch: the ladder](#every-patch-the-ladder)); rung P0,
+the geometry provider and the `layout` keyword, is built, rung P1, the whole
+scheme on a mapped patch, its cells (step 24) and its fields (step 25), rung
+P2, the annulus with its glue and its outer faces (step 26), and rung P3, the
+cube of the seven-patch ball against the brick (step 27).
 
-- **The cube only** ([Multi-patch: the cube
-  only](#multi-patch-the-cube-only-proposed)). The matter and the Maxwell
-  fields are evolved in the cube, patch 1, by the brick's scheme unchanged;
-  the shells hand TreeGH `T_ab = 0`.
-- **Every patch** ([Multi-patch: every
-  patch](#multi-patch-every-patch-proposed)). Every set lives on every
-  patch, and one scheme evolves the matter, `𝔈`, `A` and `Φ̃` in the shells
-  as in the cube.
-
-This section holds how the two compare, what they share, and what is left
-to decide; each design then has a section of its own. Nothing of either is
-built. The record of how they came about is in [HISTORY.md, "Multi-patch
-domains"](HISTORY.md#multi-patch-domains).
-
-### The two designs
-
-| | the cube only | every patch |
-|---|---|---|
-| the sets live on | the cube, patch 1 | every patch |
-| the scheme | the brick's; no kernel changes | a finite-volume scheme on a mapped grid with Cartesian components; the staggered half on the logical lattice |
-| beyond the cube | nothing: no ejecta, no field, no magnetosphere; matter that reaches a face leaves the run, and TreeGH's source with it | matter, fields and neutrinos out to the sphere |
-| the cube's faces | outer faces: the case's Dirichlet atmosphere, a conducting wall to the fields | glues: interpolated ghosts, fluxes and edges shared, the totals and `∇·𝔅` to rounding |
-| the vertex metric | on the cube, extrapolated four planes beyond its faces | on every patch, interpolated across the glues |
-| `ADMMatter` in the shells | zero | from the cells |
-| layouts | the balls | the balls, the annulus, a disk in 2D |
-| blocked upstream by | AMR-15, GH-11 | AMR-16, GH-11 |
-| the first rung that waits for TreeAMR | M1, the first | P4; P0–P3 need nothing upstream |
-| also asked upstream | — | AMR-18 and MP-1 (wanted), AMR-17 and AMR-19 (later) |
-| new in this package | positions through the layout, the metric's extrapolation, the adapter's branch, ranks without matter | the geometry provider, every flux, the electromotive force, the gauge, six slots in `W` and a pass after its fill, the families |
-| what the shells cost | nothing | a brick's cell, its geometry and the glue stage |
-| reduced balls | a parity per variable; the quarter turn is open | the families' rule covers mirrors and turns |
-| what its tests claim | equality with the brick, then measurements at the cube's faces | equality with the brick, then convergence on mapped patches and through glues |
-| its risks | what the cube's faces do to matter and fields that reach them; noise in the extrapolated metric | the gauge at a patch corner; the order through a kinked glue; the unbounded interpolation |
-
-What separates them:
-
-- **What a run needs beyond the cube.** A binary's stars and its remnant
-  stay inside a cube of `±60–80 M` through the merger. Its ejecta, a
-  magnetosphere and the neutrinos' luminosity at a distance do not. The
-  cube-only design has nothing for those; the every-patch design is made
-  for them.
-- **What changes in the scheme.** The cube-only design changes no kernel,
-  and its first claim is equality with the brick. The every-patch design
-  changes every kernel that takes a flux or a difference, behind a provider
-  that folds away on a brick, and its claims at a glue are new: second
-  order through a kink, a stable gauge at a patch corner. Neither design
-  is measured.
-- **What is asked upstream.** Each needs one item of TreeAMR that nothing
-  works around (AMR-15, AMR-16), and GH-11. The every-patch design's first
-  four rungs need neither.
-- **Whether one is a step toward the other.** What the two share is built
-  once. Beyond that the cube-only design's own work — the restricted sets
-  (AMR-15), the metric's extrapolation, the adapter's zero in the shells —
-  is not used by the every-patch design, and nothing of the every-patch
-  design's is used by the cube-only one. The cube first and the shells
-  later costs both.
-
-### Common to both designs
+### On a forest of patches
 
 - **The layout** is a TreeMultiPatch `PatchLayout`, which is TreeAMR's
-  atlas itself, passed as a keyword: `MHDProblem(…; layout)`,
-  `VertexMetricSet(…; layout)`, `tov_boxes!(…; layout)`. `layout =
-  nothing`, the default, is a brick, and its code path is today's bit for
-  bit, selected by type. **TreeMultiPatch becomes a dependency of this
-  package** with the first multi-patch step, as it is of TreeGH: it is
-  registered, has no physics, and exists so that every application builds
-  the same forest from the same maps ([TreeMultiPatch](#treemultipatch)).
+  atlas itself, passed as a keyword: `mhd_fields(T, forest; layout,
+  glue)`, both `MHDProblem` forms and `rebuild`, `MHDCase(…; layout)` (and
+  `MHDCase(case; layout)`, a case put on a layout), `VertexMetricSet(…;
+  layout)`, `OpticalDepth(…; layout)`, and later `tov_boxes!(…; layout)`.
+  `layout = nothing`, the default, is a brick, and its code path is
+  today's bit for bit, selected by type (the geometry provider
+  `Cartesian()`; [The mapped patch](#the-mapped-patch)). `mhd_fields`
+  checks the forest against the layout (`check_layout`), and the problem's
+  ghost schedules take the layout as their atlas. **TreeMultiPatch is a
+  dependency of this package** since the first multi-patch step (step 23),
+  as it is of TreeGH: it has no physics, and exists so that every
+  application builds the same forest from the same maps
+  ([TreeMultiPatch](#treemultipatch)).
+- **A case on a layout** **(proposed)**: `evolve!` builds the layout's
+  forest (`layout_forest`); the case's `roots` and `extents` do not make the
+  mesh (the extents still set `default_ξ`), and `periodic = true` says only
+  that the case has no Dirichlet hooks. Until rung P5 such a run is
+  unrefined and without checkpoints, and `evolve!` refuses `refine`,
+  `maxlevel > 0`, `checkpoint` and `restart` with a layout, saying why.
 - **Coordinates.** TreeAMR's coordinates on a forest of patches are
   logical: a root is the unit cube. The cube's map is affine, `x = o + s ξ`
   (`affine_map(layout, 1)`, `s = 2Lc/n`), and on it the problem's per-block
@@ -6145,31 +6180,34 @@ What separates them:
 - **The cube is the brick.** Away from its faces, a run on the cube of a
   ball is the run on the brick `[−Lc, Lc]³` of `n³` roots with the same
   leaves, bit for bit, wherever `s·h` is the brick's spacing to the bit
-  (`Lc` and `n` powers of two; rounding apart otherwise). The cube-only
-  ladder claims it of every block (M1), the every-patch ladder of the
-  blocks whose stencils reach no glue (P3).
+  (`Lc` and `n` powers of two; rounding apart otherwise). Rung P3 claims it
+  of the blocks whose stencils reach no glue: a block of the cube whose stored
+  points, its `G` ghost layers included, lie inside the cube, so that every
+  ghost it reads is another cube block's own point and every point it shares is
+  shared with a cube block. What a glue changes reaches into the cube by the
+  stencils' reach, three cells a right-hand side and nine a step of SSP3(4,3,3)
+  (measured, step 27), and no farther.
 - **Only affine patches refine** ([Refinement on a
   ball](#refinement-on-a-ball)).
 - **The coupled script** is the brick's with a few lines changed, and asks
   the same verbs of TreeGH (GH-11; [The coupled script on a
   ball](#the-coupled-script-on-a-ball)).
 - **The split by leaf count is uneven on a ball**: a block of the star
-  costs more than a shell's block, which carries TreeGH's work alone or the
-  atmosphere's. AMR-14's weights, set per block from a step's measured
+  costs more than a shell's block, which carries the atmosphere's work
+  beside TreeGH's. AMR-14's weights, set per block from a step's measured
   times, are the remedy, and the first run on a ball measures what the
   split loses without them.
 - **Checkpoints** hold the forest of patches (TreeAMR's `patch_keywords`,
   through TreeIOHDF5) and the layout in the recipe; a restart rebuilds the
   layout in the script, and `check_layout` refuses a forest that is not
   its own.
-- **A coupled run is `D = 3`**, as every coupled run is. The every-patch
-  design also runs in `D = 2`, for its tests.
+- **A coupled run is `D = 3`**, as every coupled run is. The scheme also
+  runs in `D = 2`, for its tests.
 
 ### The coupled script on a ball
 
 The step-11 script ([Two scripts](#two-scripts)) with these lines changed;
-the loop, the callbacks, the keyed fill and the limiters are the brick's.
-The designs differ in how the matter's sets are built:
+the loop, the callbacks, the keyed fill and the limiters are the brick's:
 
 ```julia
 using TreeMultiPatch
@@ -6177,13 +6215,6 @@ layout = ThirteenPatchBall(Lc, Rm, R1, (n, m, m′))        # TreeGH's ball
 forest = layout_forest(T, layout; N = 16)
 MHD.tov_boxes!(forest, star; layout)                      # inside the glue's margin
 gh = GH.GHProblem(forest, ghcase; q = 4, layout)          # GH-11
-
-# the cube only:
-mhd = MHD.MHDProblem(MHD.mhd_fields(T, forest; patches = 1:1), star;
-                     limiter = :ppm, layout)
-vm = MHD.VertexMetricSet(T, forest; patches = 1:1, layout,
-                         boundary = MHD.Extrapolate())
-# every patch:
 mhd = MHD.MHDProblem(MHD.mhd_fields(T, forest; layout, glue = :interpolate),
                      star; limiter = :ppm, layout)
 vm = MHD.VertexMetricSet(T, forest; layout, boundary)
@@ -6191,14 +6222,15 @@ vm = MHD.VertexMetricSet(T, forest; layout, boundary)
 # … in the loop:
 dt = min(cfl_gh * GH.step_spacing(gh) / GH.max_speed(gh, ug, t),   # GH-11
          cfl_mhd / (3 * MHD.max_rate(mhd, um, t; metric)))
-# … and the regrid:
+# … and the regrid; TreeAMR's `regrid!` takes no atlas, so each rebuild
+# makes its schedules again with `atlas = layout`:
 regrid!(forest, (GH.regrid_pairs(gh, t)..., MHD.regrid_pairs(mhd, t)...,
-                 MHD.regrid_pairs(vm)...); flags, atlas = layout)
+                 MHD.regrid_pairs(vm)...); flags)
+gh, mhd, vm = GH.rebuild(gh, t), MHD.rebuild(mhd), MHD.rebuild(vm)
 ```
 
-- **The case's box** is the cube in the cube-only design, `Lc` its
-  half-width, and the ball in the every-patch one; the case's `roots` and
-  `extents` are not read on a ball.
+- **The case's box** is the ball; the case's `roots` and `extents` are not
+  read on a ball.
 - **`Δt`** is the smaller of the two packages', TreeGH's from its own
   spacing, which on a ball is the cube's physical spacing or the shells'
   logical one over their logical speed, whichever binds.
@@ -6212,16 +6244,26 @@ regrid!(forest, (GH.regrid_pairs(gh, t)..., MHD.regrid_pairs(mhd, t)...,
   this package's physical points here. Sampled data (a solved binary) need
   TreeGH's start from 3+1 data on a ball, which it refuses today (GH-11).
 - **The record** is the brick's, with TreeGH's constraint norms on a ball
-  (GH-11), and in the cube-only design the budget through the cube's faces.
+  (GH-11).
 
 ### Refinement on a ball
 
-One `regrid!` moves every set, as on a brick, with the atlas TreeGH's
-interpolated set needs. **Only affine patches refine.** TreeAMR keeps every
-block within reach of a kinked glue at one level, and every block of a
-shell is within reach of one at the root counts TreeGH runs; so the shells
-and the cube's outermost blocks are one level, the **face level**, and the
-cube refines freely inside.
+One `regrid!` moves every set, as on a brick, and each package rebuilds
+its schedules with the atlas. **Only affine patches refine.** TreeAMR keeps
+every block within reach of a kinked glue at one level, and every block of
+a shell is within reach of one at the root counts TreeGH runs; so the
+shells and the cube's outermost blocks are one level, the **face level**,
+and the cube refines freely inside.
+
+"Within reach" runs both ways: a shell's ghosts beyond its inner face lie in
+the cube, `G` of the shell's radial cells deep, and the leaves they land in
+must be at the face level too. Where the shells are coarse that is most of
+the cube: on `SevenPatchBall(1, 4, (4, 1))` at `N = 8` (radial cells of about
+`3/8`) a shell's ghost lies 0.94 inside the cube's face, and TreeAMR refused a
+refinement of the cube's central `2³` roots (measured in step 27). So the
+margin a case's boxes keep from the cube's faces is TreeAMR's reach from the
+shells, `G` times their radial spacing at the cube, as well as a block of the
+cube; a graded or finer shell shrinks it.
 
 - **The matter's flags are the cube's.** `MHD.flags` returns one flag per
   local block of the forest, `Keep` outside the affine patches, so that the
@@ -6236,357 +6278,101 @@ cube refines freely inside.
 - **The face level is TreeGH's choice.** It sets the cube's spacing at its
   faces and the shells' spacing along a sphere of radius `r`, about `(π/2)
   r/(n N 2^ℓ)`, with the radial spacing free (`m`, `m′`, the grading): the
-  wave zone's resolution. To the matter it is the resolution of the
-  atmosphere at the cube's faces (the cube only), or of what has left the
-  star (every patch).
+  wave zone's resolution, and to the matter the resolution of what has
+  left the star.
 - **Conservation at coarse-fine faces** is the brick's: no coarse-fine
   face lies on a face of the cube.
-- **In the every-patch design no transfer runs on a curved patch**: the
-  regrid's conservative operators and the flux correction at a coarse-fine
-  face act where a cell's volume is one number per level, and are the
-  brick's. Refinement in a shell would need the matter's transfer weighted
-  by the cells' volumes, and from TreeAMR a refinement boundary at a kinked
-  glue; neither is asked ("Possible extensions").
+- **No transfer runs on a curved patch**: the regrid's conservative
+  operators and the flux correction at a coarse-fine face act where a
+  cell's volume is one number per level, and are the brick's. Refinement
+  in a shell would need the matter's transfer weighted by the cells'
+  volumes, and from TreeAMR a refinement boundary at a kinked glue;
+  neither is asked ("Possible extensions").
 
-### What this asks Erik to decide
+### What is decided, and what is open
 
-Decided ([HISTORY.md, "Multi-patch
-domains"](HISTORY.md#multi-patch-domains)): TreeMultiPatch is a dependency;
-only affine patches refine; and, in the every-patch design, `𝔅` beyond a
-kinked glue is interpolated and not curled, and `A`'s ghosts there come
-from the interpolated cell set `W`, with AMR-17 left for later.
+Decided by Erik ([HISTORY.md, "Multi-patch
+domains"](HISTORY.md#multi-patch-domains)): every set on every patch;
+TreeMultiPatch a dependency; only affine patches refine; `𝔅` beyond a
+kinked glue interpolated and not curled; `A`'s ghosts there from the
+interpolated cell set `W`, with AMR-17 left for later; the geometry's
+numbers from the positions of the mesh's vertices ("The mapped patch"); and
+AMR-16 asked on TreeAMR's tensor components (its M24, released in 0.3.6): the
+staggered sets' numbers as components in each patch's chart basis, a field's
+components across a group of sets, and a glue's signed permutation acting on
+them ([AMR-16](#amr-16--chart-components-across-sets-and-glues-req)).
+
+Proposed by step 23 (rung P0), each marked where it is stated: one `s₀` for
+a layout ("The mapped patch"); forests that glue every face, and neutrinos on
+a layout refused until P7 (the same); a case on a layout, unrefined and
+without checkpoints until P5 ([On a forest of
+patches](#on-a-forest-of-patches)).
+
+Proposed by step 24 (rung P1a), each marked where it is stated: a field on a
+non-affine patch refused until P1b, and a non-affine patch's leaves at one
+level ("The mapped patch"); the Riemann solver's speeds the light cone of the
+face's covector, its dissipation on `U_R − U_L`; the time step from `K` at the
+cell's centre; the initial `U` the `|𝒥|`-weighted average over the curved
+cell; a hook on a layout through TreeAMR's `WithPatch`, a relative potential's
+waiting for AMR-21 ("The scheme on a mapped patch").
+
+Proposed by step 25 (rung P1b), each marked where it is stated in "The scheme on
+a mapped patch": the cell's field from the inverse of its mean face areas rather
+than `J/𝒥` at its centre; the electromotive force in the edge's frame, whose
+column along the edge is the chord, and its face-normal fields reconstructed as
+their departure from a reference field's flux; and the charge through the cell's
+own faces rather than from each neighbour's own `n_a`. Each makes a uniform
+state with a uniform field exact, which the alternatives hold only to `O(h²)`.
+Also the initial `A_d` at the straight edge's midpoint, and a potential's point
+weighted by `|𝒥|` in the volume integrals ("The mapped patch").
+
+Proposed by step 26 (rung P2): a kinked face as one across which the grid does
+not continue node on node, `chart_aligned` not `true` along every dimension ("The
+mapped patch", what a layout's forest runs on); and the annulus's inner circle a
+Dirichlet face under the case's hooks rather than a solid wall, which for a
+Cartesian vector on a curved face needs a variable map ("The outer boundary").
+
+Proposed by step 27 (rung P3): the glue orders in the default operators, `U`
+and `A_d` at 2 beside `W`'s 2 and `Φ̃`'s 4, rather than a refusal until P4
+("Across a glue", the order across a glue); and P3's claim after a step per
+point, every point beyond a step's reach of the cube's faces, rather than per
+block ([Every patch: the ladder](#every-patch-the-ladder), P3).
+
+Proposed with AMR-16 on M24: the request's details, each marked in it — a basis
+per index, so that a matter flux is Cartesian in its conserved index and chart
+in its face index; a group as a `RotationPair` of `D` sets; chart components
+shared on a kinked glued face and not interpolated beyond it until AMR-17 —
+TreeAMR's to settle; and, since TreeAMR 0.3.5 refuses the ball's staggered
+sets, P3's test asserting that refusal until AMR-16 lands, its claims made
+again in step 28 ([Every patch: the ladder](#every-patch-the-ladder), P3).
 
 Open:
 
-1. **The design**: the cube only, or every patch ([The two
-   designs](#the-two-designs)).
+1. **AMR-16's details** **(proposed)**, as its request states them. It is
+   the item that rung P4, every rung after it, and P3's claims under
+   TreeAMR 0.3.5 and later wait for.
+2. The measurements under [Open questions](#open-questions): stored or
+   recomputed geometry, the order through a kinked glue, width 4 across a
+   glue, `Mv` beyond the sphere.
 
-If the cube only:
+## Multi-patch: every patch
 
-2. **The sets' restriction**: a set on patch 1 through AMR-15, as
-   proposed, or the shells' blocks carried unused for a first version
-   ("Sets on the cube's patch").
-3. **`Mv` beyond the cube's faces**: cubic extrapolation in this package,
-   as proposed, or TreeGH's own ghosts through a wider adapter ("The metric
-   at the cube's faces").
-4. **The cube's faces as today's Dirichlet exterior** for a first binary,
-   or an outflow condition on the matter before one runs ("The cube's
-   faces").
-5. **Symmetric balls after the full one**, and which symmetry first.
-
-If every patch:
-
-6. **AMR-16's shape**: a family of sets that an axis map permutes, unified
-   on a glue.
-7. **Where the geometry's numbers come from**: the positions of the mesh's
-   vertices, as proposed, or the map's derivatives at each face and cell
-   ("The mapped patch"). Whether they are then stored or recomputed in the
-   kernels is a measurement, under "Open questions".
-
-## Multi-patch: the cube only (proposed)
-
-One of the two designs of [Multi-patch
-domains](#multi-patch-domains-proposed), which has what it shares with the
-other: the layout, the coordinates, the coupled script and the refinement.
-Upstream it needs AMR-15 and GH-11 ([Requests still
-waiting](#requests-still-waiting)). Nothing of it is built.
-
-### The cube and the shells
-
-**The matter and the Maxwell fields are evolved in the cube only.** On a
-ball (`SevenPatchBall`, `ThirteenPatchBall`) patch 1 is the cube
-`[−Lc, Lc]³`, whose map is affine, and patches 2–7 or 2–13 are shells.
-Every set of this package lives on patch 1, the shells hand TreeGH
-`T_ab = 0`, and TreeGH evolves every patch.
-
-- **Why not the shells too.** A shell is a curvilinear block whose
-  neighbours meet it with a kink in the map. A scheme there is the
-  every-patch design: fluxes on a mapped grid, an electromotive force for
-  `A` across a glue that permutes the axes, and from TreeAMR a staggered
-  set that survives such a glue (AMR-16). None of it is needed while the
-  matter stays in the cube: a binary's stars and its remnant do, in a cube
-  of `±60–80 M`.
-- **What it costs.** Matter that reaches a face of the cube leaves the run,
-  and its stress-energy leaves TreeGH's source with it. There are no
-  ejecta, no fields and no magnetosphere beyond the cube.
-- **What it keeps.** The cube is a brick, so every kernel, every
-  centering, the constrained transport, the conservation at coarse-fine
-  faces, the neutrinos and the interior are what they are today, and the
-  scheme's tests carry over as claims of equality with the brick ([Cube
-  only: the ladder](#cube-only-the-ladder)).
-- **Not precluded.** The every-patch design is these sets widened to every
-  patch under another scheme; [The two designs](#the-two-designs) says what
-  of this one it would retire.
-
-The package asks one thing of the layout: that the patches its sets live
-on are affine (`TreeMultiPatch.affine_patch`), which on both balls is
-patch 1. The annulus has none and is refused, saying why.
-
-### Sets on the cube's patch
-
-**Every set of this package is built on patch 1 only**, through AMR-15:
-`FieldSet(…; patches = 1:1)`. That is the whole of ["Field
-sets"](#field-sets)' table but TreeGH's `U`: the evolved `U`, `A_d` and
-`Φ̃`, the scratch sets `P`, `W`, `B_d`, `F_d`, `EMF_d` and `X`, the step
-cache, the vertex metric `Mv`, the stored matter set of `ADMMatter`, and the
-neutrinos' `Nν`, `Fν_d` and `Nτ`. `mhd_fields(T, forest; G, patches)`,
-`VertexMetricSet(T, forest; patches, …)` and `adm_matter_set` pass the
-keyword on; `patches` defaults to every patch, which on a brick is today's
-call.
-
-What AMR-15 gives, and this design relies on:
-
-- **A restricted set stores the blocks of its patches and no others.**
-  TreeAMR's curve runs through patch 1's roots first, and every rank holds
-  a contiguous range of the curve, so the cube's blocks are the first
-  `nblocks(set)` local blocks on every rank: a block has one local index
-  `b`, in a restricted set and in TreeGH's set alike. The adapters'
-  `at(n, b)`, the problem's per-block arrays and `map_blocks!` need no
-  table between the two numberings.
-- **A glued face whose patch across is not in the set is an outer face of
-  the set.** Its hook fills the ghosts beyond it, and a prescribed wall on
-  it, as at a brick's outer face; edges and corners of the cube are the
-  brick's. Such a face is called a **cut face** below. The set crosses no
-  glue, so it needs no atlas, no interpolation order and no stage A, and
-  the refusals of a copying set on a ball do not arise.
-- **A state vector, a regrid and a checkpoint take restricted sets beside
-  full ones.** The coupled state vector is TreeGH's segment over every
-  block and this package's segments over the cube's.
-
-The alternatives, and why not:
-
-- **Every set stored on every patch, the shells' blocks unused** (a set whose
-  glued faces are all outer faces, with no restriction of the storage). It
-  asks less of TreeAMR, and the shells then carry about 330 stored values
-  per owned cell for nothing — the table's ghosted sets at `N = 16`, the
-  scratch sets and `Mv` — beside the integrator's stage copies of 14
-  evolved variables, about twice what TreeGH holds there (counted from the
-  two packages' tables, not measured). The shells hold as many points as
-  the cube or more (TreeGH's counts for its binaries).
-- **A brick forest of its own for the matter**, beside the ball. Nothing
-  of this package changes, but the coupling contract's adapters are bound
-  to a set on the producer's forest and indexed by its blocks; two forests
-  number and partition their blocks differently, so every exchange would
-  cross ranks by coordinates, eleven times a step, and two regrids would
-  have to agree.
-- **Copies across the glue** are what TreeAMR refuses, and would be the
-  shells' scheme by another name.
-
-**Positions.** The problem's `origins` and `spacings` are the cube's
-physical ones ([Common to both designs](#common-to-both-designs)), applied
-once where `MHDProblem`, `VertexMetricSet` and the neutrinos' `OpticalDepth`
-build their per-block geometry. Every kernel forms its position from them
-(`point_x`), so no kernel changes. The volume a diagnostic normalizes by is
-the cube's, `(2Lc)³`, not `forest.extents`'.
-
-### The cube's faces
-
-Every face of the cube is a cut face, and each set meets it as it meets a
-brick's outer face today ([Boundaries](#boundaries)): one Dirichlet hook
-per evolved set from the case's own `fields` and `potential`, evaluated at
-the time of the fill, the potentials' walls prescribed, `wall_rates!`
-giving the walls the hook's rate. Nothing new is designed here; what the
-conditions mean on a ball is:
-
-- **The matter**: the case's exterior, the atmosphere. Matter that
-  crosses a face is replaced by it and is gone, with its rest mass, energy,
-  momentum and lepton number, and TreeGH's source loses it from one stage to
-  the next. The conserved totals net of the reset's injections change by
-  exactly these fluxes, so they are the budget of what left; a run states
-  it with its results.
-- **`𝔈`, `A_d` and `Φ̃`**: the case's static exterior, `static_potential =
-  true`, the absolute hook: for a star whose field is confined, zero. The
-  cube's faces are then a conducting wall to the fields, which reflects
-  what reaches them. A case whose field reaches the faces has no boundary
-  yet, on a ball as on a brick ("Boundaries", the design rule; "Possible
-  extensions").
-- **The neutrinos**: `NuEscape`, free streaming out, and `τ = 0` beyond the
-  faces. M0's luminosities are those through the cube's faces.
-- **Outflow faces are not used.** TreeAMR's zero-gradient kind is a
-  forest's, per patch face, and a cut face is glued. A zero-gradient cut
-  face per set is left out of AMR-15 until a case needs it **(open)**.
-
-So the premise of a multi-patch run is that what reaches the cube's faces
-does not matter, and the budget above is how a run shows it.
-
-### The metric at the cube's faces
-
-`Mv` holds `(α, β^i, γ_ij, K_ij)` on patch 1 at `G = 4`. Its owned
-vertices, both wall planes of every face included, are TreeGH's, copied
-from `ADMMetric` bound to `Mv` (GH-11): a vertex on a cut face is a point
-TreeGH evolves on the cube, and `K` there comes from TreeGH's own stencil,
-which reads its ghosts in the shells. TreeAMR fills `Mv`'s ghosts inside
-the cube as on a brick. Beyond a cut face the metric exists, in TreeGH's
-shells, but not in `Mv`, and no function of position gives it.
-
-**Beyond a cut face `Mv` is extrapolated from the cube** **(proposed)**:
-after the fill, `vertex_metric!` writes the four ghost planes beyond each
-cut face by the cubic through the four nearest planes of the block along
-the face's normal, the wall plane among them, one dimension after another
-over the whole stored extent, so that the edges' and corners' ghosts follow
-from the planes already written.
-`VertexMetricSet(…; boundary = Extrapolate())` chooses it; the set then has
-no hook, its walls are not prescribed, and `rebuild` leaves `NaN` where a
-missed pass would show.
-
-- **Within a block.** The pass reads and writes one block's stored array.
-  No coarse-fine face touches a glue, so every block on a cut face is at
-  one level.
-- **Its order is the interpolation's.** A cubic is exact where the
-  4th-order interpolation to cells, faces and edges is. The error at the
-  `k`-th ghost plane is `C_k h⁴ ∂⁴g` with `C_k = 1, 5, 15, 35`; the cells
-  beside a face read the first plane, for the metric's derivatives and
-  `K`, and the planes beyond serve only the ghost cells, which hold the
-  hook's atmosphere.
-- **Its weights amplify noise** in the wall's neighbourhood, by 15 at the
-  first plane and by 209 at the fourth (the sum of their magnitudes). The
-  metric at the cube's faces is far from the matter and damped by TreeGH's
-  dissipation; whether that is smooth enough is **(open)**, and measured
-  ([Cube only: the ladder](#cube-only-the-ladder), M2).
-- **It closes a gap on the brick too**: a case without an analytic
-  provider has no boundary for `Mv` today ("Possible extensions"), and
-  `Extrapolate()` is one, with no mixing of an analytic exterior into the
-  evolved metric ([Known risks](#known-risks), `Mv`'s walls).
-
-The alternatives. The first three are more accurate, and each widens the
-contract or the storage; the last is cheaper and too coarse:
-
-- **TreeGH's own ghosts.** After `prepare!` TreeGH's working array holds
-  its state three planes beyond the cube's faces, interpolated in the
-  shells at sixth order. The adapter would answer there too: `α`, `β`, `γ`
-  on three planes and `K` on one, which is what the scheme reads of them
-  but for `Mv`'s fourth plane. It reverses "no ghost is read from the
-  producer" at cut faces and ties `Mv` to TreeGH's ghost width (GH-5,
-  withdrawn).
-- **Point interpolation** of TreeGH's state at `Mv`'s ghost vertices,
-  through the atlas, as its horizon finder reads it: about
-  `6 · 4 · (n N 2^ℓ)²` points a fill, each a located stencil with a
-  derivative for `K`.
-- **`Mv` on every patch**, interpolated across the glues by TreeAMR, as
-  in the every-patch design:
-  sixteen variables at `G = 4` on every shell block, filled five times a
-  step, and `K` in the shells from TreeGH, to serve four planes around the
-  cube.
-- **Zero-gradient ghosts** are first order in the derivatives the cells
-  beside the faces take.
-
-### Matter for the shells
-
-TreeGH calls the matter adapter at the owned vertices of every block of
-its set (GH-3). **`ADMMatter` answers zero for a block outside the
-matter's patches**, `b > nblocks` of its set, by a branch on the block
-("Masks branch, never multiply"), and from its cells as today inside the
-cube. A vertex on a cut face has a copy on the cube, which takes the mean
-or the interpolation of the cells around it, the ghost cells' atmosphere
-among them, and a copy on each shell holding it, which takes zero. The two
-differ by the atmosphere's stress-energy, and TreeGH's `unify!` of its `du`
-makes them one number; the source's step from the atmosphere to nothing is
-at the cube's faces either way.
-
-### Cube only: ranks, devices and checkpoints
-
-- **A rank may hold no block of the matter**: the curve gives the cube's
-  blocks to the first ranks and the shells' to the last. Every kernel
-  launch over an empty set, every `mesh_mapreduce` and every host loop
-  over this package's blocks must do nothing there and still take part in
-  every collective call, which the rule "a collective call is gated by the
-  replicated forest or an agreed value, never by the rank's own blocks"
-  already asks ("What this package makes global"). The MPI workload gains a
-  ball whose cube is on fewer ranks than the run has.
-- **Devices**: nothing new. A restricted set's arrays are shorter; the
-  cube's map is applied on the host, before the geometry is uploaded.
-- **Checkpoints** are those of [Common to both
-  designs](#common-to-both-designs), with TreeGH's set on every block and
-  this package's on the cube's (AMR-15's companion change).
-
-### Cube only: symmetric balls
-
-TreeMultiPatch's balls reduced by mirrors and turns about `z` are TreeGH's
-route to an equal-mass binary's quarter. **Not in the first rungs**
-**(proposed)**: every forest of this package is a brick without reflecting
-faces today (`outer_faces`), and its sets declare no parity. What a
-reduced ball needs, in order of use:
-
-- **Mirrors** (`:bitant`, `:octant`): a parity per variable under each
-  mirror label, which on the cube is the axis: the matter's vectors and `𝔈`
-  as polar vectors, `A_d` polar, `𝔅` derived, `Φ̃` a scalar, `Mv`'s `β^i`,
-  `γ_ij` and `K_ij` as their tensors' components. `outer_faces` then reads
-  the face's kind from TreeAMR (AMR-15), and the cube's mirror faces are
-  TreeAMR's, not the hook's.
-- **The half turn** (`:half`, `:half_bitant`): a `halfturn` map per set,
-  diagonal, since a half turn exchanges no axes; the cube's seam is a
-  turned glue entry from the cube to itself, which a restricted set keeps.
-- **The quarter turn** exchanges `x` and `y`, and with them `A_x` and
-  `A_y`, which are different sets on different edges. TreeAMR refuses a
-  set asymmetric in a turn's plane across a turned entry; a pair of sets
-  turned into each other across a glue is a request for when a single
-  spinning star needs it **(open)**; AMR-16's family is such a pair.
-
-### Cube only: what it costs
-
-Predicted, not measured:
-
-- **In the cube**, a step is the brick's, plus the extrapolation pass
-  (sixteen variables on four planes of six faces, five times a step) and
-  TreeGH's interpolated ghosts on the cube's faces.
-- **In the shells**, this package costs nothing: no storage, no kernel,
-  and a branch a vertex in TreeGH's source.
-- **The far region** costs TreeGH's shell points in place of the brick's
-  outer levels, which carry both packages' sets at every point: the
-  tabulated star's `L = 96` box has three box levels outside
-  `[−12, 12]³` for the sake of TreeGH's boundary alone, each with the
-  matter's storage and its atmosphere's recoveries, and took about twice
-  `L = 24`'s time ("Validation ladder" 7).
-
-### Cube only: the ladder
-
-What a plan would build and claim, in order. Each rung is a claim of
-equality with something already validated, or a measurement that decides
-an **(open)** above.
-
-- **M1, the cube alone is the brick.** With an analytic metric (the
-  Cowling star, a blast in the closed box, the magnetized star), a run on
-  patch 1 of a ball is the brick's run bit for bit: every evolved set,
-  the totals, the reset's counts, through a regrid, on one and four
-  threads, over one, two and three ranks (a rank without matter among
-  them), from a checkpoint, and on a device against the host. Needs AMR-15
-  and nothing of TreeGH.
-- **M2, the extrapolated metric.** `SampledADM` of the star's and of a
-  Kerr-Schild metric on the cube: every stored point of every centering
-  beside the cut faces converges at order 4, the ghosts at the constants
-  above; the Cowling star through `Mv` with `Extrapolate()` against the
-  analytic provider, as "Metric at cells, faces and edges" measured it;
-  and the same with noise of TreeGH's dissipated size on the wall, for the
-  amplification.
-- **M3, the coupled star on a ball.** Rung 5's star at the centre of the
-  cube, TreeGH on the shells: the constraints at `t = 0` and the modes are
-  the brick's at the same `h`; the constraints inside and outside the star
-  to 1000 M against the `L = 96` brick; the copies of TreeGH's glued
-  points on the cube's faces unified; the budget through the faces at
-  round-off. Needs GH-11.
-- **M4, matter that leaves.** A blast whose shell crosses the cube's faces,
-  on the Cowling metric and coupled: the totals fall by the fluxes through
-  the faces, nothing returns, and TreeGH's constraints rise by what left
-  and no more.
-- **M5, the tabulated star with neutrinos** on a ball, distributed and on
-  a device, with the split's cost by leaf count recorded (AMR-14).
-- **Then** the moving star and the binary, on the reduced balls once
-  [Cube only: symmetric balls](#cube-only-symmetric-balls) is built.
-
-## Multi-patch: every patch (proposed)
-
-One of the two designs of [Multi-patch
-domains](#multi-patch-domains-proposed), which has what it shares with the
-other: the layout, the cube's coordinates, the coupled script and the
-refinement. **Every set of this package lives on every patch**: the matter,
+The design of [Multi-patch domains](#multi-patch-domains), which has what
+any forest of patches asks: the layout, the cube's coordinates, the coupled
+script and the refinement. **Every set of this package lives on every
+patch**: the matter,
 `𝔈`, `A` and `Φ̃` are evolved in the shells as they are in the cube, by one
 scheme, on TreeMultiPatch's annulus and balls. The reason, beyond TreeGH's
 outer boundary, is what surrounds a star: a magnetosphere, ejecta and the
 neutrinos' luminosity reach far beyond any cube of blocks a run can afford.
 
-Upstream it needs AMR-16 and GH-11; AMR-17, AMR-18, AMR-19 and MP-1 improve
-on it ([Requests still waiting](#requests-still-waiting)). Nothing of it is
-built.
+Upstream it needs AMR-16 (from rung P4, and for P3 since TreeAMR 0.3.5) and
+GH-11 (from P6); AMR-17, AMR-18, AMR-19 and MP-1 improve on it ([Requests still
+waiting](#requests-still-waiting)). Rungs P0–P2 need nothing upstream. P0 is
+built (step 23), P1 (steps 24 and 25: the cells, then the fields), P2, the
+annulus (step 26), and P3, the cube is the brick (step 27), measured under
+TreeAMR 0.3.3 and 0.3.4; since 0.3.5 TreeAMR refuses the ball's staggered sets,
+and P3's claims wait for AMR-16 with P4, a kinked glue in 2D.
 
 ### Points and mesh elements
 
@@ -6608,10 +6394,15 @@ two kinds, and the kind decides what a glue does with it:
   along a logical edge, `𝔅^d` the magnetic flux through a logical face,
   `EMF_d` the circulation of `αE + β × B`, `F_d` the matter's flux through a
   face — each per unit logical length or area. Such a number belongs to the
-  element. A glued face meets the face across it cell for cell (TreeAMR),
-  so an edge or a face on a glue is one element of both patches, and its
-  number is the same in both up to the sign of the glue's axis map. Nothing
-  is interpolated or transformed there: the two copies are **one number**.
+  element, and is a component in the patch's **chart basis** in TreeAMR's
+  terms ("Variables and their symmetries", M24): `A_a` and `EMF_a` of a
+  chart one-form, `F_d` of a flux whose face index is a chart index (its
+  other index the conserved vector's Cartesian one), and `𝔅` the
+  antisymmetric pair `𝔅_{bc}` of the curl. A glued face meets the face
+  across it cell for cell (TreeAMR), so an edge or a face on a glue is one
+  element of both patches, and its number is the same in both up to the
+  sign that the glue's signed permutation gives the component. Nothing is
+  interpolated or transformed there: the two copies are **one number**.
 
 So the cell-centred half of the scheme is a finite-volume scheme on a mapped
 grid with Cartesian vector components, its ghosts between patches
@@ -6639,17 +6430,17 @@ it at the interpolation, which is the first alternative below.
   `A`, and the cube would no longer be the brick's scheme: "∇·B is
   structural" is the curl of the edge-centred `A`, everywhere.
 
-The matter in the cube only is the other design ([Multi-patch: the cube
-only](#multi-patch-the-cube-only-proposed)).
+The matter in the cube only was the other design, set aside ([HISTORY.md,
+"Multi-patch domains"](HISTORY.md#multi-patch-domains)).
 
 A multi-patch run is `D = 2` (the annulus, and MP-1's disk, for tests) or
-`D = 3`. In `D = 2` the edge family has two members and `A_z` is a scalar
+`D = 3`. In `D = 2` the edge group has two sets and `A_z` is a scalar
 at the vertices.
 
 ### The mapped patch
 
-**The layout** is the keyword of [Common to both
-designs](#common-to-both-designs). Here `mhd_fields(T, forest; layout,
+**The layout** is the keyword of [On a forest of
+patches](#on-a-forest-of-patches). Here `mhd_fields(T, forest; layout,
 glue)` takes it too, and the kernels call `TreeAMR.chart_map` and
 `chart_jacobian` on it (no second derivative: the scheme takes none of the
 map).
@@ -6658,7 +6449,8 @@ map).
 `spacings` are in `ζ = s₀ ξ`, with `s₀` one length for the whole layout: the
 scale of its affine patch (`2Lc/n` on a ball), and 1 where it has none (the
 annulus). On an affine patch `ζ` is then the physical coordinate up to the
-patch's offset, which gives the cube the lattice both designs give it.
+patch's offset, which gives the cube the lattice of [On a forest of
+patches](#on-a-forest-of-patches).
 Below, `J^i_a = ∂x^i/∂ζ^a`, `K^a_i` is its inverse,
 `𝒥 = det J`, and `s_p = sign 𝒥` is the patch's handedness: the three shells
 over the cube's low faces are left-handed.
@@ -6677,8 +6469,8 @@ number comes from the vertices' positions `x_v = X_p(ξ_v)`:
   vertices, over `h³`; `J` and `K` at a cell's centre, an edge's midpoint or
   a vertex are `chart_jacobian`'s there.
 
-That is, the grid is taken to be the mesh of straight edges between the
-mapped vertices, and its lengths, areas and volumes are that mesh's,
+That is, the grid is the mesh of straight edges between the mapped
+vertices (decided by Erik), and its lengths, areas and volumes are that mesh's,
 computed from the vertices' positions and from nothing else. The
 alternative is the map's own derivatives at each face's and each cell's
 centre (TreeMultiPatch's `patch_frame`): the curved cells' areas and
@@ -6690,11 +6482,67 @@ potential `½ B₀ × x`, sampled at an edge's midpoint and contracted with the
 chord, gives every face the flux `𝐒_a · B₀` by Stokes' theorem on the
 straight-edged face.
 
-**A geometry provider**, beside the metric provider, answers these at a
-point of a block: `Cartesian()` on a brick and on an affine patch, where
-`ℓ_a = 𝐒_a = e_a` and `V = 1` fold away and the kernel is today's; and
-`Mapped(layout)` elsewhere. The branch is per block, on its patch, inside
-one launch, as TreeGH's is. The layouts are `isbits` and their maps run in a
+**A geometry provider** (`src/geometry.jl`), beside the metric provider,
+answers these at a point of a block. `Cartesian()` is a brick, `layout =
+nothing`: there `ℓ_a = 𝐒_a = e_a`, `V = 1`, `J = K = I` and `𝒥 = s_p = 1`
+fold away and the kernel is the brick's of before step 23, operation for
+operation. `Mapped(layout, s₀)` is a forest of patches, `isbits` (40–64
+bytes for TreeMultiPatch's layouts), with `s₀` the scale of the layout's
+affine patches (`layout_scale`; one number for all of them, positive, or
+the constructor refuses the layout **(proposed)**). The branch is per
+block, on its patch, inside one launch, as TreeGH's is: the problem
+uploads the blocks' patches (TreeAMR's `block_patches`) beside `outer`,
+and `affine_patch(layout, patches[b])` decides. On an affine patch every
+query is `Cartesian`'s, since there the per-block origins and spacings are
+physical and `J = (s/s₀) I = I`; `affine_map` is read on the host only,
+for the corners, and never in a kernel, where it would throw for a shell.
+
+Every kernel that reads a block's corner or spacing takes the provider
+and the patches beside them, `(geom, patches)`, and asks at a point as the
+metric provider's indexed form does: `point_position(g, patches, o, h, n,
+Val(C), b)`, `edge_chord(…, n, Val(a), b)`, `face_area(…, n, Val(a), b)`,
+`cell_volume(…, n, b)`, `jacobian`, `inverse_jacobian`, `jacobian_det` (at
+`Val(C)`) and `handedness(g, patches, h, b)`; `face_normal` is `s_p 𝐒_a`.
+The fields' half (step 25) adds `cell_face_areas` (a cell's six areas from its
+eight vertices, bit for bit `face_area`'s), `cell_field` (the cell's Cartesian
+field from its faces' fluxes), `edge_frame` (the electromotive force's frame at
+an edge) and `point_weight` (`|𝒥|`, the volume a point of a potential stands
+for); and two that map a stencil's vertices once where face by face would map each
+up to four times, bit for bit the face-by-face numbers: `cell_geometry` (a cell's six
+areas, `s_p` and `V` from its eight vertices, which the charge reads) and
+`face_row_areas` (the row of faces a face-normal field is reconstructed from to an
+edge). Every query is allocation-free and tested (`test/geometry_tests.jl`,
+`test/mapped_cells_tests.jl`, `test/mapped_fields_tests.jl`). A kernel branches on `brick_block(g, patches,
+b)` — a compile-time `true` on `Cartesian`, `affine_patch` on `Mapped` —
+and takes the brick's arithmetic where it holds, so that the brick and an
+affine patch are today's bit for bit; on a non-affine patch it reads the
+mapped numbers (step 24, the cells' half: [The scheme on a mapped
+patch](#the-scheme-on-a-mapped-patch)).
+
+On a non-affine patch the queries compute from `ζ`'s point `point_x` gives,
+`ξ = ζ/s₀`, `x = chart_map(layout, ξ, p)`, and `J = chart_jacobian/s₀`. A
+missing direction (`D = 2`) is Cartesian with a unit Jacobian, `x_3 = ζ_3`:
+a cell is a prism of thickness `h`, its "areas" and "volume" per logical
+area and volume as in 3D (`𝐒_1 = ℓ_2 × e_z`, `V` the quadrilateral's area
+over `h²`). A cell's volume is `(1/3) Σ_f x̄_f · 𝐒_f` over its six faces,
+each face's vertex mean and outward area: exact for the trilinear cell,
+since `∫ x · d𝐒` over a bilinear face is `x̄ · 𝐒` to the last term. `s_p` is
+the sign of `det ∂x/∂ξ` at the centre of the patch's first root. `K = J⁻¹`
+is formed from the cofactors.
+
+The volume weights and rates over the mesh read `geometry_spacing`,
+TreeAMR's spacing times `s₀` (physical on an affine patch), and every
+volume integral over the cells weights each cell by its `V` as well,
+`Σ V hᴰ` (`cell_weighted`, which returns the state itself where every
+block lies on an affine patch): `conserved_totals`, `conserved_scales`,
+`l1_errors`' cells and `domain_volume`, the neutrino totals, and
+`ohm_tally`'s injected totals, which the reset accumulates as `V Δ(√γ …)`.
+A point of a potential's set, an edge, a face or a vertex, stands for `|𝒥| hᴰ`
+(`point_weight`, step 25) **(proposed)**: `l1_errors`' potentials (`point_weighted`),
+`outside_l1`'s and `field_l1`'s; `cell_profile` carries each cell's `V`, which
+`field_diagnostics` and `field_drift` weight by.
+
+The layouts are `isbits` and their maps run in a
 kernel on every backend, so the provider computes these numbers where a
 kernel needs them — a face's area from four calls of the map, at the face's
 vertices, each time one of its two cells takes a flux — and stores nothing,
@@ -6702,13 +6550,47 @@ as `Analytic` metrics do ("Metric providers"). The other way is to compute
 them once after each regrid and keep them in field sets, some twenty
 numbers a cell (three areas and three chords, each a vector, and a volume).
 Which is faster is **(open)**: a measurement and not a choice of design, as
-it was for the analytic metric.
+it was for the analytic metric. Recomputed, a 3D right-hand side on a
+non-affine patch took 1.7 times the brick's on the laptop with no field and 2.9
+times with one, most of the difference the electromotive force's stencil of
+faces (a smoke measurement on the wavy box, [HISTORY.md, "Multi-patch
+domains"](HISTORY.md#multi-patch-domains)); P5 measures it on the balls.
+
+**What a layout's forest runs on.** Any face a layout does not glue is an
+**outer face** (step 26, P2; until then refused): `outer_faces` on a forest of
+patches reads a face as outer where no block lies across it (`neighbor_keys`),
+TreeAMR's default face kind there, and the case's hooks fill it, their positions
+mapped through the atlas ([The outer boundary](#the-outer-boundary)). Beside it
+`kinked_faces` marks the glued faces across which a patch's grid does not
+continue node on node into the patch across: `chart_aligned` not `true` along
+every dimension between the two patches, a layout without the method aligned
+only with itself (TreeAMR's rule) **(proposed**, step 26). None of the annulus's
+faces is kinked, its angle linear through every glue; every glue between two of
+the seven-patch ball's patches is. Both are uploaded with the problem (`outer`,
+`kinked`; `kinked` is `nothing` on a brick), and nothing reads `kinked` until
+P4. A layout's forest with an outer face and no hooks is refused
+(`has_outer_face`, from the replicated forest), as a brick that is not periodic
+is; so are `M0Leakage` on a layout and `OpticalDepth` on a non-affine patch, whose
+sweep's distances there are P7's. A block may lie on a non-affine patch, with one
+more refusal:
+
+- **A non-affine patch's leaves at one level** **(proposed)**: a coarse-fine
+  face inside a curved patch is refused, since the flux correction and the
+  conservative transfer are the brick's only where a cell's volume is one
+  number per level ([Refinement on a ball](#refinement-on-a-ball)).
 
 ### The scheme on a mapped patch
 
 What changes in each kernel; what is not named is pointwise in Cartesian
 components and does not change: the recovery, the stage solve, both
-limiters, Ohm's law, the sources' algebra, the stress-energy.
+limiters, Ohm's law, the sources' algebra, the stress-energy. **Built**: the
+cells, the sources, the time step and the positions (step 24, P1a); the
+fields — `𝔅`, the face-normal field, the electromotive force, the gauge, the
+charge, `𝔅̄` and the initial `A_d` (step 25, P1b). A uniform state with a
+uniform field, the background's or a linear potential's, is a fixed point to
+rounding on any mesh, with a shift; the forms that make it so are marked
+**(proposed)** below (the alternatives, and what they cost, in [HISTORY.md,
+"Multi-patch domains"](HISTORY.md#multi-patch-domains)).
 
 - **The cells.** With `F^i` the flux of "The equations" along the Cartesian
   direction `i`,
@@ -6721,22 +6603,34 @@ limiters, Ohm's law, the sources' algebra, the stress-energy.
   `physical_flux` takes the covector `n_a` in place of `Val(d)`: every
   flux is linear in it (`v^d → v^i n_i`, `β^d → β^i n_i`, `δ^d_j → n_j`).
   The reconstruction runs along the logical axis on the Cartesian
-  components of `uⁱ`, `Eⁱ` and `Bⁱ`. The Riemann solver's speeds are the
-  light cone's along `ζ^a`, `λ± = (−β^i n_i ± α √(γ^{ij} n_i n_j))/V`, and
-  its dissipation acts on `V U`. `F_d` holds `F̂_d`, per logical area.
+  components of `uⁱ`, `Eⁱ` and `Bⁱ`. The Riemann solver takes the light
+  cone of the covector, `λ± = −β^i n_i ± α √(γ^{ij} n_i n_j)`, and its
+  dissipation acts on `U_R − U_L` **(proposed)**: the speeds and the
+  flux both scale with `n_a`, so this is the HLLE flux of the logical system
+  `∂ₜ(V U) + ∂_a F̂_a/h`, whose speeds are `λ±/V` on the state `V U`, with one
+  `V` at the face, which cancels; two cells' different `V` in the jump would
+  make a uniform state's dissipation nonzero. `physical_flux`, `light_cone`,
+  `fluid_speeds` and `riemann_flux` take `n::SVector{3}` beside their `Val(d)`
+  methods, which the brick keeps. `F_d` holds `F̂_d`, per logical area.
   `U` itself is not weighted by `V`: a state at a point is the same on
   every patch, and the conserved totals are `Σ V hᴰ U`.
 - **`𝔅`.** On a face, `𝔅^a = [abc] ∂_b A_c`, the curl of the circulations,
   is the flux through the face in the patch's orientation: `𝔅^a = 𝐒_a,i
   𝔅^i` in terms of the Cartesian densitized field. Its sum over a cell's
   faces is zero identically, as on a brick. The cell's Cartesian field is
-  `B^i = J^i_a 𝔅̄^a / (𝒥 √γ)`, with `𝔅̄^a` the mean of the cell's two
-  `a`-faces. The signed `𝒥` here, and `s_p` in `n_a`, are the only places
-  the handedness appears.
+  `B = M⁻¹ 𝔅̄ / √γ`, with `𝔅̄^a` the mean of the cell's two `a`-faces' fluxes
+  and `M`'s row `a` the mean of their vector areas (`cell_field`, from the
+  cell's eight vertices) **(proposed)**: `M⁻¹` is `J/𝒥` to `O(h²)`, and with it
+  a uniform field, whose faces hold `𝐒_a · 𝔅`, is its own cell field to
+  rounding, where `J 𝔅̄/𝒥` at the centre is off by `O(h²)` (2–3% on the test's
+  16² and 16³ cells) and stirs the uniform state. The orientation enters
+  through `M`'s areas, and `s_p` in `n_a`: the only places the handedness
+  appears.
 - **The face-normal field** is still the face's own: after the
-  reconstruction, the face state's `B^i` is moved along `J^i_a` until
-  `𝐒_a,i B^i √γ` is the face's `𝔅^a`, which leaves its two other logical
-  components as reconstructed.
+  reconstruction, the face state's `B^i` is moved along `J^i_a` (at the face's
+  centre) until `𝐒_a,i B^i √γ` is the face's `𝔅^a`, which leaves its two
+  other logical components `K^b · B` as reconstructed (`face_state`'s mapped
+  method).
 - **The electromotive force.** Faraday's law on the logical lattice,
 
   ```
@@ -6746,9 +6640,25 @@ limiters, Ohm's law, the sources' algebra, the stress-energy.
   holds in any coordinates, left-handed ones included, when `𝔅` is the
   curl's. So `uct_hll_emf` keeps its form with logical components: `E_d =
   ℓ_d^i γ_ij E^j` from the reconstructed Cartesian `E` and the edge's
-  chord, `β^a = K^a_i β^i` at the edge, the face-normal `𝔅^a`, `𝔅^b`
-  reconstructed along the transverse logical axes as today, and the
-  light-cone speeds of those axes.
+  chord, `β^a = K^a_i β^i`, the face-normal `𝔅^a`, `𝔅^b` reconstructed along
+  the transverse logical axes, and the light-cone speeds of those axes, the
+  light cones of `K^a` and `K^b`. Two details make a uniform field exact,
+  each **(proposed)**:
+  - **The edge's frame** (`edge_frame`): `J` at the edge's midpoint with its
+    column `d` replaced by the chord, `J̃`, and `K = J̃⁻¹`, `𝐒̂_a = 𝒥̃ K^a`.
+    Then `(K^a·β)(𝐒̂_b·B) − (K^b·β)(𝐒̂_a·B) = ℓ_d · (β × B)` exactly, so a
+    uniform state's four corner values are its Cartesian electromotive force
+    along the chord, whose circulation around a face vanishes: with `J`
+    itself the shift's term is `O(h²)` off and moves `𝔅`.
+  - **The face-normal fields' departure.** A uniform field's fluxes through
+    the faces along a transverse axis vary with the faces' areas, so their
+    reconstructed jump at the edge is not zero, and the upwind term would
+    dissipate a uniform field on cells of unequal size (the reasoning of the
+    Riemann solver's `U_R − U_L` above). Each stencil face's undensitized flux
+    is reconstructed as its departure from the flux of `B★`, the mean of the
+    four cells' fields around the edge, `𝔅^a/√γ − 𝐒_a · B★`, and the edge
+    adds `𝐒̂_a · B★` back: the jump is the departures', zero for a uniform
+    field, and the average term reads `𝐒̂_a · B★` there.
 - **The gauge.** `ψ = αΦ − β^a A_a` at a vertex, with `β^a = K^a_i β^i`
   there; its difference along an edge is an exact gradient on any patch.
   `Φ̃` obeys
@@ -6758,22 +6668,47 @@ limiters, Ohm's law, the sources' algebra, the stress-energy.
   ```
 
   with `γ^{ab} = K^a_i K^b_j γ^{ij}` at the `a`-edges and `|𝒥|` at the
-  edges and at the vertex. `Φ̃` stays the Cartesian `√γ Φ`, a scalar.
+  edges and at the vertex, `J` and `K` `chart_jacobian`'s there (`gauge_flux`'s
+  and `gauge_potential`'s mapped methods). `Φ̃` stays the Cartesian `√γ Φ`, a
+  scalar. A uniform field's linear potential has a discrete divergence of
+  `O(h²)` on a curved mesh, so `Φ̃` and `A` drift there by a gauge mode; `𝔅`,
+  the curl of a gradient's change, does not.
 - **The sources** read `∂_j g_ab` in Cartesian components. An analytic
   provider gives them as today; the vertex metric differentiates its
   interpolant along the logical axes and contracts with `K^a_j` at the cell.
-- **The charge** is `q = (1/(V√γ)) Σ_a [(n_a,i 𝔈^i)(n + e_a) − (n_a,i
-  𝔈^i)(n − e_a)]/2h`, each neighbour with its own `n_a`, the mean of its
-  two faces'.
-- **The time step** takes each cell's light cone along its logical axes.
+- **The charge** is the divergence through the cell's own faces of the faces'
+  means of `𝔈`, `q = (1/(V h √γ)) Σ_a [n_a · (𝔈(n + e_a) + 𝔈(n))/2](n + ½e_a)
+  − [n_a · (𝔈(n) + 𝔈(n − e_a))/2](n − ½e_a)` **(proposed)**: the brick's
+  centred difference where `n_a = e_a`, and zero for a uniform `𝔈` on any
+  mesh, since the areas close the cell. Each neighbour's `𝔈` with its own
+  `n_a`, the mean of its two faces', would not close, and its `O(h²)` charge
+  would drive Ampère's `q v` and `q β` terms in a uniform flow.
+- **The time step** takes each cell's light cone along its logical axes,
+  that of the covector `∇ζ^a = K^a_i` at the cell's centre
+  (`logical_light_cone`) **(proposed**; the faces' `n_a/V` differ
+  from it by `O(h²)`).
   With no subcycling the cube's finest level binds a production run; on a
   small test ball the shells beside the cube's corners do, as TreeGH
   measured for its own (`0.046` against the cube's `1/8`).
 - **Positions.** A hook, a case's `fields` and `potential`, the interior
   and the neutrinos' centre take `x = chart_map(layout, ξ, p)`; a case's
   callbacks are in physical coordinates, as today. The initial `A_d` is the
-  case's Cartesian potential at the edge's midpoint contracted with the
-  chord, and the initial `U` a quadrature over the mapped cell.
+  case's Cartesian potential at the midpoint of the straight edge between the
+  mapped vertices contracted with the chord (`case_potential`) **(proposed)**,
+  which a linear potential gives exactly; along a missing direction the vertex's
+  `A_3`; and the initial `U` a quadrature over the mapped cell: the `3ᴰ`
+  Gauss points of the brick's rule placed in `ζ` and mapped, each weighted
+  by `|𝒥|` there, `Σ w 𝒥 U / Σ w 𝒥`, written as the centre's value plus
+  weighted differences so that a uniform state is its own average bit for
+  bit (`case_cell_average`) **(proposed**; the curved cell's mean,
+  while `V` is the trilinear cell's, `O(h²)` apart). A hook on a layout is
+  `MappedBoundary`, handed the ghost's patch by TreeAMR's `WithPatch`; the
+  potentials' relative hook takes no patch in TreeAMR 0.3.3 and is refused
+  on a layout until AMR-21 **(proposed)**, the absolute one is not. The hooks
+  run at a layout's outer faces since P2 ([The outer
+  boundary](#the-outer-boundary)). The host diagnostics (`outside_l1`,
+  `charge_norms`, `ohm_map`, `cell_profile`, `field_l1`) take positions
+  through the provider too.
 - **The background `𝔅̄`** adds `𝐒_a,i 𝔅̄^i` to a face: divergence-free on
   every mesh, by the areas' sum.
 
@@ -6788,7 +6723,7 @@ then every set copies across them as across a block face (`glue = :copy`),
 which TreeAMR does today for every centering; or kinked (the balls, MP-1's
 disk). There the first kind of [Points and mesh
 elements](#points-and-mesh-elements) is interpolated (`glue =
-:interpolate`), and the second is AMR-16's family:
+:interpolate`), and the second is AMR-16's group of chart components:
 
 | set | kind | on a glued face | beyond a kinked glue |
 |---|---|---|---|
@@ -6796,22 +6731,30 @@ elements](#points-and-mesh-elements) is interpolated (`glue =
 | `W` (cells) — `ρ★, s, Yₑ, uⁱ, Eⁱ`, and on a kinked layout `Bⁱ`, `A_i` | Cartesian | no point there | interpolated, order 2 |
 | `Φ̃` (vertices) | scalar | one number: the patches' mean (TreeAMR's stage A) | interpolated, order 4 |
 | `Mv` (vertices) | Cartesian | from the producer, then the patches' mean | interpolated, order 6 |
-| `A_d` (edges) | circulation | one number through the axis map (AMR-16) | from `W`'s `A_i` |
-| `B_d` (faces), derived | flux | the curl of `A_d` | from `W`'s `Bⁱ` |
-| `F_d`, `EMF_d` (`G = 0`) | flux, circulation | one number through the axis map (AMR-16) | no ghosts |
+| `A_d` (edges) | chart one-form | one number through the glue's map (AMR-16) | from `W`'s `A_i` |
+| `B_d` (faces), derived | chart pair `𝔅_{bc}` | the curl of `A_d` | from `W`'s `Bⁱ` |
+| `F_d`, `EMF_d` (`G = 0`) | chart flux, chart one-form | one number through the glue's map (AMR-16) | no ghosts |
 | `Nν`, `Nτ` (cells) | Cartesian | no point there | interpolated, order 2 |
 | `P`, `X`, the step cache | scratch | — | computed, never exchanged |
 
-- **A family.** Across a glue whose axis map `σ` sends logical axis `e` to
-  `±a`, the circulation along `e` here is `sign(σ[e])` times the
-  circulation along `a` there, and the flux through a face normal to `e`
-  likewise. `A_d`, `EMF_d` and `F_d` (and `Fν_d`) are each a **family** of
-  `D` sets that an axis map permutes, where one set alone does not survive
-  it: between two shells the radial axes exchange with a tangential one,
-  and TreeAMR refuses `A_1` there today (`check_glue_layout`). AMR-16 is
-  that family: its elements on a glued face, the patch corners' lines
-  among them, are unified through the map by the fill and by `unify!`, as
-  the copies of a vertex of `Φ̃` are by TreeAMR's stage A.
+- **A group of chart components.** A glue's map is a signed permutation
+  `P` of the chart axes; across it, a chart component here is the
+  component `P` carries it onto there, with its sign, which TreeAMR's
+  `variable_action` gives (its "Variables and their symmetries", M24): the
+  circulation along `e` is `±` the circulation along `|P(e)|`, a flux
+  through a face normal to `e` likewise, its Cartesian index untouched,
+  and the curl's flux, the pair `𝔅_{bc}`, takes the orientation from its
+  two indices, with no rule of its own. `A_d`, `EMF_d` and `F_d` (and
+  `Fν_d`) each hold one chart component a set, so each is a **group** of
+  `D` sets that a glue's map permutes, where one set alone does not
+  survive it: between two shells the radial axes exchange with a
+  tangential one, and TreeAMR refuses `A_1` there since 0.3.5
+  (`check_glue_layout`, copied or interpolated). AMR-16 is the chart basis
+  and that group, a `RotationPair` of `D` sets: their elements on a glued
+  face, the patch corners' lines among them, are unified through the map
+  by the fill and by `unify!`, as the copies of a vertex of `Φ̃` are by
+  TreeAMR's stage A. On a brick the chart basis is the Cartesian one, and
+  the groups are the sets they are today.
 - **No field is differentiated across a kinked glue for a quantity a flux
   reads.** Two patches' solutions at one point differ by their truncation
   errors, `O(h²)` and not a common smooth function, so a difference taken
@@ -6834,10 +6777,11 @@ elements](#points-and-mesh-elements) is interpolated (`glue =
   exact gradient whatever `ψ` is, and `Φ̃` feeds nothing else.
 - **Why these ghosts come from `W`, and not from TreeAMR.** TreeAMR's glue
   interpolates a set's variables as scalars, which is right for Cartesian
-  components and for nothing else: its design carries no variable map
-  across a glue. An edge family's ghost is a circulation along the target
-  patch's logical axis, and the patch across holds circulations along its
-  own axes. Interpolating them takes `D` stencils on `D` staggered lattices
+  components and for nothing else: a glue is the identity on Cartesian
+  components (0.3.6), and AMR-16's chart components are shared on the
+  glued face, not interpolated beyond it. An edge's ghost is a circulation
+  along the target patch's chart axis, and the patch across holds
+  circulations along its own axes. Interpolating them takes `D` stencils on `D` staggered lattices
   and both maps' Jacobians in the weights (AMR-17), a larger request than
   AMR-16 itself. `W`'s route needs nothing upstream: `W` is interpolated
   already, and the pass that reads it exists already, for `𝔅`. It costs
@@ -6855,7 +6799,15 @@ elements](#points-and-mesh-elements) is interpolated (`glue =
   extrapolate; AMR-18 bounds the value there too, and at width 4, which
   the reconstruction's constant may want **(open, measured when it
   lands)**. Until then the pass below floors such a ghost into the EOS's
-  window. `Φ̃` takes 4 as in its prolongation, `Mv` 6 as in its fill.
+  window. `Φ̃` takes 4 as in its prolongation, `Mv` 6 as in its fill. The
+  orders are the default operators' (`default_ops_U`, `_W`, `_A`, `_Φ`: `glue
+  = 2`, 2, 2 and 4; a set that copies across its glue ignores them, so a
+  brick's and the annulus's runs are unchanged). `U`'s 2 builds its schedule
+  (its ghosts are never filled across a glue: `W`'s are), and `A_d`'s 2 built
+  the edge sets on a ball under TreeAMR 0.3.3 and 0.3.4, whose fill there took
+  each set's variable for itself across a glue that exchanges two axes; since
+  0.3.5 TreeAMR refuses them, and they build again with AMR-16, their ghosts
+  beyond a kinked glue P4's, from `W` **(proposed**, step 27).
 - **`W`'s ghosts are in the target patch's own continuation.** A ghost
   cell of a cube block beyond the cube's face sits where the cube's affine
   map puts it, inside a shell; TreeAMR locates it through the atlas and
@@ -6870,8 +6822,9 @@ elements](#points-and-mesh-elements) is interpolated (`glue =
 **One pass more in the right-hand side** ("The right-hand side"), after
 `W`'s fill and before `P` at the ghost cells: the kernel that writes `B_d`
 on the ghost faces and `A_d` on the ghost edges beyond a kinked glue from
-`W`, and floors `W` there (AMR-18). A block knows from its position in its
-patch which of its faces are such (`kinked_faces`, beside `outer_faces`).
+`W`, and floors `W` there (AMR-18). A block knows which of its faces are such
+(`kinked_faces`, beside `outer_faces`, from the patches of the blocks across them
+and `chart_aligned`; "The mapped patch").
 The stage solve and the reset read `𝔅` at owned cells only, and need
 neither the pass nor `W`'s fill.
 
@@ -6880,7 +6833,7 @@ neither the pass nor `W`'s fill.
 - **The matter's totals** are conserved across a glue to rounding. Both
   patches compute a Riemann flux at a shared face, each from its own cells
   on one side and its interpolated ghosts on the other, and `unify!` on the
-  family `F_d` makes the two one number; what leaves one patch enters the
+  group `F_d` makes the two one number; what leaves one patch enters the
   other. This is the flux correction of ["Conservation at coarse-fine
   faces"](#conservation-at-coarse-fine-faces) at a glue; interpolated
   ghosts alone would conserve nothing there.
@@ -6888,7 +6841,7 @@ neither the pass nor `W`'s fill.
 - **No monopole layer on a glue.** The magnetic flux through a face on a
   glue is the circulation of the edges around it, which are shared and
   hold one number; so the flux out of one patch is the flux into the
-  other, exactly. It is kept by `unify!(du)` on the family `A_d`: the
+  other, exactly. It is kept by `unify!(du)` on the group `A_d`: the
   right-hand side unifies `EMF_d` first, the constrained-transport
   correction at a glue, and what is left, the patches' two values of `ψ`
   at a shared vertex, differs by a gradient, which `unify!(du)` removes.
@@ -6904,11 +6857,37 @@ neither the pass nor `W`'s fill.
 ### The outer boundary
 
 On a ball the only faces that are not glued are the outermost shells' high
-radial faces: the sphere. Every set meets it as it meets a brick's outer
-face ([Boundaries](#boundaries)), its hook mapping each point through the
-atlas: the matter's Dirichlet atmosphere, the potentials' relative or
-absolute hook with both walls prescribed and `wall_rates!`, the neutrinos'
-`NuEscape`.
+radial faces: the sphere; on the annulus, its two circles `r = r₀` and `r = r₁`.
+Every set meets such a face as it meets a brick's outer face
+([Boundaries](#boundaries)), its hook mapping each point through the atlas: the
+matter's Dirichlet atmosphere, the potentials' relative or absolute hook with
+both walls prescribed and `wall_rates!`, the neutrinos' `NuEscape`. *Built*
+(step 26, P2): `outer_faces` and `kinked_faces` on a forest of patches ("The
+mapped patch", what a layout's forest runs on), and the hooks of a case on a
+layout (`MappedBoundary`, `case_boundary`) at the annulus's circles. A ghost
+beyond a curved face is TreeAMR's logical position on the block's own patch,
+past the wall, where the patch's map continues (TreeMultiPatch defines every map
+past its box; on the annulus `r = r₀ + r′ ξ₂` below `r₀` while `r > 0`); the hook
+maps it there and calls the case. A prescribed wall's rate is the case's at the
+wall's physical position through the geometry provider. The vertex metric's
+`boundary` provider is called at the mapped position too (`metric_boundary`).
+On an open affine patch all of it is the brick's bit for bit (a test).
+
+- **A potential that moves waits for AMR-21.** The relative hook, which every
+  case whose potential depends on `t` takes, has no form on a layout in TreeAMR
+  0.3.3 and is refused there; a case on a layout with an outer face runs with a
+  static potential, the absolute hook, or is refused at its first fill, naming
+  AMR-21. The annulus's tests declare their potentials static: a uniform field
+  with a flow along it, the plane waves with no field, the rotor (whose field is
+  the background). The field waves, whose potentials move, wait.
+- **The walls are Dirichlet, both of them** **(proposed**, step 26): the
+  annulus's inner circle is an outer face under the case's hooks as the outer
+  one is, not a solid wall. TreeMultiPatch's `reflecting` face kind at `r₀` would
+  mirror each variable with a fixed parity, which is right for a logical
+  component (`A_d`, `F_d`) and for a scalar but not for a Cartesian vector on a
+  curved wall: the reflection across a circle turns `S_i`, `uⁱ` and `Eⁱ` by the
+  wall's normal, which changes along it. A solid curved wall needs a variable map
+  at a reflecting face, as AMR-17 is one across a glue; nothing asks for it.
 
 - **The sphere is far away.** TreeGH puts it where it is causally
   disconnected from the extraction, `L ≥ T + R_ext`, and nothing of the
@@ -6923,8 +6902,8 @@ absolute hook with both walls prescribed and `wall_rates!`, the neutrinos'
   extensions"); on a ball it sits where only atmosphere is, and a cubic
   extrapolation along the radial axis closes it **(open)**.
 - **The neutrinos.** M0's rays are radial from the case's centre and its
-  closure is pointwise, so nothing in it changes; `Fν_d` is a family like
-  `F_d`. In the thirteen-patch ball's outer shells a radial face is a piece
+  closure is pointwise, so nothing in it changes; `Fν_d` is a group of
+  chart components like `F_d`. In the thirteen-patch ball's outer shells a radial face is a piece
   of a sphere, and the luminosity through it a sum over one layer of
   faces. The optical depth's sweep reads its neighbours across a glue from
   `Nτ`'s interpolated ghosts, with the distance between two centres from
@@ -6960,17 +6939,36 @@ TreeMultiPatch's balls reduced by mirrors and turns about `z` (TreeAMR's
 They follow from the two kinds, **after the full ball** **(proposed)**:
 today every forest of this package is a brick without reflecting faces.
 
-- **A Cartesian set** declares a parity per mirror label, the physical
-  axis: the matter's vectors and `𝔈` polar, `Φ̃` a scalar, `Mv`'s `β^i`,
-  `γ_ij` and `K_ij` as their tensors' components; and a `rotation` or
-  `halfturn` map, a signed permutation of its Cartesian components.
-- **A family** needs neither: a mirror face reverses one logical axis and a
-  turned entry permutes two, and the family's rule — component `e` goes to
-  `sign(σ[e])` times component `|σ[e]|` — is the whole of it. This is the
-  quarter turn's `A_x ↔ A_y`, which a single set cannot say (TreeAMR's "a
-  set asymmetric in a turn's plane across a turned entry"); a brick's
-  `RotationPair` is the same idea for two sets.
-- `𝔅`, an axial vector, is derived and declares nothing.
+A set declares its variables as tensor components (TreeAMR 0.3.6,
+"Variables and their symmetries"), and TreeAMR derives from them what
+each mirror and turn does; no set declares a `parity`, `rotation` or
+`halfturn` by hand.
+
+- **A Cartesian set**, every one a schedule is built for — `U`, `W`, `Φ̃`,
+  `Mv`, `Nν` and `Nτ` — declares them today (`set_components` in
+  `src/fieldsets.jl`): the matter's `S_i` and `𝔈^i` and `W`'s `uⁱ` and `Eⁱ`
+  as vectors, `D`, `τ`, `Φ̃`, the entropies, `Yₑ` and the neutrinos'
+  densities and depths as scalars, `Mv`'s `α`, `β^i`, `γ_ij` and `K_ij` as
+  their tensors' components, in the Cartesian basis. On a forest without
+  mirrors or turns, every forest of this package today, the derived
+  declarations change no number (`bin/bitwise_compare.jl`); on one with
+  them, each set's are the keywords a downstream writes by hand
+  (`test/tensor_components_tests.jl`). The scratch sets no schedule is
+  built for — `P`, `X`, the step cache and the work sets — declare
+  nothing yet: TreeAMR builds no set without a parity on a forest with a
+  mirror, so they declare theirs with the reduced balls.
+- **A group of chart components** (AMR-16): a mirror face reverses one
+  chart axis and a turned entry permutes two, and the rule that carries
+  them across a glue carries them across these too. This is the quarter
+  turn's `A_x ↔ A_y`, which a single set cannot say (TreeAMR's "a set
+  asymmetric in a turn's plane across a turned entry"); a brick's
+  `RotationPair` is the group of two. This part of AMR-16 may land after
+  the rest. Until AMR-16 the staggered sets — `A_d`, `F_d`, `EMF_d` and
+  `Fν_d` — declare nothing: a Cartesian declaration of a chart
+  component would be false on a patch whose chart axes are not the
+  Cartesian ones.
+- `𝔅`, an axial vector, is the antisymmetric pair `𝔅_{bc}`, derived, and
+  declares nothing.
 
 ### Every patch: ranks, devices and checkpoints
 
@@ -6979,8 +6977,8 @@ today every forest of this package is a brick without reflecting faces.
   global is unchanged, and every block a rank holds carries every set.
 - **Devices.** The geometry provider runs in the kernels; `kinked_faces`
   is uploaded with `outer_faces`. Nothing else is new.
-- **Checkpoints** are those of [Common to both
-  designs](#common-to-both-designs): every set on every block.
+- **Checkpoints** are those of [On a forest of
+  patches](#on-a-forest-of-patches): every set on every block.
 
 ### Every patch: what it costs
 
@@ -7002,27 +7000,134 @@ Predicted, not measured:
 
 ### Every patch: the ladder
 
-What a plan would build and claim, in order. Each rung is a claim of
+What `PLAN.md` builds and claims, in order. Each rung is a claim of
 equality with something already validated, or a measurement that decides
 an **(open)** above.
 
-- **P0, the provider changes nothing.** With `layout = nothing` every case
-  of the suite is today's bit for bit; a brick under an affine layout is
-  the brick.
+- **P0, the provider changes nothing.** *(Done, step 23.)* With `layout =
+  nothing` every case of the suite is today's bit for bit; a brick under an
+  affine layout is the brick. Measured: `bin/bitwise_compare.jl` holds the
+  branch to `main` before it (6c692ba) on one case of each kind — Balsara 1
+  in 1D, the rotor in 2D, the Cowling star on two levels with the vertex
+  metric, the star with M0's neutrinos and their optical depth — `du` after
+  one right-hand side and the state after 3–5 steps equal to the bit, and
+  a right-hand side allocating the same bytes as before (the vertex
+  metric's 1008 bytes more since P1a, whose provider carries the blocks'
+  corners to every launch: 4362304 against 4361296). A brick under a
+  one-patch affine atlas of the tests' own (`test/helpers/affine_box.jl`,
+  each face glued to its opposite) has the brick's `du`, `Δt`, totals and
+  run bit for bit in 2D (the field loop, whose origin is not zero) and 3D
+  (in flat spacetime in linear coordinates, with a lapse, a shift and a
+  non-diagonal `γ_ij`), at one and four threads; in a
+  Kerr-Schild metric, which depends on position, every copy's tendency
+  before `unify!(du)`. Two things measured there are TreeAMR's: where a
+  point's copies across the wrap differ (a metric that is not periodic), its
+  corner of `2ᴰ` copies takes another copy as the primary across a
+  self-glued patch than across a periodic brick; and the ghosts beyond
+  three glued faces at once are left unfilled (AMR-20), which only the
+  vertex metric's corner cells read. The suite, 39026 tests, passes whole at
+  one and four threads, with bounds checks and from a clean checkout
+  (HISTORY.md, "The test suite").
 - **P1, the mapped scheme on one patch.** A brick under a smooth map of the
   test's own (a wavy mesh), in 2D and 3D: a uniform state with a uniform
   field stays to rounding, and, as the negative control, not with the
   analytic frame; `∇·𝔅` to rounding; the electromagnetic and Alfvén waves
   and the resistive tube converge at the brick's orders against the
   brick's solutions; the totals to rounding. Needs nothing upstream.
+  *(Done: the cells, step 24, P1a; the fields, step 25, P1b.)* With `B
+  = 0`, on `test/helpers/wavy_box.jl`'s periodic brick under `x = o + L(u +
+  ε Π sin(2π m_e u_e))`, `m = (1, 2, 1)`, `ε = 0.04`: a uniform flow in
+  flat spacetime in linear coordinates (`α = 0.8`, `|β| = 0.27`, a
+  non-diagonal `γ_ij`; `test/helpers/linear_minkowski.jl`) changes its cell
+  variables by 6.7e−16 (2D) and 0 (3D) to `t = 1/4`, while with
+  `patch_frame`'s areas and volumes at the centres it drifts 1.5e−2 and
+  2.0e−2; with a uniform field through it the cells change by 1.9e−16 and
+  1.8e−16 and `∇·𝔅` stays below 6.5e−16, so the shift's terms (the edge
+  frame's `β^a`, the gauge's `β^a A_a`, the light cones' `βⁱnᵢ`) keep a
+  uniform state; the entropy and sound waves (`:none`,
+  along the diagonal) converge at 1.79, 2.64 and 2.20, 2.23 on 16²–64² (the
+  brick's 2.88, 2.92 and 2.33, 2.14) and at 2.12 and 2.05 from 16³ to 32³
+  (the brick's 2.91, 2.43); the totals to 0.02–0.33 ulp a step; `ε = 0`
+  through the mapped arithmetic is the brick bit for bit; the vertex
+  metric's gradient converges towards fourth order (3.17, 3.75).
+  `test/mapped_cells_tests.jl`; the measurements in [HISTORY.md, "Multi-patch
+  domains"](HISTORY.md#multi-patch-domains). `bin/bitwise_compare.jl` still
+  holds every case to `main` (6c692ba) bit for bit, a right-hand side
+  allocating the same bytes as at P1a; the suite, 47980 tests,
+  passes whole at one and four threads, with bounds checks and from a clean
+  checkout (HISTORY.md, "The test suite").
 - **P2, the annulus.** The same on `PolarAnnulus`, whose glue copies: a
   wave around the ring, the rotor off-centre, with a wall and an outer
-  hook on a curved face. Needs nothing upstream.
+  hook on a curved face. Needs nothing upstream. *(Done, step 26.)* On
+  `PolarAnnulus(1, 2, (4, 2))` under `glue = :copy`, its circles outer faces
+  under the case's hooks (both Dirichlet, the potentials' walls prescribed,
+  "The outer boundary"): every set builds and every state stays unified; the map
+  holds beyond the walls (every stored cell's areas close it to 1.6e−16, its
+  volume positive, at `r` from 0.84 to 2.16), and a glued face has one area from
+  both sides (6.1e−17). A brick under an open one-patch affine atlas with the
+  rotor's hooks is the brick's run bit for bit. A uniform state with a uniform
+  field and a flow along it, entering and leaving through both circles, changes
+  by 7.2e−16 of its largest value in 25 steps, its faces' `𝔅` by 2.0e−16, `∇·𝔅`
+  below 3.8e−16, the totals by 2.0e−16 of their scales. The copies of a glued face's flux and of
+  a glued edge's electromotive force agree to 1.7e−16 before the unify, and after
+  it the cells' total rate is the flux through the circles to 6.5e−15 of the
+  largest flux: every glued face cancels. A plane wave across the ring (`k =
+  (π/2)(1, 1)`, `:none`) converges at the brick's order: the entropy wave at
+  2.58, 2.38 (the brick 2.91, 2.78), the sound wave at 2.01, 1.97 (2.14, 2.04),
+  on 512 to 8192 cells. The rotor, twice its size, centred on a glue at `r =
+  3/2`, runs to `t = 1/5` (41 steps, no reset, `∇·𝔅` below 2.1e−16), its
+  density within 11% of the brick's at a similar spacing. The field waves, whose
+  potentials move, wait for AMR-21. `test/annulus_tests.jl`; the measurements in
+  [HISTORY.md, "Multi-patch domains"](HISTORY.md#multi-patch-domains).
+  `bin/bitwise_compare.jl` still holds every case to `main` (6c692ba) bit for bit, a
+  right-hand side allocating the same bytes as at P1b; the suite, 103637 tests, passes
+  whole at one and four threads, with bounds checks and from a clean checkout
+  (HISTORY.md, "The test suite").
 - **P3, the cube is the brick.** On a ball with an analytic metric, a
   block of the cube whose stencils reach no glue has the `du` of the brick
   `[−Lc, Lc]³` of `n³` roots bit for bit, at one and four threads and on a
   device (where `s₀ h` is the brick's spacing to the bit: `Lc` and `n`
-  powers of two).
+  powers of two). TreeAMR 0.3.3 and 0.3.4 build every set of this package
+  on the seven-patch ball under `glue = :interpolate` (`:copy` is refused
+  at the patch corners), the staggered sets and the flux sets' unify
+  schedules included, with numbers at a glue that exchanges two axes that
+  are wrong, each set's variable taken for itself there; P3 claims nothing
+  at a glue. **Since TreeAMR 0.3.5 the ball's staggered sets are refused**
+  (an edge or a face set across a glue that exchanges its axes), so the
+  claims below hold under 0.3.3 and 0.3.4 and are made again with AMR-16,
+  in step 28; until then the test asserts the refusal, marked AMR-16
+  **(proposed)**. *(Done under TreeAMR 0.3.3, step 27.)* On
+  `SevenPatchBall(1, 4, (4, 1))`, `N = 8` (the cube's 64 blocks of `8³` cells
+  and 96 in the shells), every set under `glue = :interpolate` at the default
+  operators' glue orders, `:ppm`, a smooth state with every variable varying, a
+  static potential and a background field, in Kerr-Schild (`M = 1/4`, `a =
+  0.15`) translated off the ball to `(6, 1, 1/2)`: the cube's corners and
+  spacings are the brick's `[−1, 1]³` of `4³` roots to the bit, and so is its
+  initial state; the 8 blocks of the cube whose stencils reach no glue (its
+  inner `2³`, the cube blocks with no kinked face) have the brick's `du` bit
+  for bit, at one and four threads, and every point at least 3 cells from the
+  cube's faces does (the deepest that differs 2.5 cells in); after one step of
+  `Δt = 1/256` every point at least 9 cells in (the deepest that differs 8.5
+  cells in, so not all of the 8 blocks; the claim per point **(proposed)**); every ghost of the ball is written,
+  the cube's corners beyond three glued faces included, and every state is
+  unified. On a device the claim is to the device's rounding (`test/device_tests.jl`):
+  the cube's kernels and the brick's are compiled apart and contract into other `fma`s
+  ("Precision and devices"), so in each set they differ by no more than the brick's
+  device run differs from its host run, in the 8 blocks and at every point at least 3
+  cells in, and after one step at every point at least 9 cells in; with the contraction
+  switched off the device's numbers are the CPU's claims bit for bit. `test/cube_brick.jl`,
+  `test/cube_brick_tests.jl`; the measurements in [HISTORY.md, "Multi-patch
+  domains"](HISTORY.md#multi-patch-domains). `bin/bitwise_compare.jl` still
+  holds every case to `main` (6c692ba) bit for bit; the suite, 103660 tests,
+  passes whole at one and four threads, with bounds checks and from a clean
+  checkout (HISTORY.md, "The test suite"). Under TreeAMR 0.3.6 (step 27a)
+  `test/cube_brick_tests.jl` and `test/device_tests.jl` assert that the ball
+  is refused at its first edge set, `A_1` across the glue of patches 2 and 4,
+  an `ArgumentError` naming a set staggered by axis across a glue that
+  exchanges two axes; `test/cube_brick.jl` keeps the case, the problems and
+  the comparison for step 28. The suite, 103770 tests, passes whole at one and
+  four threads and with bounds checks, from a clean checkout (HISTORY.md, "The
+  test suite").
 - **P4, a kinked glue in 2D**, on MP-1's disk: a square in four shells.
   The waves and a vortex through a glue and through a patch corner
   converge at second order in L1 and in L∞; the totals and the flux
@@ -7030,7 +7135,8 @@ an **(open)** above.
   pulse through a corner for many crossings, for the gauge's stability
   there ([Known risks](#known-risks)); the charge layer; the rotor and a
   blast through a corner, for the bounded interpolation; the mean of the
-  two fluxes against the lowest patch's. Needs AMR-16.
+  two fluxes against the lowest patch's. Needs AMR-16, and with it P3's
+  claims are made again on the ball, the staggered sets as AMR-16's groups.
 - **P5, the balls.** The spherical blast through the cube's faces and the
   shells' corners; the Cowling star in the cube with its atmosphere at
   rest in the shells; the magnetized star, its dipole reaching into the
@@ -7141,6 +7247,23 @@ it names has the reasons.
   forgets fails `test/unified_tests.jl`'s kind of check, `isunified` ("Every
   state is unified").
 - **Masks branch, never multiply**, because `0·NaN = NaN`.
+- **A kernel asks the geometry provider for a position**: it takes `(geom, patches)` beside
+  `origins` and `spacings` and calls `point_position`, never `point_x` itself, and a
+  volume weight or a rate over the mesh reads `geometry_spacing`, not TreeAMR's
+  `spacing`, which is logical on a forest of patches ("The mapped patch").
+- **A mapped kernel branches on `brick_block`**: the brick's arithmetic where it is
+  `true` (the brick, an affine patch), the mapped numbers otherwise, so that P0 stays
+  bit for bit; a volume integral over the cells goes through `cell_weighted` (`Σ V
+  hᴰ`), and a quantity that sums cell values times `hᴰ` in a kernel multiplies by
+  `cell_volume` ("The mapped patch"). A kernel that reads a cell's field takes
+  `cell_field` of `cell_𝔅`, never `cell_𝔅` alone, and a new argument the brick does
+  not read is passed as `nothing` on `Cartesian`, so that its launch allocates what it
+  did ("The scheme on a mapped patch").
+- **A layout's unglued face is an outer face.** A case on a layout that is not
+  periodic gets the case's hooks there, which map TreeAMR's logical position through
+  the atlas on the ghost's patch; a layout's forest with such a face and no hooks is
+  refused. A potential that moves has no hook on a layout until AMR-21 (refused at the
+  first fill), so a case there declares its potential static ("The outer boundary").
 - **An adapter is a snapshot of its producer's prepared state.** The
   `(ρ, S_i, S_ij)` that TreeGH's RHS and ADM monitor read, and the metric
   this package's recovery, RHS and stage solve read, come from a `prepare!`
@@ -7184,6 +7307,12 @@ it names has the reasons.
   prepared from the state at every chunk boundary (`resume_neutrinos!`,
   which makes a restart exact), and a monitor between steps reads `P` and
   never refreshes it ("Neutrinos", "Field sets and interface").
+- **A set's variables are declared as tensor components, or not at all.** A
+  Cartesian set that a schedule is built for passes `components =
+  set_components(…)`, a slot added to it a component there; a staggered set
+  passes none until AMR-16, and no set writes `parity`, `rotation` or
+  `halfturn` by hand ([Every patch: symmetric
+  balls](#every-patch-symmetric-balls)).
 
 ## Tests
 
@@ -7194,12 +7323,25 @@ finest curved runs, the 1000-step uniform flows, the vertex metric's and
 the magnetized star's convergence studies); `threaded` also the
 `@serial_tier` ones (the 1D studies); `mpi` runs `test/mpi_tests.jl` alone. The rules for a new testset are in
 `CLAUDE.md`, "Conventions". At its end the suite prints each file's wall time, longest
-first, and the MPI workload's own (`the MPI workload took …`): the full suite on Symmetry
-has to fit `amddebugq`'s hour three ways side by side, and these say where to cut.
+first, and the MPI workload's own (`the MPI workload took …`), which say where the time
+goes. The full suite runs three ways side by side in two hours, in Symmetry's `amdq` or
+Trillium's `compute` (`jobs/full-suite.toml`): every full-tier study is kept, and cutting
+the suite's time is left for a later clean-up of the tests ([HISTORY.md, "The test
+suite"](HISTORY.md#the-test-suite)). On GitHub the quick tier at one thread takes about 34 minutes of its
+cell's 60 on a fast runner and 55 on a slow one, which runs every file 1.6 times as long
+(measured at steps 25 and 26); how it fits on every runner is **(open)**, Erik's: the
+threading test's subprocess and the device tests' CPU stand-in, which GitHub's four vCPUs
+slow most, out of the quick tier, or a longer limit ([HISTORY.md, "Multi-patch
+domains"](HISTORY.md#multi-patch-domains), step 27a).
 
 - `test/prerequisite_tests.jl`: the names the scheme calls, the IMEX
   contract, and a probe per upstream ID still waiting ([Requests still
   waiting](#requests-still-waiting), "Retiring a probe").
+- `test/tensor_components_tests.jl` (step 27a): each Cartesian set's
+  components ([Every patch: symmetric balls](#every-patch-symmetric-balls))
+  give the parity, quarter turn and half turn that the keywords written by
+  hand give, on bricks with mirrors and turns in 1D to 3D; the sets the
+  package builds carry them, and the staggered sets none.
 - `test/precision_tests.jl` (the bridges over `Base`'s gaps at a software
   floating-point type) and `test/units_tests.jl` (the geometric units and
   the density factor to an EOS's).
@@ -7218,6 +7360,49 @@ has to fit `amddebugq`'s hour three ways side by side, and these say where to cu
   `test/multid_runs.jl`).
 - `test/refinement_tests.jl` and `test/refinement_cases_tests.jl` (use
   `multid_runs.jl` and `test/refinement_meshes.jl`).
+- `test/geometry_tests.jl` (step 23, rung P0): the geometry provider's
+  queries, the refusals, and a brick under a one-patch affine atlas against
+  the brick, bit for bit, in 2D and 3D, through a run and the vertex
+  metric (the 3D right-hand side in a shifted metric and the 3D run in the
+  full tier, the 3D kernels in Kerr-Schild and the vertex metric in every
+  tier); its layout, `AffineBox`, is `test/helpers/affine_box.jl`. Layouts
+  that exist only for tests live in `test/helpers/`, written against
+  TreeAMR's atlas interface and TreeMultiPatch's `PatchLayout`; so does the
+  uniform metric with a lapse, a shift and a non-diagonal `γ_ij` that this
+  file and the next two run in, flat spacetime in linear coordinates
+  (`test/helpers/linear_minkowski.jl`; `boost(Minkowski(), v)` is
+  Minkowski's metric again).
+- `test/mapped_cells_tests.jl` (step 24, rung P1a): the mapped geometry
+  (areas closing every cell, volumes tiling the box, a left-handed shell's
+  normals), the brick through the mapped arithmetic, the uniform flow and
+  its negative control, the sound and entropy waves' orders, the vertex
+  metric's gradient, the refusals and the hooks; the 2D testsets in every
+  tier, and the 3D brick and uniform flow and both wave studies in the full
+  tier only; its
+  layout, `WavyBox` (a periodic brick under a smooth displacement, with a
+  `frame = :centre` variant whose areas and volumes are the analytic
+  frame's), is `test/helpers/wavy_box.jl`.
+- `test/mapped_fields_tests.jl` (step 25, rung P1b): the fields' mapped
+  forms against the brick's and the edge frame's identity, a uniform field's
+  faces and cell field, the uniform state with a uniform field and its
+  negative control, the brick through the mapped arithmetic with a field, the
+  EM and Alfvén waves (`oblique_case` along the diagonal, in 3D too) and the
+  resistive tube made periodic against a fine 1D brick run; the 2D uniform
+  state and brick in every tier, the 3D ones and the studies in the full tier.
+- `test/annulus_tests.jl` (step 26, rung P2): the annulus's outer and kinked
+  faces, its geometry beyond the walls and at a glue, an open affine box with the
+  case's hooks against the brick bit for bit, the uniform state with a uniform
+  field through both circles, the hooks at a curved face and the refusals, every
+  glued face's flux and edge's EMF one number and the cells' rate the circles'
+  flux, in every tier; the plane waves across the ring against the brick and the
+  rotor off-centre across a glue in the full tier.
+- `test/cube_brick_tests.jl` (step 27, rung P3): since TreeAMR 0.3.5 the
+  seven-patch ball's refusal at its first edge set, until AMR-16, in every
+  tier, and in `test/device_tests.jl` on a device. Its case, problems and
+  comparison are `test/cube_brick.jl`'s, kept for step 28, which makes step
+  27's claims again (the cube's lattice and initial state the brick's, a
+  right-hand side of the cube against the brick on the blocks whose stencils
+  reach no glue, and the state after one step).
 - `test/unified_tests.jl`: every state unified after every step, the
   prescribed walls following their hook, a regrid's state the fill's, each
   against the right-hand side without the rule ([Every state is
@@ -7341,7 +7526,14 @@ bit-identically to the host; "Precision and devices"):
 - `src/metric.jl`: the `Flat`/`Analytic` providers and `MetricGradient`,
   the one place SpacetimeMetrics' derivative index order is converted
   ("Metric providers");
-- `src/vertex_metric.jl`: `VertexMetricSet(T, forest; boundary)`, which
+- `src/geometry.jl`: the geometry provider, `Cartesian`, `Mapped`, the
+  per-block geometry (`block_geometry`), `check_geometry`, and the queries a
+  kernel asks at a point — on a non-affine patch the mesh's chords, areas and
+  volumes from the mapped vertices, and `J`, `K` from `chart_jacobian` — with
+  `brick_block`, `logical_light_cone`, and the fields' `cell_face_areas`,
+  `cell_geometry`, `face_row_areas`, `cell_field`, `edge_frame` and `point_weight`
+  ("The mapped patch");
+- `src/vertex_metric.jl`: `VertexMetricSet(T, forest; boundary, layout)`, which
   holds `Mv`; `vertex_metric!(vm, adm, t)`, which fills it from any adapter
   in `ADMMetric`'s form and returns `VertexMetric`; `metric_fallbacks`;
   `SampledADM` ("Metric at cells, faces and edges");
@@ -7374,7 +7566,9 @@ bit-identically to the host; "Precision and devices"):
 
 **The scheme on the mesh** (the kernels are written for D = 1, 2, 3):
 - `src/fieldsets.jl`: `mhd_fields`, every set of the table in "Field sets"
-  in D = 1, 2, 3, and the diagnostics set `X`;
+  in D = 1, 2, 3, and the diagnostics set `X`; `set_components`, the
+  Cartesian sets' variables as tensor components ("Every patch: symmetric
+  balls");
 - `src/curl.jl`: `curl_A!`, `𝔅 = curl A + 𝔅̄` on every stored face;
   `cell_𝔅` ("Where the fields live");
 - `src/reconstruction.jl`: PLM, and with `limiter = :ppm`, `:wenoz`,
@@ -7474,6 +7668,9 @@ document's tables:
 - `bin/interface_order.jl`, `bin/gauge_damping.jl`,
   `bin/field_loop_refined.jl`, `bin/ghost_fill.jl`: the refinement tables
   ("Refinement", "Validation ladder");
+- `bin/bitwise_compare.jl`: rung P0's claim against an earlier tree, one
+  case of each kind run on whichever tree the environment loads and the
+  two results compared to the bit ("Every patch: the ladder");
 - `bin/metric_cost.jl`: the pointwise provider's cost ("Metric
   providers");
 - `bin/curved_stationarity.jl`: the `t = 50M` study; `bin/curved_localise.jl`
@@ -9539,12 +9736,9 @@ far say about it.
   gauge that damps a static `χ` (option 3); see "Boundaries", the design
   rule. Every case built so far takes option 1 or has periodic or
   flat-space faces. Likewise the vertex metric's outer boundary for a case
-  without an analytic provider ("Metric at cells, faces and edges"), for
-  which the cube-only design proposes an extrapolation ("The metric at the
-  cube's faces"), and which in the every-patch design sits at the outer
-  sphere ("The outer boundary").
-- **Refinement in the shells** of a multi-patch domain, in the every-patch
-  design: the matter's transfer weighted by the cells' volumes, and from
+  without an analytic provider ("Metric at cells, faces and edges"), which
+  on a ball sits at the outer sphere ("The outer boundary").
+- **Refinement in the shells** of a multi-patch domain: the matter's transfer weighted by the cells' volumes, and from
   TreeAMR a refinement boundary at a kinked glue ("Refinement on a ball").
 - **For a hole that forms in a collapse**, with no analytic solution
   inside: a field-only interior — paste or damp `𝔈` and `A` inside, and
@@ -9561,17 +9755,8 @@ far say about it.
 One is open, in the [Neutrinos](#neutrinos) section:
 - **A moving centre** for M0's closure, for when a binary is built.
 
-And these, in [Multi-patch domains](#multi-patch-domains-proposed), beside
-what that section asks Erik to decide. In the cube-only design:
-- **A zero-gradient cut face** for a restricted set, for matter that
-  should leave the cube without the atmosphere's Dirichlet data ("The
-  cube's faces").
-- **Whether the extrapolated metric is smooth enough** at the cube's
-  faces, which rung M2 measures ("The metric at the cube's faces").
-- **The quarter turn** for the staggered potentials on a reduced ball
-  ("Cube only: symmetric balls").
-
-In the every-patch design:
+And these, in [Multi-patch domains](#multi-patch-domains), beside AMR-16's
+details, which wait for TreeAMR:
 - **Stored or evaluated geometry**: the areas and chords from the map in
   every kernel, or kept in sets ("The mapped patch").
 - **The order through a kinked glue**, and whether a shared face takes
@@ -9606,9 +9791,8 @@ short is under [Known risks](#known-risks), and what is not built under
   - The potentials need a boundary where no exact `A` exists.
 
   See "Validation ladder" 3 and "The interior".
-- **The gauge at a patch corner** of a multi-patch domain, in the
-  every-patch design (designed, not built: [Multi-patch: every
-  patch](#multi-patch-every-patch-proposed)). `A` and `Φ̃`
+- **The gauge at a patch corner** of a multi-patch domain (designed, not
+  built: [Multi-patch: every patch](#multi-patch-every-patch)). `A` and `Φ̃`
   carry a wave at the speed of light, the generalized Lorenz gauge's, with
   the damping `ξ` and no dissipation of their own. Where three patches
   meet, TreeAMR's prototype of a wave equation across kinked glues found

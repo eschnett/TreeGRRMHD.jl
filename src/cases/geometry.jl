@@ -127,9 +127,15 @@ measures the scheme's order across both directions at once: the curl, the
 EMF along `z` with both transverse reconstructions, and the fluxes in both
 directions (rung 2a, step 7). The background `𝔅̄` and the guide field turn
 with the rest.
+
+With three positive integers, `direction = (a, b, c)`, the same in three dimensions
+(added in step 25): the box `[0, L|d|/a] × [0, L|d|/b] × [0, L|d|/c]`, one period along
+each axis, `roots · lcm(a, b, c)/a` … root blocks along each, every vector of the 1D
+solution turned into the frame `n = d/|d|`, `p = ẑ × n/|ẑ × n|`, `q = n × p`.
 """
 function oblique_case(c::MHDCase{T,1}; direction=(1, 1), N::Integer, roots::Integer=1) where {T}
     all(c.periodic) || throw(ArgumentError("an oblique case needs a periodic 1D case."))
+    length(direction) == 3 && return oblique_case3(c, direction, roots)
     a, b = direction
     (a > 0 && b > 0) || throw(ArgumentError("direction must be two positive integers, got $direction."))
     L = c.extents[1][2] - c.extents[1][1]
@@ -142,4 +148,57 @@ function oblique_case(c::MHDCase{T,1}; direction=(1, 1), N::Integer, roots::Inte
                    extents=((zero(T), L * nn / a), (zero(T), L * nn / b)),
                    roots=(roots * b, roots * a), static_potential=c.static_potential,
                    gauge_damping=c.gauge_damping)
+end
+
+"""
+    Oblique3Fields(fields, frame)
+    Oblique3Potential(potential, frame)
+
+A one-dimensional case's `fields` and `potential` turned in three dimensions so that its
+`x` axis points along the unit vector `n`, `frame = (n, p, q)` a right-handed
+orthonormal frame: evaluated at `n·x`, every vector `w` of the 1D solution turned to `w₁ n
++ w₂ p + w₃ q` (`oblique_case` with three directions; added in step 25).
+"""
+struct Oblique3Fields{F,T}
+    f::F
+    frame::NTuple{3,SVector{3,T}}
+end
+struct Oblique3Potential{F,T}
+    f::F
+    frame::NTuple{3,SVector{3,T}}
+end
+@inline oblique3_turn(fr, w::SVector{3}) = w[1] * fr[1] + w[2] * fr[2] + w[3] * fr[3]
+@inline function (o::Oblique3Fields)(x::SVector{3,T}, t) where {T}
+    ρ, v, s, Yₑ, E, B = o.f(SVector(sum(o.frame[1] .* x), zero(T), zero(T)), t)
+    fr = o.frame
+    return ρ, oblique3_turn(fr, v), s, Yₑ, oblique3_turn(fr, E), oblique3_turn(fr, B)
+end
+@inline function (o::Oblique3Potential)(x::SVector{3,T}, t) where {T}
+    A, Φ̃ = o.f(SVector(sum(o.frame[1] .* x), zero(T), zero(T)), t)
+    return oblique3_turn(o.frame, A), Φ̃
+end
+
+# `oblique_case` along `direction = (a, b, c)`, positive integers: the box `[0, L|d|/a] ×
+# [0, L|d|/b] × [0, L|d|/c]`, one period along each axis, `roots · lcm/a` … root blocks
+# along each (square cells), the frame `n = d/|d|`, `p = ẑ × n/|ẑ × n|`, `q = n × p`.
+function oblique_case3(c::MHDCase{T,1}, direction, roots::Integer) where {T}
+    all(>(0), direction) || throw(ArgumentError(
+        "direction must be three positive integers, got $direction."))
+    L = c.extents[1][2] - c.extents[1][1]
+    d = SVector{3,T}(direction...)
+    nd = sqrt(sum(d .* d))
+    n = d / nd
+    p = SVector(-n[2], n[1], zero(T))
+    p = p / sqrt(sum(p .* p))
+    q = SVector(n[2] * p[3] - n[3] * p[2], n[3] * p[1] - n[1] * p[3],
+                n[1] * p[2] - n[2] * p[1])
+    fr = (n, p, q)
+    l = lcm(direction...)
+    return MHDCase(T, Val(3); fields=Oblique3Fields(c.fields, fr),
+                   potential=Oblique3Potential(c.potential, fr), eos=c.eos, opts=c.opts,
+                   proj=c.proj, pol=c.pol, model=c.model, provider=c.provider,
+                   𝔅̄=oblique3_turn(fr, c.𝔅̄), periodic=(true, true, true),
+                   extents=ntuple(e -> (zero(T), L * nd / direction[e]), Val(3)),
+                   roots=ntuple(e -> roots * (l ÷ direction[e]), Val(3)),
+                   static_potential=c.static_potential, gauge_damping=c.gauge_damping)
 end

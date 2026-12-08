@@ -12,9 +12,10 @@ SpacetimeMetrics = "77e61b41-605e-43a6-b70f-04b7dcd1f572"
 StaticArrays = "90137ffa-7385-5640-81b9-e52037218182"
 TreeAMR = "91bc416d-811c-44c1-9bc4-b9c8bbdbbd08"
 TreeIOHDF5 = "49af10b2-b28a-4989-bafa-527ac30d3246"
+TreeMultiPatch = "7cd1219e-1b18-4d4d-a931-ceef91256e6d"
 
-# IMEXRungeKutta is not in the General registry, so a clean clone finds it
-# here, from its remote and never from a sibling checkout; TreeAMR,
+# IMEXRungeKutta and TreeMultiPatch are not in the General registry, so a clean clone
+# finds them here, from its remote and never from a sibling checkout; TreeAMR,
 # SpacetimeMetrics and EntropyEOS are, and need no entry. `[sources]` is a
 # 1.11 feature, below the Julia floor (1.13; see "Julia version" in
 # `CODE.md`). IMEXRungeKutta 1.4 is the release the plan's steps 4a–4c ended
@@ -26,11 +27,12 @@ TreeIOHDF5 = "49af10b2-b28a-4989-bafa-527ac30d3246"
 # (EOS-15), with which the recovery skips level 1 in the atmosphere
 # ("Upstream prerequisites" in `CODE.md`). Since step 16 the neutrino rates read the
 # composition on the device (EOS-12, in 2.4.0), with O'Connor–Ott LS220's `μ̂` and `μ_ν`
-# right since 2.4.1. TreeAMR 0.3.3 is the first release with `isunified` and
-# `unified_deviation`, which check that every stored state is unified ("Every state is
-# unified" in `CODE.md`).
+# right since 2.4.1. TreeAMR 0.3.6 is the first release whose field sets take their
+# variables as tensor components (M24), as every Cartesian set here declares them ("Every
+# patch: symmetric balls" in `CODE.md`); TreeIOHDF5 0.2.5 is the first to admit it.
 [sources]
 IMEXRungeKutta = {rev = "main", url = "https://github.com/eschnett/IMEXRungeKutta.jl"}
+TreeMultiPatch = {rev = "main", url = "https://github.com/eschnett/TreeMultiPatch.jl"}
 
 [compat]
 Adapt = "4"
@@ -39,6 +41,7 @@ IMEXRungeKutta = "1.4"
 KernelAbstractions = "0.9.42"
 SpacetimeMetrics = "1.7"
 StaticArrays = "1"
-TreeAMR = "0.3.3"
+TreeAMR = "0.3.6"
 TreeIOHDF5 = "0.2"
+TreeMultiPatch = "0.1.2"
 julia = "1.13"

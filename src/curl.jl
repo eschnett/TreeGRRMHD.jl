@@ -46,7 +46,8 @@
     return (hi - lo) / h
 end
 
-@kernel function curl_kernel!(Bd, @Const(Aa), @Const(Ab), @Const(spacings), 𝔅̄d, ::Val{D},
+@kernel function curl_kernel!(Bd, @Const(Aa), @Const(Ab), @Const(origins), @Const(spacings),
+                              geom, patches, 𝔅̄, ::Val{D},
                               ::Val{d}, ::Val{GB}, ::Val{GAa}, ::Val{GAb}) where {D,d,GB,GAa,GAb}
     I = @index(Global, NTuple)                       # stored: `stored = true`
     b = I[D + 1]
@@ -55,31 +56,62 @@ end
     h = @inbounds spacings[b]
     a_ = mod1(d + 1, 3)
     b_ = mod1(d + 2, 3)
-    # 𝔅ᵈ = ∂_a A_b − ∂_b A_a + 𝔅̄ᵈ.
-    @inbounds Bd[s..., 1, b] = (edge_derivative(Ab, n, b, Val(a_), Val(GAb), h) -
-                                edge_derivative(Aa, n, b, Val(b_), Val(GAa), h)) + 𝔅̄d
+    curl = edge_derivative(Ab, n, b, Val(a_), Val(GAb), h) -
+           edge_derivative(Aa, n, b, Val(b_), Val(GAa), h)
+    # 𝔅ᵈ = ∂_a A_b − ∂_b A_a + 𝔅̄ᵈ; on a non-affine patch (step 25) the curl of the
+    # circulations is the flux through the face in the patch's orientation, and the
+    # background adds its flux `𝐒_d · 𝔅̄` through the face's vector area; a zero background
+    # comes as its `d` component alone, and adds that.
+    if brick_block(geom, patches, b) || 𝔅̄ isa Number
+        @inbounds Bd[s..., 1, b] = curl + background(𝔅̄, Val(d))
+    else
+        S = face_area(geom, patches, @inbounds(origins[b]), h, n, Val(d), b)
+        @inbounds Bd[s..., 1, b] = curl + sum(S .* 𝔅̄)
+    end
 end
 
 """
-    curl_A!(f::MHDFields, 𝔅̄, spacings; workgroupsize = nothing)
+    curl_A!(f::MHDFields, 𝔅̄, spacings, geom = Cartesian(), patches = nothing;
+            origins = nothing, workgroupsize = nothing)
 
 `𝔅ᵈ = [dij] ∂ᵢ A_j + 𝔅̄ᵈ` on every **stored** face of `f.B[d]`, `d = 1:3`,
 from the ghost-filled `f.A` (the shared planes and the ghosts included), with
 the constant densitized background `𝔅̄::SVector{3}` (see the top of
-`src/curl.jl`). `spacings` is the per-block spacing on the sets' backend; `workgroupsize`
-is the problem's ([`MHDProblem`](@ref)).
+`src/curl.jl`). `spacings` is the per-block spacing on the sets' backend, `geom` and
+`patches` the problem's geometry provider and per-block patches (step 23), `origins`
+its per-block corners, which a layout's forest needs (on a non-affine patch, step 25,
+the background adds its flux `𝐒_d · 𝔅̄` through each face's vector area; the curl of the
+circulations involves no map), `workgroupsize` the problem's ([`MHDProblem`](@ref)).
 """
-function curl_A!(f::MHDFields{D}, 𝔅̄::SVector{3}, spacings; workgroupsize=nothing) where {D}
+function curl_A!(f::MHDFields{D}, 𝔅̄::SVector{3}, spacings, geom=Cartesian(),
+                 patches=nothing; origins=nothing,
+                 workgroupsize=nothing) where {D}
+    geom isa Cartesian || origins !== nothing || throw(ArgumentError(
+        "curl_A! on a layout's forest needs the problem's `origins`: the background's " *
+        "flux through a face is its vector area's (CODE.md, \"The scheme on a mapped " *
+        "patch\")"))
+    # The brick reads no corner: `nothing` keeps its launch what it was before step 25.
+    o = geom isa Cartesian ? nothing : origins
+    # The background's `d` component alone where no face reads its area: on a brick, as
+    # before step 25, and for a zero background, whose flux is zero through every face.
+    scalar = geom isa Cartesian || iszero(𝔅̄)
     ntuple(Val(3)) do d
         a, b = mod1(d + 1, 3), mod1(d + 2, 3)
         Bd = f.B[d]
-        map_blocks!(curl_kernel!, Bd, Bd.work, f.A[a].work, f.A[b].work, spacings, 𝔅̄[d],
+        map_blocks!(curl_kernel!, Bd, Bd.work, f.A[a].work, f.A[b].work, o, spacings, geom,
+                    patches, scalar ? 𝔅̄[d] : 𝔅̄,
                     Val(D), Val(d), Val(Bd.G), Val(f.A[a].G), Val(f.A[b].G); stored=true,
                     workgroupsize)
         nothing
     end
     return f
 end
+
+# The background's `d` component: the brick's launch hands the kernel `𝔅̄ᵈ` alone, as
+# before step 25, and so does a layout's with a zero background; otherwise a layout's
+# hands the whole vector.
+@inline background(𝔅̄d::Number, ::Val{d}) where {d} = 𝔅̄d
+@inline background(𝔅̄::SVector{3}, ::Val{d}) where {d} = @inbounds 𝔅̄[d]
 
 """
     cell_𝔅(B, n, b, GB, ::Val{D}) -> SVector{3}

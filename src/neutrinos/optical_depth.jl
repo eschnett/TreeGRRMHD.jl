@@ -124,7 +124,8 @@ end
 # largest relative change among the six. A change from or to zero that is
 # not zero counts as infinite, so that a sweep converges only once every τ
 # is fixed.
-@kernel function sweep_kernel!(Sw, @Const(Tw), @Const(Pw), @Const(spacings), ::Val{D},
+@kernel function sweep_kernel!(Sw, @Const(Tw), @Const(Pw), @Const(spacings), geom, patches,
+                               ::Val{D},
                                ::Val{GT}, ::Val{GP}, ::Val{GS}) where {D,GT,GP,GS}
     I = @index(Global, NTuple)
     b = I[D + 1]
@@ -171,7 +172,8 @@ end
 end
 
 """
-    OpticalDepth(T = Float64, forest; backend = CPU(), ops, workgroupsize = nothing)
+    OpticalDepth(T = Float64, forest; backend = CPU(), ops, workgroupsize = nothing,
+                 layout = nothing)
 
 The neutrino optical depth on `forest` ("Neutrinos", "The optical depth" in
 `CODE.md`): the set `Nτ` (τ⁰, τ¹, κ⁰, κ¹ of ν_e, ν̄_e, ν_x, one ghost layer),
@@ -189,8 +191,11 @@ other outer faces.
 [`converge!`](@ref) until it is fixed. After a regrid that moved the mesh,
 [`rebuild`](@ref)`(od)` makes the schedule anew; [`depth_regrid_pairs`](@ref)
 are `Nτ`'s and the work set's entries for TreeAMR's `regrid!`.
+
+`layout` *(step 23)*: the TreeMultiPatch layout of the forest, or `nothing` for a brick;
+the sweep reads the spacings of its geometry provider ([`GeometryProvider`](@ref)).
 """
-struct OpticalDepth{FT,FS,S,H,V,WG}
+struct OpticalDepth{FT,FS,S,H,V,WG,GE,PA}
     Nτ::FT
     work::FS
     ops::Operators
@@ -198,20 +203,31 @@ struct OpticalDepth{FT,FS,S,H,V,WG}
     hook::H
     spacings::V
     workgroupsize::WG
+    geometry::GE                 # the geometry provider (step 23)
+    patches::PA                  # per block its patch, `nothing` on a brick
 end
 
 function OpticalDepth(::Type{T}, forest::Forest{D}; backend=CPU(),
                       ops=Operators(; prolongation=3, restriction=2, family=Conservative,
                                     bounded=true),
-                      workgroupsize=nothing) where {T,D}
+                      workgroupsize=nothing, layout=nothing) where {T,D}
+    geom = geometry(T, layout)
+    check_geometry(geom, forest)
+    nonaffine_blocks(geom, forest) && throw(ArgumentError(
+        "OpticalDepth on a non-affine patch is rung P7's (PLAN.md, step 31): its sweep " *
+        "takes the distance between two cells' centres from the spacing, which on a " *
+        "curved patch is their mapped positions' (CODE.md, \"The outer boundary\")"))
     all(forest.periodic) && throw(ArgumentError(
         "OpticalDepth needs an outer face: on a forest periodic in every direction the " *
         "optical depth has no boundary to be measured to, and every sweep would raise it."))
-    Nτ = FieldSet{T}(forest, NTAU; G=1, centering=cellcentered(D), backend=backend)
+    Nτ = FieldSet{T}(forest, NTAU; G=1, centering=cellcentered(D),
+                     components=set_components(:Nτ), backend=backend)
     work = FieldSet{T}(forest, NTAU_WORK; G=0, centering=cellcentered(D), backend=backend)
-    return OpticalDepth(Nτ, work, ops, GhostSchedule(Nτ, ops),
-                        CellBoundary(AllVariables(OpacityEscape())),
-                        to_backend(backend, block_spacings(forest, T)), workgroupsize)
+    _, spacings, patches = block_geometry(geom, forest, T, backend)
+    return OpticalDepth(Nτ, work, ops, GhostSchedule(Nτ, ops; atlas=layout),
+                        CellBoundary(AllVariables(OpacityEscape())), spacings,
+                        workgroupsize,
+                        geometry_on(backend, geom), patches)
 end
 OpticalDepth(forest::Forest; kwargs...) = OpticalDepth(Float64, forest; kwargs...)
 
@@ -226,8 +242,10 @@ function rebuild(od::OpticalDepth)
     T = eltype(od.Nτ.work)
     backend = get_backend(od.Nτ.work)
     forest = od.Nτ.forest
-    return OpticalDepth(od.Nτ, od.work, od.ops, GhostSchedule(od.Nτ, od.ops), od.hook,
-                        to_backend(backend, block_spacings(forest, T)), od.workgroupsize)
+    layout = geometry_layout(od.geometry)
+    _, spacings, patches = block_geometry(od.geometry, forest, T, backend)
+    return OpticalDepth(od.Nτ, od.work, od.ops, GhostSchedule(od.Nτ, od.ops; atlas=layout),
+                        od.hook, spacings, od.workgroupsize, od.geometry, patches)
 end
 
 """
@@ -275,7 +293,8 @@ function sweep!(od::OpticalDepth, P::FieldSet)
     D = length(od.Nτ.G)
     fill_ghosts!(od.Nτ, od.schedule; boundary=od.hook)
     GT, GP, GS = Val(first(od.Nτ.G)), Val(first(P.G)), Val(first(od.work.G))
-    map_blocks!(sweep_kernel!, od.work, od.work.work, od.Nτ.work, P.work, od.spacings, Val(D),
+    map_blocks!(sweep_kernel!, od.work, od.work.work, od.Nτ.work, P.work, od.spacings,
+                od.geometry, od.patches, Val(D),
                 GT, GP, GS; workgroupsize=od.workgroupsize)
     map_blocks!(sweep_copy_kernel!, od.Nτ, od.Nτ.work, od.work.work, Val(D), GT, GS;
                 workgroupsize=od.workgroupsize)

@@ -32,7 +32,10 @@ neutrinos' (steps 16–22):
 - step 19 — coupling to the matter (rungs 8e, 8f);
 - step 20 — the star with neutrinos (rung 8g);
 - step 21 — neutrinos on MPI ranks;
-- step 22 — review pass.
+- step 22 — review pass;
+- steps 23–32 — the multi-patch domains, `PLAN.md`'s current plan, rung by rung (P0–P7 of
+  `CODE.md`'s "Every patch: the ladder"); step 23 — the geometry provider (P0); step 24 — the mapped cells (P1a);
+  step 25 — the mapped fields (P1b).
 
 The "rungs" are those of `CODE.md`'s "Validation ladder". The upstream
 items `AMR-n`, `EOS-n`, `GH-n` and `SM-n` are those of `PLAN.md`, "Upstream
@@ -6454,6 +6457,739 @@ for both, the cube-only design's part of it marked. His answers to the six choic
   and whether they are stored or recomputed in each kernel, which is a measurement ("Open
   questions").
 
+**2026-12-02, every patch (Erik).** Later the same day Erik chose the every-patch design and
+asked for it to be built. His answers:
+
+- **Every set on every patch.** The cube-only design is set aside, and with it its request
+  AMR-15, a field set on some of a forest's patches, which is withdrawn; GH-11 keeps only
+  what every patch needs. What the cube-only design was, so that it need not be rebuilt
+  from the edits a third time (its full text is `CODE.md` at commit `85b80c8`, "Multi-patch:
+  the cube only (proposed)"): the matter, `𝔈`, `A` and `Φ̃` on patch 1 alone, through
+  AMR-15, by the brick's scheme with no kernel changed; the cube's glued faces outer faces
+  to those sets, under the case's Dirichlet atmosphere and a conducting wall to the fields;
+  the vertex metric on the cube, extrapolated cubically four planes beyond its faces from
+  TreeGH's owned vertices; `ADMMatter` zero in the shells, so that TreeGH saw `T_ab = 0`
+  there; and rungs M1 (the cube alone against the brick, bit for bit), M2 (the
+  extrapolated metric's smoothness and the budget through the cube's faces) and M3 (the
+  coupled star on a ball). Why it was set aside: nothing beyond the cube — no ejecta, no
+  field, no magnetosphere, no neutrino luminosity at a distance — and matter reaching a
+  face left the run, TreeGH's source with it; and none of its own work (AMR-15, the
+  extrapolation, the adapter's zero) would have been used by the every-patch design, so
+  the cube first and the shells later would have cost both.
+- **The geometry from the mapped vertices**: chords, half the diagonals' cross product, the
+  trilinear cell. Set aside: TreeMultiPatch's `patch_frame`, the map's derivatives at each
+  face's and cell's centre, the curved cells' areas and volumes to `O(h²)`, with which the
+  six areas of a cell do not sum to zero, and a uniform state and a uniform field are held
+  only to truncation error.
+- **AMR-16's shape stays open**, (proposed) in `CODE.md`.
+- **This session builds rungs P0–P3**, the ones that need nothing upstream, as `PLAN.md`'s
+  steps 23–27.
+
+Two facts were found while writing the plan, and `CODE.md` corrected. **TreeMultiPatch is not
+in the General registry** (0.1.2; `CODE.md` had said it was): it comes by URL in
+`[sources]` until its plan's M3. And a check of what TreeAMR 0.3.3 builds, with this
+package's own operators on `PolarAnnulus(1, 2, (4, 2))` and `SevenPatchBall(1, 4, (2, 1))`
+at `N = 8`, every set filled with ones and unified: on the annulus every centering builds
+under `:copy`; on the ball every `G = 3` set is refused under `:copy` at the patch corners,
+and every set builds under `:interpolate`, the edge and face sets and the `G = 0` flux
+sets' `UnifySchedule`s included, although at a glue that exchanges two axes it then takes
+member `e` across for member `e`. So rung P3 needs nothing upstream after all, claiming
+nothing at a glue, and AMR-16 gained a line: a lone member is refused there. Erik asked
+which upstream items should come first; the answer, recorded in `PLAN.md`'s "Upstream
+requirements", is none before step 23, and AMR-16 and MP-1 before step 28 (P4).
+
+**2026-12-02, step 23: the geometry provider (rung P0).** Built: TreeMultiPatch a
+dependency, by URL in `[sources]` of `Project.toml` and `test/Project.toml` (`[compat]`
+`0.1.2`); `src/geometry.jl` with `Cartesian()` and `Mapped(layout, s₀)`; the `layout`
+keyword on `mhd_fields` (with `glue`), both `MHDProblem` forms and `rebuild`, `MHDCase`,
+`VertexMetricSet` and `OpticalDepth`; every kernel that read a block's corner or spacing
+taking `(geom, patches)` beside them and asking `point_position` (the face fluxes, the
+matter's right-hand side, the curl, the EMF, the potentials' and the gauge's right-hand
+sides, the charge, the light speed, the wall rates, the stage solve, both limiters' and the
+two-phase recovery's first pass, the ghost cells' `P`, the initial cell averages and
+potentials, the interior, `SampledADM`, `VertexMetric`'s gradient, M0's four kernels and the
+optical depth's sweep); the volume weights and rates through `geometry_spacing`.
+
+Measured, the claim of P0 (`bin/bitwise_compare.jl`, written for it): against `main` before
+the step (6c692ba, the code of df143d6), Balsara 1 (1D, PPM, 200 cells), the rotor (2D, MC,
+64²), the Cowling star with the vertex metric (3D, two levels, `N = 10`) and the star with
+M0's gray neutrinos, their optical depth and feedback (the same mesh): `du` after one
+right-hand side and the state after 5, 4, 3 and 5 steps equal to the bit, 2812, 58912,
+957504 and 1341504 numbers; a right-hand side allocates the same bytes on both trees
+(183200, 285696, 4361296 and 4989104, KernelAbstractions' CPU launches). Measured on
+Trillium (tri0634, AMD EPYC 9655, Julia 1.13.4, job 3006520), Symmetry's AMD nodes being
+all taken that evening, and the same on the laptop (aarch64). On a
+layout every launch captures the two arguments more, about 600 bytes a launch on the CPU
+(on the laptop, the field loop's right-hand side, 8 blocks of 8²: 243552 bytes against the
+brick's 228464, of which 4160 are TreeAMR's `unify!(du)` across a glue); the kernels
+themselves allocate nothing, and the queries are allocation-free (a test).
+
+Found while testing P0 under `AffineBox`, a periodic brick as one self-glued patch:
+
+- **The primary of a wrap's corner.** Where a point's copies across the wrap differ, as
+  they do in a metric that is not periodic (Kerr-Schild), the point where `2ᴰ` copies meet
+  takes another copy as its unified value across a self-glued patch than across a periodic
+  brick (in 3D the copies are equal on both, the unified value one of them in each; on a
+  brick the copy at the high corner). Not a difference of this package's; the test holds
+  every copy's tendency before `unify!(du)` there, and the unified `du` where the copies
+  agree.
+- **AMR-20.** TreeAMR 0.3.3 leaves the ghosts beyond three glued faces at once unfilled
+  under `glue = :copy`, neither filling nor refusing them: `NaN` in the vertex metric
+  `Mv` at the wrapped patch's eight corners, 8 × 4³ points of 16 variables, which the
+  eight owned corner cells' metric gradient reads, falling back to the multilinear
+  interpolant. Asked as AMR-20, wanted; the test leaves those out and counts them.
+
+Proposed by step 23 (each **(proposed)** in `CODE.md`):
+
+- **`Mapped`'s queries on a non-affine patch return `NaN` until P1**, and every constructor
+  that takes a layout refuses a forest with a block on one (`check_geometry`), rather than
+  computing positions or Jacobians there now: the plan gives those to step 24, with its
+  tests.
+- **One `s₀` for a layout**: the scale of its affine patches, which must all share it
+  (`layout_scale` refuses otherwise), so that `J = I` on every affine patch.
+- **P0 runs on forests that glue every face**: an outer face is refused, since its hooks
+  would read TreeAMR's logical positions (step 24) and the outer faces of a forest of patches
+  are step 26's. `outer_faces` on a forest of patches is written already, a face outer where
+  `neighbor_keys` finds no block across it, every entry `false` under the refusal; step 26
+  adds `kinked_faces`.
+- **A case on a layout**: `MHDCase(…; layout)` and `MHDCase(case; layout)`; `evolve!`
+  builds `layout_forest`, the case's roots and extents do not make the mesh, `periodic =
+  true` says the case has no hooks, and `refine`, `maxlevel > 0`, `checkpoint` and
+  `restart` are refused with a layout until P5.
+- **Neutrinos on a layout are refused until P7**: M0 needs outer faces.
+- **The queries' form** `(geom, patches, o, h, n, Val(C), b)`, `patches` a kernel argument
+  of its own beside `geom` (`nothing` on a brick), as `PLAN.md` asked, rather than a
+  provider that carries the device array; in P0 the kernels ask for positions only.
+
+**2026-12-02, step 24: the mapped cells (rung P1a).** Built: `Mapped`'s queries off an
+affine patch, from the mesh's vertices through `chart_map` (the chord; the vector area,
+half the cross product of the face's diagonals; the trilinear cell's volume, `(1/3) Σ x̄_f
+· 𝐒_f`, exact since `∫ x · d𝐒` over a bilinear face is `x̄ · 𝐒`) and `J`, `K`, `𝒥` from
+`chart_jacobian`, replacing step 23's `NaN` placeholders; `brick_block`, the per-block
+branch every mapped kernel takes, keeping the brick's arithmetic on a brick and an affine
+patch; the covector forms of `physical_flux`, `light_cone`, `fluid_speeds` and
+`riemann_flux`; the flux through `n_a = s_p 𝐒_a`, the divergence over `V h`, the time step
+from the light cone of `∇ζ^a`, `VertexMetric`'s gradient contracted with `K`; the initial
+cells (and the interior's) as the `|𝒥|`-weighted Gauss average over the mapped cell; the
+totals `Σ V hᴰ` (`cell_weighted`); `MappedBoundary` for the hooks; the host diagnostics'
+positions through the provider. Tests: `test/helpers/wavy_box.jl`, `WavyBox`, and
+`test/mapped_cells_tests.jl`.
+
+Measured (`test/mapped_cells_tests.jl`, the laptop, then the suite on Trillium):
+
+- **The geometry is the mesh's.** On the wavy box (`ε = 0.04`, 16² and 16³ cells) a
+  cell's six areas sum to zero within 4 eps of an area, and the volumes sum to the box's
+  volume to rounding; on the seven-patch ball's three left-handed shells `s_p = −1`, every
+  `n_a` along `+ζ^a` and every volume positive.
+- **The brick through the mapped arithmetic.** With `ε = 0` the wavy box is the brick
+  under the scale `1/2`, run through the non-affine branch: `du`, the rate and the totals
+  equal the brick's to the bit in 2D and 3D (in a boosted Minkowski metric), every area
+  and volume a power of two.
+- **Free-stream preservation.** A uniform flow (`v = (0.3, −0.2, 0.1)`) through the wavy
+  box to `t = 1/4` changes no cell variable at all, in 2D (38 steps) and in 3D in a
+  boosted Minkowski metric (56 steps); with TreeMultiPatch's `patch_frame` at the faces'
+  and cells' centres instead (the negative control) it drifts 1.8e−2 and 3.3e−2 of the
+  variables' scales. The wavy map needed different wavenumbers along the axes (`m = (1, 2,
+  1)`): with equal ones the analytic frame's areas sampled at the faces' centres close a
+  cell to `O(h⁴)` by the symmetry of the mixed derivatives, and the control drifted at
+  rounding.
+- **The order.** The entropy and sound waves along the diagonal (`A = 1/10` and `10⁻⁵`),
+  the unlimited centred slope (`:none`), L1 errors of `√γ D` against the exact solution:
+  in 2D on 16², 32², 64² to `t = 1/2` the entropy wave's rates 2.88, 2.92 on the brick and
+  1.79, 2.64 on the wavy mesh, the sound wave's 2.33, 2.14 and 2.20, 2.23; in 3D from 16³
+  to 32³ to `t = 1/4`, 2.91 and 2.12, 2.43 and 2.05. Under PPM the sound wave on the wavy
+  mesh was pre-asymptotic, 1.60 and 1.68 on to 64², 1.92 on to 128² (PPM's clipping at the
+  extrema), so the test takes `:none`; the brick's own PPM rates were 2.00 and 2.08.
+  The wavy mesh's errors are 2–7 times the brick's, at twice the steps (its smallest cells
+  bind `Δt`).
+- **The totals** drift 0.02–0.33 ulp of their largest scale a step.
+- **The vertex metric's gradient** in Kerr-Schild (`M = 1/10`) on the wavy box `[1, 2] ×
+  [0, 1]²`, at the cells whose stencils read only owned vertices off the block faces:
+  3.8e−3, 4.2e−4 and 3.1e−5 of `∂g ≈ 0.1` at `N = 10`, 20, 40, rates 3.17 and 3.75.
+
+- **The cost, a smoke measurement** (the laptop, one thread, 16³ cells in 8 blocks, the
+  plane wave, PPM): a right-hand side on the wavy box 19.6 ms against the brick's 11.0
+  ms, the mapped geometry recomputed at every face and cell (four maps a face, eight a
+  cell, a Jacobian for the handedness); 0.72 against 0.51 ms on 16² cells. A right-hand
+  side allocates 135472 bytes against 116336 (67952 and 53696 in 2D), the launches' two
+  arguments more and the volume-weighted copies, the same for `ε = 0`: nothing per cell.
+  Stored against recomputed geometry stays **(open)** for P5's measurement.
+
+**Tiered after review** (asked by the reviewer: the file took 419 s at one thread on
+Trillium, against `CLAUDE.md`'s "under about a minute a file"). Its testsets' times on the
+laptop (aarch64, one thread, compilation included, in a fresh process): the geometry 4.4
+and 3.9 s (2D, 3D), the left-handed shells 0.3 s, the brick through the mapped arithmetic
+24.8 and 22.5 s, the uniform flow 37.4 and 46.7 s, the waves 64.5 s (2D) and 174.7 s (3D),
+the vertex metric 1.3 s, the refusals 1.1 s. The 2D waves, and the 3D brick and uniform
+flow (split from their `for D in (2, 3)` testsets into a 2D one in every tier and a 3D
+one), joined the 3D waves in the full tier; nothing they run changed. The 2D uniform flow
+now runs in the boosted Minkowski metric too, the provider type the brick testset compiles
+for (47 s in flat space before, 37 s now; still 0 drift, the control 1.8e−2). The file:
+74 s in the quick tier (4437 tests, four left out), 383 s in the full (4455). The quick tier of the
+whole suite at one thread with `--check-bounds=yes` on Trillium (job 3007792): 43359 tests
+passing and 20 left out, 26m53s; this file 73 s of it.
+
+Found: **a closure that boxed.** The first suite on Trillium (job 3007304) failed at
+`mapped_cells_tests.jl`'s `import EntropyEOS`, which the test environment does not have
+(fixed in 6d4d51b), and `bin/bitwise_compare.jl` there held every array of the four cases
+to `main` bit for bit but found the Cowling star's right-hand side with the vertex metric
+allocating 57610304 bytes against 4361296: `VertexMetric`'s gradient contracted its
+logical derivatives with `K` through a closure over variables assigned twice, which Julia
+boxes on every path, the brick's included. A function now, and the initial cell average's
+two closures likewise; the tests hold `metric_gradient` and `case_cell_average` to zero
+allocations.
+
+Found: **AMR-21.** A hook on a forest of patches maps TreeAMR's logical position through
+the atlas, which needs the ghost's patch; TreeAMR 0.3.3 hands it to the hooks that set a
+ghost outright (`WithPatch`) but refuses `Relative(WithPatch(f))`, so the potentials'
+relative hook, which every case whose potential depends on `t` takes, has no form on a
+layout. Asked as AMR-21 (wanted): no hook runs on a layout before P2, and a static
+potential's absolute hook takes the patch today. Also found: refining one root of a 2 × 2
+self-glued patch refines all four (TreeAMR's balance across the wrap), so the refusal
+test refines one root of 4 × 4.
+
+Proposed by step 24 (each **(proposed)** in `CODE.md`):
+
+- **A field on a non-affine patch is refused until P1b** (`check_mapped_fields`): a
+  background `𝔅̄ ≠ 0` at `MHDProblem`, a nonzero potential or electric field at the initial
+  data. With `B = E = 0` and no potential, the fields' half computes zeros on any mesh, so
+  the cells' scheme is exact without step 25's arithmetic.
+- **A non-affine patch's leaves at one level** (`check_geometry`), rather than letting a
+  coarse-fine face inside a curved patch run the brick's flux correction.
+- **The Riemann solver's dissipation on `U_R − U_L`**, with the light cone of the face's
+  covector: the logical system's HLLE with one `V` at the face, which cancels.
+  `CODE.md` had "the speeds `…/V` and the dissipation on `V U`"; with the two cells'
+  volumes in the jump a uniform state would be dissipated, so the text now says which
+  `V`, and that it cancels.
+- **The time step from `K` at the cell's centre**, the light cone of `∇ζ^a`, rather than
+  the faces' `n_a/V`, `O(h²)` apart.
+- **The initial `U` as the curved cell's `|𝒥|`-weighted mean** (`3ᴰ` Gauss points mapped,
+  normalized by their own weights, so a uniform state is its own average bit for bit),
+  while `V` is the trilinear cell's.
+- **The hooks on a layout through `WithPatch`** (`MappedBoundary`), the relative potential
+  hook refused until AMR-21.
+
+**2026-12-03, step 25: the mapped fields (rung P1b).** Built: the fields' half of the
+scheme on a non-affine patch, each kernel branching on `brick_block` so that the brick and
+an affine patch keep their arithmetic: the background's flux `𝐒_d · 𝔅̄` through each face
+(`curl_kernel!`); the cell's Cartesian field from its faces (`cell_field`, through
+`cell_face_areas`, the cell's six areas from its eight mapped vertices), in the recovery,
+the ghosts' `P`, the stage solve, the reset and the two-phase recovery's first pass; the
+face state's normal field moved along `J_d` to the face's own flux (`face_state`'s mapped
+method); the electromotive force in the edge's frame (`edge_frame`, `uct_hll_emf`'s mapped
+method, `edge_pair_mapped`); the gauge's `β^a = K^a β` at the vertex and its flux of `|𝒥|
+Φ̃` with `γ^{ab} = K^a K^b γ^{ij}` (`gauge_potential`'s and `gauge_flux`'s mapped methods);
+the charge through the cell's own faces (`charge_kernel!`); the initial `A_d` at the
+straight edge's midpoint contracted with the chord (`case_potential`); the potentials'
+points weighted by `|𝒥|` in `l1_errors` (`point_weighted`), `outside_l1` and `field_l1`,
+and the cells' `V` in `cell_profile` and the field diagnostics. `check_mapped_fields` and
+its refusal are gone. `oblique_case` takes three directions. Tests:
+`test/mapped_fields_tests.jl`; `helpers/wavy_box.jl`'s negative control reads the analytic
+tangent at an edge and the analytic areas in a cell's field too.
+
+Measured (`test/mapped_fields_tests.jl`, the laptop, one thread; then the suite on
+Trillium, "The test suite"):
+
+- **A uniform state with a uniform field stays uniform.** The flow `v = (0.3, −0.2, 0)`
+  (`0.1` along `z` in 3D) through the background `𝔅̄ = (0.3, −0.2, 0.25)` under
+  `IdealConductor`, in a boosted Minkowski metric, to `t = 1/4`: the cells change by 2.2e−16
+  (2D, 38 steps) and 3.2e−16 (3D, 56) of the state's largest value, the owned faces' `𝔅` by
+  4.2e−16 and 4.3e−16, `∇·𝔅` 3.2e−16 and 5.9e−16, the totals not at all; with the analytic
+  frame at the faces', cells' and edges' centres (the negative control) the cells drift
+  1.1e−2 and 9.8e−3, `∇·𝔅` 3.2e−3 and 3.3e−3.
+- **The forms the design first wrote do not hold it.** Each was measured before it was
+  replaced: the cell's field `J 𝔅̄/𝒥` with `J` at the centre is 1.9e−2 and 2.8e−2 off a
+  uniform field on 16² and 16³ cells, where `M⁻¹ 𝔅̄` (the mean face areas) is 1.7e−16 off;
+  the electromotive force's `β^a = K^a β` with `K` from `J` at the edge leaves the shift's
+  term `O(h²)` off the Cartesian one along the chord, which the edge frame (`J` with its
+  column along the edge the chord) makes exact; the face-normal fields' reconstructed jump
+  at an edge is the faces' areas' variation for a uniform field, which the upwind term
+  would dissipate; and the charge from each neighbour's own `n_a` does not close a cell,
+  so a uniform `𝔈` had a charge of `O(h²)` and Ampère's `q v` term stirred the flow.
+- **A uniform field's potential by the chord.** `½ 𝔅₀ × x` (in 2D `A_z` for the in-plane
+  components) at the straight edges' midpoints contracted with their chords gives every
+  face away from the wrap the flux `𝐒 · 𝔅₀` to 5.6e−16 (2D) and 4.2e−16 (3D), by Stokes'
+  theorem.
+- **The brick through the mapped arithmetic, with a field.** `ε = 0` on the box `[0,
+  √2]²` and `[0, √3]³` (the scale `√2/2`, `√3/2`, not powers of two) under the oblique
+  Alfvén wave in a boosted Minkowski metric: `du` the brick's to 1.2e−14 and 3.7e−14 of its
+  scale, the potentials' scaled by the chord; the totals to 1.4 and 12.7 eps of the largest
+  scale (in 3D `Σ V hᴰ D` 57 eps of its own: the vertices' positions round at `eps |x|`,
+  the cells' volumes at about `16 eps`, alike in every cell).
+- **The waves**, along the diagonal (`oblique_case`, now in 3D too, on `[0, √3]³`), MC,
+  against the exact solution. The vacuum EM wave to `t = 1/4` on 16²–64²: `S_x` 1.83, 1.76
+  on the brick and 1.67, 1.99 on the wavy mesh, `τ` 1.83, 1.76 and 1.68, 1.93, `𝔈ˣ` 1.74,
+  1.83 and 1.93, 2.12, `𝔈ᶻ` 1.99, 1.95 and 2.15, 2.13. The Alfvén wave to an eighth of its
+  period: `S_x` 1.97, 2.45 and 1.98, 2.31, `S_z` 2.27, 2.20 and 2.02, 2.52, `τ` 1.44, 2.09
+  and 1.57, 2.08. From 16³ to 32³ (the EM wave to `1/8`, the Alfvén wave to `1/16` of its
+  period): EM `S_x` 1.69 and 1.84, `τ` 1.77 and 1.78, `𝔈ˣ` 1.82 and 2.10, `𝔈ᶻ` 1.82 and
+  1.91; Alfvén `S_x` 2.25 and 2.11, `S_z` 2.25 and 2.18, `τ` 2.42 and 1.88. The wavy mesh's
+  errors are 1.4–4 times the brick's; the totals 0.13–2.6 ulp a step; `∇·𝔅` below 5.4e−16
+  after every step.
+- **The resistive tube** (`resistive_tube_case`'s states, `σ = 10`, made periodic with its
+  left state on `[1/4, 3/4]`) to `t = 1/5`, MC, against a 1D brick run on 1024 cells
+  interpolated to each cell's centre: from 16 to 64 cells, over the range, `D` 0.55 on the
+  1D brick and 0.57 on the wavy mesh (2D), `S_x` 0.48 and 0.50, `τ` 0.63 and 0.74, `𝔈ᶻ`
+  0.58 and 0.55; from 16³ to 32³, `D` 0.61 and 0.39, `S_x` 0.28 and 0.31, `τ` 0.51 and 0.66,
+  `𝔈ᶻ` 0.77 and 0.46; the wavy errors 0.91–1.28 times the brick's. Between neighbouring
+  resolutions the rates scatter from 0.28 to 0.82, on both meshes. Every stage resistive,
+  none falling back.
+- **P0 still holds.** `bin/bitwise_compare.jl` against step 24 (9ce49dc) on the laptop:
+  every `du` and state of the four cases equal to the bit, a right-hand side allocating
+  the same bytes (97168, 122096, 2208528, 2691136 on aarch64): the curl's and the charge's
+  new `origins` argument is `nothing` on the brick. On Trillium, in the suite's job
+  (3008060, AMD EPYC 9655, the same CPU type as step 24's job 3007392), against `main`
+  (6c692ba): every `du` and state of the four cases equal to the bit, and a right-hand
+  side allocating 183200, 285696, 4362304 and 4989104 bytes (Balsara 1, the rotor, the
+  Cowling star with the vertex metric, the star with M0's neutrinos), step 24's bytes on
+  Trillium to the byte; `main` 183200, 285696, 4361296 and 4989104, the vertex metric's
+  1008 bytes more since P1a.
+
+**The tests' bounds, set before the measurement and changed after it** (this step's own
+assertions, before any commit): the wave rates had been asserted at 1.6 on every pair of
+resolutions, which the brick's own Alfvén `τ` misses from 16² to 32² (1.44): now every rate
+of both meshes at least 1.4 and the finest pair's at least 1.6. The tube's rates had been
+asserted at 0.45 between neighbours, which the brick itself misses (0.28 for `S_x`, 0.38
+for `𝔈ᶻ`): now the rate over the whole range at least 0.25 on both meshes, within 0.15 of
+the brick's in 2D, and the errors within 1.5 times the brick's at each resolution. The
+brick-through totals had been asserted at 16 eps of each total, which `D`'s misses in 3D
+(57 eps, above): now 16 eps of the largest. The uniform state's drift had been taken per
+variable, relative to the variable's own largest value, which for `S_z` in 2D is itself
+rounding: now relative to the state's largest; and the faces' `𝔅` at the owned faces,
+since in 3D the curl at the ghosts beyond three glued faces reads ghosts AMR-20 leaves
+unfilled. A 3D tube to `t = 1/10`, tried to save time, fell at 0.24 for the wavy mesh's
+`D` from 16³ (errors 1.07 times the brick's at 32³) and was put back to `t = 1/5`.
+
+**Tiered**: the pointwise checks, the uniform field's faces and cell field (2D and 3D), the
+2D uniform state and the 2D brick through the mapped arithmetic in every tier; the 3D
+uniform state and brick, and the waves and the tube in 2D and 3D, in the full tier. On the
+laptop (one thread, compilation included): 4.2, 6.2, 3.9, 59.5 and 10.3 s in every tier
+(84 s), and 112, 10.5, 108, 255, 58 and 235 s more in the full (13 min).
+
+**The cost, found after the suite on Trillium** (`test/mapped_cells_tests.jl`, whose
+runs have `B = E = 0`, went from 419 to 850 s at one thread, the suite from 37 to 58
+min). A right-hand side on the laptop (one thread, the best of 21 after warm-up, 2 × 2
+roots of `N = 8`, PPM, a boosted Minkowski metric, the sound wave, with a field the
+background `(0.3, −0.2, 0.25)` and a sinusoidal potential), the brick against the wavy
+box (`ε = 0.04`), in ms:
+
+| | 2D brick | 2D wavy, `B = 0` | 2D wavy, field | 3D brick | 3D wavy, `B = 0` | 3D wavy, field |
+|---|---|---|---|---|---|---|
+| step 24 (9ce49dc) | 0.77 | 0.95 | refused | 15.9 | 23.3 | refused |
+| step 25 (8266ba5) | 0.74 | 1.89 | 2.05 | 15.7 | 71.7 | 72.9 |
+| after the fix | 0.77 | 1.12 | 1.72 | 16.7 | 28.5 | 51.7 |
+
+(the brick with a field 0.79 and 16.8 ms at step 24, 0.79–0.90 and 17.6–17.7 since; the
+brick's code is the same, and the spread is the laptop's). The 3D wavy
+box's phases at step 25 against step 24, `B = 0`: the curl 5.1 against 0.05, the
+primitives' fill 12.6 against 1.9, the fluxes 11.4 against 9.5, the electromotive force
+20.5 against 3.3, the tendencies 17.5 against 6.3. The profile put half the time in the
+wavy map's sines and nearly a third in `chart_jacobian`, from three causes:
+
+- **The test layout's Jacobian** (`helpers/wavy_box.jl`) evaluated `∂φ/∂u_a`, three sines
+  and cosines, for each of its `D²` entries: 160 ns a call against the map's 17. Each
+  axis's sine and cosine once now, 29 ns, the same numbers bit for bit at every point
+  tried. Every `J`, `K` and `𝒥` the gauge, the fluxes and the edges' frames ask for, and
+  the handedness `s_p` behind every `n_a` and `V`, got cheaper: 3D `B = 0` 71.7 → 53.8 ms.
+- **The same vertices mapped several times in one stencil.** The charge took each of its
+  six faces' `n_a` through `face_normal` and its volume through `cell_volume`, 32 maps and
+  7 Jacobians a cell for its 8 vertices; the electromotive force's reconstruction of the
+  face-normal fields took each of its 2 × 6 faces through `face_area`, 48 maps an edge
+  for 28 vertices. Two queries now map a stencil's vertices once, each bit for bit the
+  face-by-face numbers (tested): `cell_geometry` (the six areas, `s_p` and `V`; 8 maps
+  and 1 Jacobian) and `face_row_areas` (the row of faces along the transverse axis).
+- **The fields' arithmetic on no field.** With `𝔅̄ = 0` the curl mapped every stored face
+  to add `𝐒 · 0`, the cell's field mapped its 8 vertices to invert `M` on `𝔅̄ = 0`, and
+  the electromotive force mapped its 28 vertices to subtract `𝐒 · B★` with `B★ = 0`. A
+  zero background now reaches the curl as its component alone (the brick's launch), and
+  `cell_field` and the stencil's areas return at once on a zero field: outside a star's
+  field as well as on the wavy box with `B = 0`.
+
+The brick and an affine patch are untouched: `bin/bitwise_compare.jl` against `main`
+(6c692ba) on the laptop, every `du` and state of the four cases equal to the bit, a
+right-hand side allocating 97168, 122096, 2208528 and 2691136 bytes, step 25's. On the
+wavy box every `du` is step 25's to the bit with `B = 0`; with a field only `Φ̃`'s
+differs, by at most 5.0e−16 (1182 of its numbers in 3D): the Jacobians are the same
+numbers standalone at every edge's midpoint, but inlined into the gauge's kernels they
+compile to other roundings — the old layout alone, with `chart_jacobian` not inlined,
+moves the same `du` by as much. Every assertion of the three files holds unchanged, and
+every number their logs print is step 25's above. The files on the laptop (one thread,
+full tier, compilation included, in one process): `mapped_cells_tests.jl` 385 s at step
+24, 833 s at step 25, 415 s now; `mapped_fields_tests.jl` 595 s (13 min in the full
+tier and 84 s in every tier before); `geometry_tests.jl` 91 s.
+
+What is left bears on stored against recomputed geometry (**(open)**, P5's): with a
+field the 3D wavy box's right-hand side is 2.9 times the brick's, against 1.7 with none,
+and its electromotive force (17.1 ms, the brick's 3.2: 28 maps an edge), the curl (5.2
+against 0.05: 4 maps a stored face) and the primitives' fill (6.8 against 1.8: 8 maps a
+ghost cell's field) are the geometry recomputed, which stored areas would replace by
+reads; the wavy map is three sines a point, and the balls' maps are their own cost.
+
+Proposed by step 25 (each **(proposed)** in `CODE.md`, "The scheme on a mapped patch"):
+
+- **The cell's field from the inverse of its mean face areas**, `M⁻¹ 𝔅̄`, rather than `J
+  𝔅̄/𝒥` at the cell's centre (`CODE.md`'s first text): a uniform field exact.
+- **The electromotive force in the edge's frame**, `J` with its column along the edge
+  replaced by the chord, `β^a = K̃^a β` and the light cones of `K̃^a`, rather than `J` and
+  `K` at the edge's midpoint: a uniform field's shift term exact.
+- **The face-normal fields reconstructed as their departure** from the flux of the four
+  cells' mean field, which the frame's areas add back: no jump, so no dissipation, for a
+  uniform field on cells of unequal size (the Riemann solver's reasoning of step 24).
+- **The charge through the cell's own faces**, the faces' means of `𝔈`, rather than each
+  neighbour's `𝔈` with its own `n_a`: zero for a uniform `𝔈`.
+- **The initial `A_d` at the straight edge's midpoint** (the mean of its two mapped
+  vertices), which "the edge's midpoint" had left open: a linear potential exact.
+- **A potential's point weighted by `|𝒥|`** in the volume integrals and means over the
+  potentials (`point_weight`).
+
+**2026-12-03, step 26: the annulus (rung P2).** Built: a layout's unglued face is an
+outer face. `check_geometry` no longer refuses it (steps 23–25 did, every layout's forest
+glued on every face); `outer_faces` on a forest of patches, step 23's through
+`neighbor_keys`, now has true entries, which `wall_rates!` reads; `kinked_faces` beside it
+(uploaded as the problem's `kinked`, `nothing` on a brick, read by nothing until step 28);
+`has_outer_face`, with which `MHDProblem` and `VertexMetricSet` refuse a layout's forest
+with an outer face and no hooks, as they refuse a brick that is not periodic; the vertex
+metric's `boundary` provider at the mapped position (`metric_boundary`); `OpticalDepth` on
+a non-affine patch refused until P7. Nothing upstream was needed: TreeAMR 0.3.3 builds
+and unifies every set of the scheme on `PolarAnnulus(1, 2, (4, 2))` under `glue = :copy`,
+its fills reaching the walls' ghosts through `WithPatch` with the ghost's own patch, as
+the plan's check of 2026-12-02 had found for sets filled with ones. Tests:
+`test/annulus_tests.jl`.
+
+Measured (`test/annulus_tests.jl`, the laptop, aarch64, one thread):
+
+- **The geometry beyond the walls and at a glue.** TreeMultiPatch continues the annulus's
+  map past its circles (`r = r₀ + r′ ξ₂`); every stored cell's areas close it to 1.6e−16
+  of an area and its volume is positive, at radii from 0.844 to 2.156, each cell's centre
+  on the continued map to 4 ulp. The 64 faces on the four glues have one area from both
+  patches to 6.1e−17 (patch `p`'s high face at `θ′ n₁ = π/2`, whose cosine is 6e−17, and
+  patch `p + 1`'s low face at 0). No face of the annulus is kinked; every block of the
+  seven-patch ball has one, exactly where the block across lies on another patch.
+- **An open affine box is the brick.** The rotor (32², MC, Dirichlet hooks at every face,
+  its zero potential declared static) on `AffineBox(…; wraps = false)` against the brick,
+  to `t = 1/20`: the outer faces, the state, a right-hand side and the totals bit for bit
+  (64² in the first version, the same).
+- **A uniform state with a uniform field** (`𝔅̄ = (0.3, −0.2, 0.25)`, `v = 0.4 𝔅̄/|𝔅̄|`,
+  so `E = 0` and the potential static) through both circles, to `t = 1/4`, MC: the cells
+  change by 7.2e−16 of the state's largest value in 25 steps, the faces' `𝔅` by 2.0e−16,
+  `∇·𝔅` below 3.8e−16 after every step, the totals by 0 (2.0e−16 of their scales on
+  Trillium); every state unified.
+- **Every glued face cancels.** After one right-hand side, `Σ V hᴰ du` of `D, S_i, τ, DYₑ,
+  Ds` against the flux through the circles: 1.8e−16 and 2.9e−16 of the largest flux on the
+  rotor (at `t = 0` and `1/50`), 5.0e−15 and 6.5e−15 on the uniform state, 2.4e−15 on the
+  rotor at `t = 1/5` (`N = 16`). Without the unify (`fixup = false`) the two copies of a
+  glued face's flux agree to 1.7e−16 of the largest, and of an edge's electromotive force to
+  1.0e−16 of `|𝔅̄|`; with it they are one number.
+- **The plane waves across the ring**, `k = (π/2)(1, 1)` (one period over `[−2, 2]²`), to
+  `t = 1/2`, `:none`, L1 of `√γ D` against the exact solution: on the annulus of `(2R, R)`
+  roots a patch (512, 2048, 8192 cells) the entropy wave 2.29e−4, 3.82e−5, 7.32e−6, rates
+  2.58, 2.38, and the sound wave 3.41e−8, 8.49e−9, 2.17e−9, rates 2.01, 1.97; on the
+  periodic brick `[−2, 2]²` of 1024 to 16384 cells 2.91, 2.78 and 2.14, 2.04, its errors
+  2.2–3.7 times smaller. An earlier wavenumber, `(π/√2)(1, 1)`, which the periodic brick
+  does not fit, gave 2.78, 2.62 and 2.25, 2.09 on the annulus.
+- **The rotor off-centre.** `magnetic_rotor_case` twice its size (radius `1/5`, `Ω` halved),
+  centred at `(0, 3/2)` on the glue between the first two patches, on 64 × 32 cells a patch,
+  to `t = 1/5`: 41 steps, no reset, `D` from 0.9989 to 12.92, `∇·𝔅` below 2.1e−16 and
+  every state unified after every step. Against the same rotor on the brick `[−1/2, 1/2] ×
+  [1, 2]`, interpolated bilinearly to the annulus's cells within `0.4` of the centre, the
+  L1 difference of `D` relative to its departure from 1: 0.11 against the brick's `32²`
+  cells (a similar spacing), 0.30 against `64²` and 0.43 against `128²`; at twice the
+  annulus's resolution (`N = 32`, measured once) 0.047 against `64²` and 0.25 against
+  `128²`. The rotor's own error at these spacings is larger than the two meshes'
+  difference, which shrinks with them.
+- **The totals of the rotor are not conserved to rounding over the run**, and the test does
+  not claim it: the numerical domain of dependence reaches the circles ahead of the
+  physical fronts, changing cells 0.53 from the centre by more than 1e−12 by `t = 1/40`,
+  and the walls' fluxes then move the totals, 3.1e−16 of their scales at `t = 1/40`,
+  1.2e−11 at `1/10` and 3.1e−7 at `1/5` (the brick of `64²` cells 1.2e−11 at `1/5`). The
+  per-right-hand-side budget above is the claim: what crosses a glue is what the circles
+  do not see.
+
+Found: **the tests' "boosted Minkowski metric" is Minkowski.** `boost(Minkowski(), v)` is
+the Minkowski metric again, a Lorentz boost of flat space being an isometry: at `t = 0.3`,
+`x = (0.5, 0.2, 0.1)` its `β` is 6e−18 and `γ − I` 6e−17. The comments of steps 23–25's
+tests (`geometry_tests.jl`, `mapped_cells_tests.jl`, `mapped_fields_tests.jl`) call it
+"uniform, with a shift and a non-trivial `γ_ij`"; their runs went through the `Analytic`
+provider's code path with a shift of rounding. Not changed here; a metric with a uniform
+shift for those tests is the reviewer's call. The annulus's uniform state runs in flat
+space: with a shift `β` not along `𝔅`, `A` grows as `−t β × 𝔅`, a potential that moves,
+which waits for AMR-21.
+
+**The tests' bound changed after measuring** (before any commit): the budget of a right-hand
+side had been asserted at 64 eps of the largest flux through the circles, which the rotor
+missed, 2.4e−14 and 3.2e−14: its interior fluxes are about a hundred times its walls', and
+the sum cancels each face's flux against its neighbour's, so its rounding is the largest
+flux's through any face. Now relative to that, the same 64 eps (1.8e−16 and 2.9e−16 measured).
+The deviation of the electromotive force's copies had been relative to its own largest value,
+which on the uniform state, a flow along the field, is itself rounding (0.36 of it): now
+relative to `|𝔅̄|` where that is larger.
+
+Proposed by step 26 (each **(proposed)** in `CODE.md`):
+
+- **A kinked face** is a glued face across which the grid does not continue node on node,
+  `chart_aligned` not `true` along every dimension between the two patches (a layout without
+  the method aligned only with itself, TreeAMR's rule), decided from the patches of the
+  blocks across rather than from the block's position in its patch, which `CODE.md` had said
+  and which cannot tell the annulus's smooth glue from a kinked one.
+- **The annulus's inner circle is Dirichlet**, under the case's hooks like the outer one,
+  rather than a solid wall: TreeMultiPatch's `reflecting` face kind at `r₀` mirrors a
+  variable with a fixed parity, which a Cartesian vector on a curved wall does not have. The
+  plan's "a wall inside and the hook outside" is read as the potentials' prescribed walls at
+  the inner circle and the hook's ghosts beyond the outer one, both Dirichlet.
+
+**Tiered**: the geometry, the open affine box, the uniform state, the hooks and the budget
+in every tier; the plane waves and the rotor in the full tier. On the laptop (one thread,
+standalone, compilation included) 6.5, 28.9, 22.3, 3.1 and 18.0 s (80 s), and 52.6 and
+13.6 s more in the full tier; the open affine box was first run on 64² cells and the hooks'
+refusal through `evolve!` (86 s in every tier), cut before the final suite. In the suite on
+Trillium (job 3008830) the file took 135, 110 and 150 s in the full tier (one thread, four,
+bounds checks) and 70 s in the quick tier with bounds checks.
+
+Waiting: **AMR-21.** Every case on the annulus declares its potential static; the EM and
+Alfvén waves across the ring, whose potentials move, wait for the relative hook handed the
+patch.
+
+**2026-12-03, a real shift in the mapped tests.** Step 26 found that steps 23–25's
+"boosted Minkowski metric" is Minkowski's metric (above), so the mapped scheme's shift and
+`γ_ij` terms had never run on a non-affine patch: the edge frame's `β^a = K^a_i β^i`, which
+step 25 says makes a uniform field's electromotive force exact, `ψ = αΦ − β^a A_a`, the
+`γ^{ab}` of the `Φ̃` equation, a covector's light cone with `βⁱnᵢ`, and the shift in the
+covector flux. They now run in flat spacetime in linear coordinates,
+`test/helpers/linear_minkowski.jl`: `t̂ = α t`, `x̂ = Λ(x + β t)` with `Λ` not orthogonal,
+so that the four-metric is a constant matrix with the lapse `α = 0.8`, the shift `β = (0.2,
+0.15, −0.1)` (`|β| = 0.27`) and `γ = ΛᵀΛ` (diagonal 1.2425, 0.89, 1.175, off-diagonal 0.1,
+0.2425, 0.035, eigenvalues 0.86–1.47, `√γ = 1.1115`), and every derivative zero; a uniform
+state is still an exact solution. Every claim held, with no change to `src/`; on the
+laptop, one thread, before and after:
+
+- **The uniform flow** (`mapped_cells_tests.jl`, to `t = 1/4`): the mesh's drift 0 → 6.7e−16
+  in 2D (38 steps) and 0 → 0 in 3D (56 → 57 steps), under the bound of 4 eps; the analytic
+  frame's 1.8e−2 → 1.5e−2 and 3.3e−2 → 2.0e−2; the totals 0 in both.
+- **The uniform state with a uniform field** (`mapped_fields_tests.jl`): the cells 2.2e−16
+  → 1.9e−16 (2D) and 3.2e−16 → 1.8e−16 (3D), the faces' `𝔅` 4.2e−16 → 2.1e−16 and 4.3e−16
+  → 7.5e−16, `∇·𝔅` 3.2e−16 and 6.4e−16 unchanged, the totals 0 and 0 → 1.3e−16; the
+  analytic frame's cells 1.1e−2 → 7.8e−3 and 9.8e−3 → 8.3e−3, `∇·𝔅` 3.2e−3 and 3.3e−3.
+- **The brick through the mapped arithmetic**: without a field still equal to the bit in
+  2D and 3D; with a field (the oblique Alfvén wave) `du` 1.2e−14 → 3.0e−14 and 3.7e−14 →
+  3.9e−14 of its scale (bound 5.7e−14), the totals 1.4 → 0.18 and 12.7 → 6.4 eps of the
+  largest scale.
+- **The geometry provider** (`geometry_tests.jl`): the 3D brick under a one-patch affine
+  atlas has the brick's `du`, `Δt`, totals and run (3 steps) bit for bit in the new
+  metric.
+
+**The vertex metric's testset stays in Minkowski's metric**, now `Minkowski()` itself: its
+claim is the layout's fill and interpolation bit for bit, with the eight cells whose
+gradient reads AMR-20's unfilled corners left out and their count asserted. In the new
+metric the count was 36 cells, and 25, 6 and 32 edges of the three `A`s, differing by
+rounding (the cells' `du` by 6e−14 of its scale), all beside the corners: a point whose
+width-4 interpolant reads an unfilled corner falls back to width 2 (`admissible_adm` is
+`false` on a NaN), and the two interpolants of a constant agree to the bit for `η`'s zeros
+and ones but not in general (1.2425 by 2 ulp under the width-4 weights). The count is a
+sharp claim only where both are exact. Once AMR-20 fills the corners the testset compares
+everything, and the metric can change.
+
+The files' times on the laptop, each alone, one thread, compilation included: in the
+quick tier, before → after, `geometry_tests.jl` 114 → 117 s, `mapped_cells_tests.jl` 75
+→ 75 s and `mapped_fields_tests.jl` 57 → 57 s; in the full tier 123, 426 and 617 s.
+
+**2026-12-03, step 27: the cube is the brick (rung P3).** Built: the glue orders of
+"Across a glue" in the default operators, `default_ops_U`, `_W` and `_A` at `glue = 2` and
+`default_ops_Φ` at 4, which a set that copies across its glue ignores; without them TreeAMR
+0.3.3 refuses every set under `glue = :interpolate` ("needs the order of the interpolation
+across a glue"), and the plan's check of 2026-12-02 had built its sets with its own
+operators. No kernel changed. Tests: `test/cube_brick.jl` (the case, the problems and the
+comparison) and `test/cube_brick_tests.jl`; a testset of `test/device_tests.jl`; the AMR-16
+probe in `test/prerequisite_tests.jl`.
+
+Measured (`test/cube_brick_tests.jl`, the laptop, aarch64, at one and four threads, the
+same bits): on `SevenPatchBall(1, 4, (4, 1))` at `N = 8` (160 blocks, 64 in the cube) with
+every set interpolated across its glues, against the brick `[−1, 1]³` of `4³` roots with
+Dirichlet hooks on every face, both `:ppm`, the same case — `ρ`, `p`, `v`, `E` varying along
+every axis, `Yₑ = 1/2`, the static potential `A = (sin(πy + 0.3), sin(πz + 0.7), sin(πx +
+1.1))/10` with `Φ̃ = sin(π(x − z))/20` and the background `𝔅̄ = (0.3, −0.2, 0.25)`, the field
+the curl's, `Constant(10)` — in Kerr-Schild (`M = 1/4`, `a = 0.15`) translated to `(6, 1,
+1/2)`, off the ball:
+
+- **The lattice.** Every cube block's first cell and spacing (`1/16`) are a brick block's to
+  the bit, and the initial state is the brick's on all 64 (no number differs).
+- **One right-hand side.** The 8 blocks whose stencils reach no glue have the brick's `du`
+  bit for bit; 152461 numbers differ elsewhere in the cube, none deeper than 2.5 cells from
+  its faces, so every point at least 3 cells in is equal: the reach of a right-hand side,
+  PPM's three cells. A block "whose stencils reach no glue" is one whose stored points, its
+  `G = 3` ghost layers included, lie inside the cube; on this ball that is the inner `2³`,
+  exactly the cube blocks without a kinked face.
+- **One step** of `Δt = 1/256` (the ball's CFL step 0.0065, the shells' light speed binding;
+  the brick's 0.0083): every point at least 9 cells in is equal, the deepest that differs
+  8.5 cells in (380507 numbers), three right-hand sides of SSP3(4,3,3)'s explicit part. In
+  an exploratory run at `Δt = 0.0065` the deepest was 7.5, the difference at 8.5 rounding
+  to the brick's bits there by chance; 9 cells is the stencils' reach. So the 8 blocks,
+  which begin 8 cells in, are not all equal after a step, and the test claims the points.
+- **Every ghost is written.** Under `:interpolate` the ghosts of the cube's corner blocks
+  beyond three glued faces are interpolated in the shells: the primitives' NaN count per
+  block after a right-hand side, 2744 (the one slot a ghost does not carry), is the brick's
+  in all 160 blocks; `du` and the state after the step are finite everywhere on the ball,
+  and every state is unified. AMR-20, found under `:copy` on a self-glued patch, does not
+  arise here.
+- **The cost** (the laptop, one thread): a right-hand side 0.64 s on the ball against 0.20
+  s on the brick; the file 51 s in the quick tier (the build and compilation, 47.6 s, and
+  the comparison) and 80 s in the full tier (the step 28.5 s more); at four threads 49 s.
+
+Found: **the shells' ghosts reach into the cube's centre.** Refining the cube's central `2³`
+roots on both meshes, to compare "the same leaves" across a coarse-fine face as well, was
+refused by TreeAMR: a ghost of the shell over the cube's `−x` face, 0.3125 of its radial
+root beyond its inner face, lies 0.94 inside the cube, in a refined leaf, and a set
+interpolated across a glue needs every block within reach of the glue at one level. With
+`m = 1` the shells' radial cells are about `3/8` long, so `G = 3` of them reach most of the
+way to the centre of a cube of half-width 1. Not pursued (refinement on a ball is P5's); the
+reach is recorded in `CODE.md`, "Refinement on a ball", for the boxes' margin.
+
+Proposed by step 27 (each **(proposed)** in `CODE.md`):
+
+- **The glue orders in the default operators**, `U` and `A_d` at 2 beside `W`'s 2 and `Φ̃`'s
+  4 ("Across a glue"), rather than a refusal of a ball until P4: `U`'s ghosts are never
+  filled across a glue (`W`'s are), and `A_d`'s fill beyond a kinked glue is wrong until
+  AMR-16 whatever its order, and P4's from `W` after it.
+- **The claim after a step is per point**, every point at least 9 cells from the cube's
+  faces, rather than per block: on a ball the suite can afford, the blocks whose stencils
+  reach no glue lie within a step's reach.
+
+**2026-12-03, step 27 on a device: to the device's rounding (Erik).** The plan claimed the
+cube's `du` bit for bit on a device too. The device tests on an H200 (Symmetry job 625485,
+at ed8cadb; SimLaunch resolved Julia 1.14.0-beta2 there, not the floor) passed every
+device-against-host comparison, 470 tests, and failed the cube against the brick, 3 of 6:
+every number of the cube differed somewhere, the deepest 15.5 cells in, the cube's centre.
+Diagnosed with the case of `test/cube_brick.jl` on an H200 and an H100 (Trillium job
+1479171):
+
+- **Rounding, not a fault.** In the 8 claimed blocks the initial state's cells already
+  differed, 216 numbers by at most 4.4·10⁻¹⁶ (of values up to 2.4), though both meshes call
+  `cell_average` at the same `point_x`; `du` by at most 3.0·10⁻¹⁴ in the cells (of up to
+  3.0) and 4·10⁻¹⁷ in the potentials. Each mesh's device run departs from its host run by
+  more, 5.7·10⁻¹³ in `du`.
+- **The cause is the `fma` contraction, and only it.** With it switched off the device's
+  numbers are the CPU's claims bit for bit: the initial state equal on the whole cube, the 8
+  blocks' `du` equal, the deepest difference 2.5 cells in after a right-hand side and 8.5
+  after a step, as on the CPU. The two meshes' kernels are compiled for different providers
+  (`Mapped`'s per-block branch takes the brick's arithmetic, inlined into other code), and
+  the contraction differs between them.
+- **CUDA.jl 6.4.2 has no switch for it.** `JULIA_LLVM_ARGS=-nvptx-fma-level=0` and
+  `LLVM.clopts` change nothing: GPUCompiler 2.26 compiles through the NVPTX back-end of
+  `NVPTX_LLVM_Backend_jll` with `fma_contraction = true` written into the call; `ptxas`
+  runs without `--fmad=false`, and fuses a plain `mul.f64` and `add.f64` itself; and
+  CUDACore runs the compiler in the world it froze at `__init__` (`invoke_frozen`), so a
+  method redefined after loading reaches `@device_code_ptx` but not the kernel launched.
+  Switched off for the diagnostic only, by all three: `mcgen` re-evaluated with the flag
+  false, `ptxas` given `--fmad=false`, the frozen world moved to the current one; a kernel
+  `a*b + c` then compiles to `DMUL` and `DADD`.
+
+Erik chose the claim to the device's rounding over bit for bit with the contraction
+switched off, which would rest on CUDA.jl's internals: on a device the test bounds each
+set's difference between the cube and the brick by the brick's own departure from its host
+run in that set, and claims the 8 blocks and the reach of what exceeds it (`CODE.md`,
+"Precision and devices" and rung P3). The CPU's claims stay bit for bit.
+
+Measured at 313909d on an H100 (Trillium job 1479279, Julia 1.13.4, CUDA.jl 6.4.2, 24
+threads): `test/device_tests.jl` passes whole, 476 of 476, in 35 minutes. After one
+right-hand side the brick's device run departs from its host run by 9.0·10⁻¹⁴ in the
+cells and 2.8–5.7·10⁻¹³ in the potentials; within that the 8 blocks agree, and 152401
+numbers of the cube differ by more (168434 at all), the deepest 2.5 cells in, as on the
+CPU. After one step the bounds are 1.7·10⁻¹³ in the cells and 1.1–2.2·10⁻¹⁵ in the
+potentials, and the deepest number beyond them 7.5 cells in (365245 numbers). Trillium's
+GPU `debug` partition allows one hour, so `jobs/device-tests.toml` runs there with `--queue
+compute`.
+
+**2026-12-07, AMR-16 on TreeAMR's tensor components (Erik).** AMR-16 asked for an
+`AxisFamily`: `D` edge or face sets, member `d` the component along logical axis `d`, a
+glue's axis map `σ` carrying member `e` onto `sign(σ[e])` times member `|σ[e]|`, under a
+new `glue = :shared` at a kinked entry; and, as its last point, that TreeAMR refuse a lone
+member at a glue that exchanges two axes. TreeAMR reviewed it on 2026-12-03 (its
+`HISTORY.md`, "Domain and boundaries"): the sign rule is right for a vector, a matter flux
+or a circulation, and wrong for a flux formed by Stokes' theorem, which needs the
+orientation, and a family should not declare a parity per variable either. Erik answered
+both with tensor types, which became TreeAMR's M24: every field a tensor with a rank,
+index symmetries and a basis, a set's variables declared as its components, and what each
+map does to them derived, an axial vector stored as the antisymmetric pair it is dual to
+(`𝔅^x` as `𝔅_yz`), which transforms with no orientation of its own. TreeAMR released the
+refusal in 0.3.5 (2026-12-03), for a set interpolated across its glues and a unify
+schedule too, and M24 in 0.3.6 (2026-12-06), in the Cartesian basis only; the chart basis,
+a field's components across more sets than a `RotationPair`, and what a glue does to
+components it left for AMR-16 and AMR-17. Erik asked on 2026-12-07 for this package's plan
+and AMR-16 to follow: AMR-16 is now the chart basis, a group of sets holding a field's
+components, and a glue's signed permutation acting on them through `variable_action`
+(`CODE.md`, [AMR-16](CODE.md#amr-16--chart-components-across-sets-and-glues-req)); AMR-17
+interpolates a chart group beyond a kinked glue with the charts' Jacobians. Set aside with
+the family: its name and type, the member rule written out by hand, and `glue = :shared`,
+since the basis says what a glue does to a component. Proposed with it, each marked in the
+request: a basis per index, so that a matter flux is Cartesian in its conserved index and
+chart in its face index; a group as a `RotationPair` of `D` sets; and chart components
+shared on a kinked glued face, not interpolated beyond it until AMR-17.
+
+What 0.3.5 does to step 27: under TreeAMR 0.3.6 (resolved beside TreeIOHDF5 0.2.6, Julia
+1.13, 2026-12-07) `cb_problems()` is refused at the ball's first edge set, `ArgumentError:
+face (2, 2, 1) is glued to face (4, 1, 1) with axis 2 of patch 2 onto axis 1 of patch 4,
+and this set is vertex-centered along the one and cell-centered along the other …`. Step
+27's pull request resolved TreeAMR 0.3.3 beside TreeIOHDF5 0.2.2 on 2026-12-03; its claims
+hold there, and are made again with AMR-16 in step 28. The plan gains step 27a,
+which waits for nothing: TreeAMR 0.3.6 in `[compat]`, the Cartesian sets declared by
+components, and P3's test asserting the refusal until AMR-16 **(proposed)** (`PLAN.md`).
+The AMR-16 probe now asks whether `TensorField(:A, 1; basis = :chart)` is accepted, which
+0.3.6 refuses.
+
+**2026-12-07, step 27a: the sets as tensor components.** `[compat]` `TreeAMR = "0.3.6"`, in
+the package and in `coupled/` (TreeIOHDF5 0.2.5 is the first to admit it; 0.2.6 resolves;
+TreeGH's `main` resolves beside it). Every Cartesian set a schedule is built for declares
+its variables by `components` (`set_components`, `src/fieldsets.jl`): `U` (`D`, `S_i`, `τ`,
+`D Yₑ`, `D s`, `𝔈ⁱ`), `W` (`ρ★`, `s`, `Yₑ`, `uⁱ`, `Eⁱ`), `Φ̃`, `Mv` (`α`, `βⁱ`, `γ_ij` and
+`K_ij` symmetric, the upper triangle row by row as stored), `Nν` and `Nτ` (scalars). No
+set stores `𝔅ⁱ` as a Cartesian component today (`P`'s cell field has no schedule), so
+the antisymmetric pair, whose `𝔅^y = 𝔅_zx = −𝔅_xz` TreeAMR's `B[1, 3]` could not hold
+with the stored sign, was not needed. The staggered sets declare nothing until AMR-16,
+and neither do the scratch sets without a schedule (`P`, `X`, the step cache), which a
+forest with a mirror would need declared (`CODE.md`, "Every patch: symmetric balls").
+`hostcopy`'s host set now takes the device set's glue, components and declarations. P3's
+test and its device twin assert the ball's refusal (`ArgumentError` at `A_1`, the glue of
+patches 2 and 4) **(proposed)**, `test/cube_brick.jl` kept for step 28.
+
+Measured on the laptop (aarch64, Julia 1.13.4, TreeAMR 0.3.6, at a load of 9–13 from other
+work on 12 cores): `bin/bitwise_compare.jl` against `main` (6c692ba, resolved to 0.3.6):
+every `du` and state of the four cases equal to the bit (2812, 58912, 957504 and 1341504
+numbers), a right-hand side allocating 97168, 122096, 2208528 and 2691136 bytes (`main`
+2207664 for the vertex metric's, as since step 25). `test/tensor_components_tests.jl`:
+each set's derived parity, quarter turn and half turn are the hand-written keywords on
+bricks with mirrors in 1D to 3D and a seam in 2D and 3D, 125 tests in 7 s; a swapped pair
+of `γ_ij` slots shows as a rotation that differs.
+
+**The quick tier on GitHub.** Step 26's one-thread cell passed its tests at 59m32s and was
+cut off at 60; step 25's, started the same minute on another runner, took 36m. GitHub's
+per-file times of the two (the suite prints them) show the difference is the runner: every
+file common to both took 1.5–1.9 times as long at step 26 (the median 1.62, step 23's and
+the every-state-unified pull request's 1.30 and 1.49), and normalized by that factor the
+step-26 tier is 2047 s of files against step 25's 1992 s. What steps 23–27 added to the
+quick tier, normalized to step 25's runner: `geometry_tests.jl` 179 s, `mapped_cells_tests.jl`
+89 s, `mapped_fields_tests.jl` 75 s, `annulus_tests.jl` 77 s, and the cube about 60 s
+(Trillium's 51 s); against the laptop, GitHub's fast runner is 1.26 times as slow and the
+slow one 2.07 (the median over the files that did not change). So the tier fits 60 minutes
+on a fast runner with room and not on a slow one, which takes 1.6 times as long, and no
+tiering of step 26's and 27's own testsets brings it under 45 minutes on every runner.
+Moved, by the rule of `CLAUDE.md` (the files' times in the quick tier at one thread on the
+laptop, in the suite, compilation included): `cube_brick_tests.jl` 45 s → 7 s, the refusal
+in place of the claims; `geometry_tests.jl` 113 s → 69 s, its 3D right-hand side in a
+shifted metric (29 s alone) and its 3D run (30 s) to `@full_tier`, split from their 2D
+twins as step 24 split `mapped_cells_tests.jl`'s, the 3D kernels under the atlas in
+Kerr-Schild and the vertex metric staying in every tier; `tensor_components_tests.jl` adds
+8 s. Tried and not kept: the annulus's uniform state through both circles to `@full_tier`
+saved 7 s of the file's 71 alone, its compilation moving to the next testset. The quick
+tier of the whole suite at one thread, no bounds checks, on the laptop: 27m30s wall
+(`103417 passed, 29 broken`, files 1602 s) at step 27's tip (a03e9bc, TreeAMR 0.3.3)
+against 26m38s (`103521 passed, 30 broken`, files 1586 s) at step 27a, the 82 s the moves
+saved partly hidden by the machine's other work (the other files 58 s slower). On
+GitHub that is about 34 minutes of job on a fast runner and 55 on a slow one: under 45
+on the first, not on the second. Left **(open)** in `CODE.md`, "Tests", Erik's to decide:
+the two files whose quick-tier cost GitHub's four-vCPU runners multiply most,
+`threading_tests.jl` (its subprocess at another thread count; 173–257 s there against 27 s
+on the laptop) and the device tests' CPU stand-in (157–249 s against 100 s), out of the
+quick tier, or a longer limit on the one-thread cell.
+
 ## Validation ladder
 
 **2026-10-14, step 5 — The staggered scheme in 1D: smooth problems (rung 1a).**
@@ -8043,3 +8779,161 @@ at step 22 are the checks added with the rule: `unified_tests.jl`'s 12 (48 s), t
 prerequisite names, the split interior count and the MPI workload's `unified=` lines. The
 MPI workload took 253–293 s. The measurements `unified_tests.jl` prints are the laptop's bit
 for bit.
+
+**2026-12-02, step 23.** At 83eff23 (the geometry provider, rung P0; tested as 5b30b7c, the
+same tree under its first message): **39026 tests, every run passing whole** with the
+tables, on Trillium (job 3006909 on tri0198, AMD EPYC 9655,
+`debug`, Julia 1.13.4; Symmetry's AMD nodes were all taken that evening, and Erik asked for
+another cluster) — 29m47s at one thread, 23m54s at four, 35m57s with `--check-bounds=yes`,
+and the clean-checkout check 23m33s at four threads, side by side on one node. The 67 tests
+more than on 2026-12-01 are `test/geometry_tests.jl`'s (99 s at one thread, 142 s with bounds
+checks); its log names `waiting: AMR-20`. The MPI workload took 179 s. The first try (job
+3006520) found one failure, `m0_tests.jl` calling `m0_state` with the signature of before the
+step (fixed in 83eff23), and showed that on Trillium `Pkg.test` cannot run in a job, whose
+depot is read-only (it takes a lock beside an installed package): the clean-checkout check is
+there the commit's `git archive`, instantiated afresh without a `Manifest.toml` on a login
+node (General and the `[sources]` URLs, TreeMultiPatch from GitHub), and its test
+environment, `test/Project.toml` with the package, run by `test/runtests.jl` in the job.
+
+**2026-12-03, step 24.** At 6d4d51b (the mapped cells, rung P1a): **43485 tests, every run
+passing whole** with the tables, on Trillium (job 3007392 on tri0001, AMD EPYC 9655,
+`debug`, Julia 1.13.4; Symmetry's AMD nodes were all taken, its four idle ones reserved,
+and a precompile job of ours there pending, which was cancelled) — 37m38s at one thread,
+29m08s at four, 45m34s with `--check-bounds=yes`, and the clean-checkout check 30m00s at
+four threads (the commit's `git archive`, resolved afresh on a login node without a
+`Manifest.toml`, its test environment run by `test/runtests.jl` in the job), side by side
+on one node. The 4459 tests more than step 23's are `test/mapped_cells_tests.jl`'s (419 s
+at one thread, 290 s at four, 515 s with bounds checks, the 3D waves in the full tier the
+most of it), two allocation checks in `geometry_tests.jl` (102 s) and the AMR-21 probe.
+The bounds-checked run now takes three quarters of `debug`'s hour. The log names
+`waiting: AMR-20` and `waiting: AMR-21`. The first try (job 3007304, at 6ec3864) failed in
+every run at `mapped_cells_tests.jl`'s `import EntropyEOS`, which the test environment
+lacks: the laptop's runs had used an environment of their own (fixed in 6d4d51b, and the
+laptop's checks since run in `test/Project.toml`'s environment). `bin/bitwise_compare.jl`
+in the same job, against `main` (6c692ba): every `du` and state of the four cases equal to
+the bit, and a right-hand side allocating the same bytes but the vertex metric's, 4362304
+against 4361296 (57610304 at 6ec3864, the boxing closure).
+
+**2026-12-03, step 24's tiering.** `test/mapped_cells_tests.jl` keeps 4437 tests in the
+quick and threaded tiers and leaves four testsets to the full tier (the 2D and 3D waves,
+the 3D brick through the mapped arithmetic and the 3D uniform flow): 74 s against 383 s
+on the laptop at one thread. The quick tier of the whole suite, one thread,
+`--check-bounds=yes`, on Trillium (job 3007792 on tri0001, AMD EPYC 9655, Julia 1.13.4):
+43359 tests passing and 20 left out, 26m53s, the file 73 s of it. The full tier is as on
+the step's run, 43485 tests.
+
+**2026-12-03, step 25.** At 5d472c1 (the mapped fields, rung P1b; run as 5f3afc0, whose
+tree differs only in `CODE.md` and `HISTORY.md`): **47980 tests, every run passing
+whole** with the tables, on Trillium (job 3008060 on tri0288, AMD EPYC 9655, `compute`,
+Julia 1.13.4; Symmetry's AMD nodes were allocated or reserved, and the job started after
+hours behind a maintenance drain) — side by side on one node:
+
+```
+Test Summary: |  Pass  Total      Time
+TreeGRRMHD.jl | 47980  47980  58m04.3s
+TreeGRRMHD.jl | 47980  47980  38m34.9s
+TreeGRRMHD.jl | 47980  47980  66m44.6s
+TreeGRRMHD.jl | 47980  47980  38m28.5s
+```
+
+at one thread, at four, with `--check-bounds=yes`, and the clean-checkout check at four
+threads (the commit's `git archive`, resolved afresh on a login node without a
+`Manifest.toml`, its test environment run by `test/runtests.jl` in the job): 58m13s,
+38m43s, 66m53s and 38m37s of wall time, against step 24's 37m38s, 29m08s, 45m34s and
+30m00s on the same CPU type. The 4495 tests more are `test/mapped_fields_tests.jl`'s 4496
+and one refusal fewer in `mapped_cells_tests.jl`. The time more is these two files:
+`mapped_fields_tests.jl` took 812, 464 and 869 s (one thread, four, bounds checks), and
+`mapped_cells_tests.jl` 850, 391 and 931 s against step 24's 419, 290 and 515 s, its
+tests unchanged but for that refusal (not measured apart; presumably the fields' half,
+which now runs through the mapped arithmetic on its non-affine blocks). The one-thread and bounds-checked runs now exceed
+an hour, `debug`'s and `amddebugq`'s limit. The log names `waiting: AMR-20` and
+`AMR-21 waiting`. The MPI workload took 177–202 s. `bin/bitwise_compare.jl` in the same
+job, against `main` (6c692ba): every `du` and state of the four cases equal to the bit,
+a right-hand side allocating step 24's bytes ("Multi-patch domains", step 25).
+
+**2026-12-03, step 26.** At 4832179 (the annulus, rung P2): **103637 tests, every run
+passing whole** with the tables, on Trillium (job 3008830 on tri0252, AMD EPYC 9655,
+`compute`, Julia 1.13.4; Symmetry's `amdq` showed idle nodes behind 23 pending jobs and
+`amddebugq` none, and Trillium keeps the comparison with steps 23–25 on one CPU type) —
+side by side on one node:
+
+```
+Test Summary: |   Pass   Total      Time
+TreeGRRMHD.jl | 103637  103637  50m32.9s
+TreeGRRMHD.jl | 103637  103637  37m51.2s
+TreeGRRMHD.jl | 103637  103637  59m38.4s
+TreeGRRMHD.jl | 103637  103637  38m44.1s
+```
+
+at one thread, at four, with `--check-bounds=yes`, and the clean-checkout check at four
+threads (the commit's `git archive`, resolved afresh on a login node without a
+`Manifest.toml`, its test environment run by `test/runtests.jl` in the job): 50m41s,
+37m59s, 59m47s and 38m52s of wall time, against step 25's 58m13s, 38m43s, 66m53s and
+38m37s. Beside them the quick tier at one thread with bounds checks, GitHub's quick cell:
+`103461 passed, 21 broken (left out), 35m17s`. The 55657 tests more than step 25's are
+`test/annulus_tests.jl`'s 101 and, by difference, 55556 from 27652ae's per-cell checks
+that `cell_geometry` and `face_row_areas` are the face-by-face numbers bit for bit, which
+no suite had run before. `annulus_tests.jl` took 135, 110 and 150 s (one thread, four,
+bounds checks) in the full tier and 70 s in the quick tier with bounds checks; the time
+the suite saved is 27652ae's, `mapped_cells_tests.jl` and `mapped_fields_tests.jl` at one
+thread 445 and 638 s against 850 and 812 s (job 3008672, the same tree but for the
+annulus file's tiering commit, whose four runs took 50m51s, 38m41s, 60m12s and 37m55s).
+The log names `waiting: AMR-20` and `AMR-21 waiting`. The MPI workload took 177–203 s.
+`bin/bitwise_compare.jl` in the same job, against `main` (6c692ba): every `du` and state
+of the four cases equal to the bit, and a right-hand side allocating 183200, 285696,
+4362304 and 4989104 bytes, step 25's on Trillium.
+
+**2026-12-03, out of the debug partitions (Erik).** With the multi-patch rungs the
+full suite outgrew the hour that `amddebugq` and Trillium's `debug` give a job: at step 26
+the bounds-checked run took 59m38s on Trillium's EPYC 9655, and Symmetry's Zen 2 and Zen
+3 nodes are slower. Asked whether to trim the full-tier studies or leave the debug
+partitions, Erik chose the second: the suite runs in `amdq` (on Trillium `compute`),
+`jobs/full-suite.toml` asks for two hours (2ecb4af), every full-tier study stays, and the
+tests are to be cleaned up later. Until then `CODE.md`'s rule that the suite fit
+`amddebugq`'s hour is withdrawn.
+
+**2026-12-03, step 27.** At ed8cadb (the cube is the brick, rung P3, with ba6a8b5's
+real shift in the mapped tests and f539ef7 before it): **103660 tests, every run passing
+whole**, on Trillium (job 3009950 on tri0327, AMD EPYC 9655, `compute`, Julia 1.13.4) —
+side by side on one node:
+
+```
+Test Summary: |   Pass   Total      Time
+TreeGRRMHD.jl | 103660  103660  51m39.4s
+TreeGRRMHD.jl | 103660  103660  39m11.4s
+TreeGRRMHD.jl | 103660  103660  60m42.8s
+TreeGRRMHD.jl | 103660  103660  38m51.1s
+```
+
+at one thread, at four, with `--check-bounds=yes`, and the clean-checkout check at four
+threads (the commit's `git archive`, resolved without a `Manifest.toml` on a login node,
+its test environment run by `test/runtests.jl` in the job); the job took 1h01m. Beside
+them the quick tier at one thread with bounds checks: `103480 passed, 22 broken (left
+out), 36m00s`. `test/cube_brick_tests.jl` took 64, 49 and 73 s (one thread, four, bounds
+checks) and 51 s in the quick tier; the multi-patch files at one thread:
+`mapped_fields_tests.jl` 635 s, `mapped_cells_tests.jl` 440 s, `annulus_tests.jl` 135
+s, `geometry_tests.jl` 108 s. The log names `waiting: AMR-16` (the new probe), AMR-20
+and AMR-21. `bin/bitwise_compare.jl` in the same job, against `main` (6c692ba): every
+`du` and state of the four cases equal to the bit, a right-hand side allocating 183200,
+285696, 4362304 and 4989104 bytes, step 26's.
+
+**2026-12-08, step 27a.** At ad25fdd (the sets as tensor components, under TreeAMR 0.3.6
+beside TreeIOHDF5 0.2.6): **103770 tests, every run passing whole**, on Trillium (job
+3049243 on tri0366, AMD EPYC 9655, `compute`, Julia 1.13.4), side by side on one node from
+the commit's snapshot, resolved without a `Manifest.toml` (`ci/full-suite-cluster.sh`):
+
+```
+Test Summary: |   Pass   Total      Time
+TreeGRRMHD.jl | 103770  103770  50m46.0s
+TreeGRRMHD.jl | 103770  103770  38m24.8s
+TreeGRRMHD.jl | 103770  103770  60m12.1s
+```
+
+at one thread, at four and with `--check-bounds=yes`; the job took 1h01m. The first run,
+at b78435d (job 3045090), left out the 7 testsets that read DD2, `103707 passed, 7
+broken`: `jobs/full-suite.toml` named the table directory on Symmetry only, and step 27's
+run had been a job of its own; ad25fdd names Trillium's copy. `test/cube_brick_tests.jl`,
+now the ball's refusal, took 6.1, 4.5 and 6.2 s (one thread, four, bounds checks), and
+`test/tensor_components_tests.jl` 8.3, 8.1 and 8.5 s; `geometry_tests.jl` 106 s at one
+thread. The log names `waiting:` AMR-14, AMR-16, AMR-20, AMR-21, EOS-3, EOS-16, GH-2,
+GH-6 and GH-7, and no `landed:`.

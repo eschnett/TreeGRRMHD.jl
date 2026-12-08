@@ -84,14 +84,17 @@ interior_target(hole::HoleInterior, case; eos=case.eos) = InteriorTarget(hole, c
 end
 
 @kernel function interior_cells_kernel!(uU, fields, eos, provider, hole, t, @Const(origins),
-                                        @Const(spacings), ::Val{D}) where {D}
+                                        @Const(spacings), geom, patches,
+                                        ::Val{D}) where {D}
     I = @index(Global, NTuple)                       # local, owned
     b = I[D + 1]
     n = ntuple(e -> I[e], Val(D))
     h = @inbounds spacings[b]
-    xc = point_x(@inbounds(origins[b]), h, n, Val(cell_staggers(Val(D))))
+    o = @inbounds origins[b]
+    xc = point_position(geom, patches, o, h, n, Val(cell_staggers(Val(D))), b)
     if in_hole(hole, xc)
-        acc = cell_average(fields, eos, provider, xc, oftype(h, t), h, Val(D))
+        acc = case_cell_average(geom, patches, o, h, n, b, fields, eos, provider,
+                                oftype(h, t))
         @inbounds for v in 1:NU
             uU[n..., v, b] = acc[v]
         end
@@ -99,13 +102,14 @@ end
 end
 
 @kernel function interior_points_kernel!(uA, potential, hole, t, @Const(origins),
-                                         @Const(spacings), ::Val{D}, ::Val{C},
+                                         @Const(spacings), geom, patches, ::Val{D},
+                                         ::Val{C},
                                          ::Val{j}) where {D,C,j}
     I = @index(Global, NTuple)                       # local, owned
     b = I[D + 1]
     n = ntuple(e -> I[e], Val(D))
     h = @inbounds spacings[b]
-    x = point_x(@inbounds(origins[b]), h, n, Val(C))
+    x = point_position(geom, patches, @inbounds(origins[b]), h, n, Val(C), b)
     if in_hole(hole, x)
         A, Φ̃ = potential(x, oftype(h, t))
         @inbounds uA[n..., 1, b] = j ≤ 3 ? A[j] : Φ̃
@@ -124,11 +128,13 @@ function paste_interior!(u, p::MHDProblem{T,D}, t) where {T,D}
     it = p.interior
     sets = p.sets
     map_blocks!(interior_cells_kernel!, sets[SEG_U], statearray(u, sets, SEG_U), it.fields, it.eos,
-                it.provider, it.hole, T(t), p.origins, p.spacings, Val(D))
+                it.provider, it.hole, T(t), p.origins, p.spacings, p.geometry, p.patches,
+                Val(D))
     for i in SEG_A:SEG_Φ
         s = sets[i]
         map_blocks!(interior_points_kernel!, s, statearray(u, sets, i), it.potential, it.hole,
-                    T(t), p.origins, p.spacings, Val(D), Val(staggers(s)), Val(i - SEG_A + 1))
+                    T(t), p.origins, p.spacings, p.geometry, p.patches, Val(D),
+                    Val(staggers(s)), Val(i - SEG_A + 1))
     end
     return u
 end
@@ -164,7 +170,7 @@ combined over the ranks (collective; "Running distributed" in `CODE.md`).
 """
 function outside_l1(p::MHDProblem{T,D}, d, r_min) where {T,D}
     sets = p.sets
-    o, hs = Array(p.origins), Array(p.spacings)
+    o, hs, pa = Array(p.origins), Array(p.spacings), host_patches(p)
     one_set(i) = begin
         s = sets[i]
         a = Array(statearray(d, sets, i))
@@ -173,9 +179,11 @@ function outside_l1(p::MHDProblem{T,D}, d, r_min) where {T,D}
         acc, vol = zeros(T, nv), zero(T)
         for b in axes(a, D + 2), I in CartesianIndices(ntuple(_ -> N, Val(D)))
             n = Tuple(I)
-            x = point_x(o[b], hs[b], n, Val(C))
+            x = point_position(p.geometry, pa, o[b], hs[b], n, Val(C), b)
             sum(abs2, x) ≥ T(r_min)^2 || continue
-            w = hs[b]^D
+            # A cell's volume `V hᴰ` (step 24); a point of a potential `|𝒥| hᴰ` (step 25).
+            w = (i == SEG_U ? cell_volume(p.geometry, pa, o[b], hs[b], n, b) :
+                 point_weight(p.geometry, pa, o[b], hs[b], n, Val(C), b)) * hs[b]^D
             vol += w
             for v in 1:nv
                 acc[v] += w * abs(a[n..., v, b])
@@ -203,7 +211,7 @@ function field_l1(p::MHDProblem{T,D}, u, uref, t, r_min) where {T,D}
     update_fields!(p, uref, t)
     ref = map(B -> Array(B.work), f.B)
     update_fields!(p, u, t)
-    o, hs = Array(p.origins), Array(p.spacings)
+    o, hs, pa = Array(p.origins), Array(p.spacings), host_patches(p)
     return ntuple(Val(3)) do d
         s = f.B[d]
         a = Array(s.work)
@@ -211,11 +219,13 @@ function field_l1(p::MHDProblem{T,D}, u, uref, t, r_min) where {T,D}
         acc, vol = zero(T), zero(T)
         for b in axes(a, D + 2), I in CartesianIndices(ntuple(_ -> N, Val(D)))
             n = Tuple(I)
-            x = point_x(o[b], hs[b], n, Val(C))
+            x = point_position(p.geometry, pa, o[b], hs[b], n, Val(C), b)
             sum(abs2, x) ≥ T(r_min)^2 || continue
             k = stored(n, G)
-            acc += hs[b]^D * abs(a[k..., 1, b] - ref[d][k..., 1, b])
-            vol += hs[b]^D
+            # A face's volume `|𝒥| hᴰ`, `hᴰ` on a brick and an affine patch (step 25).
+            w = point_weight(p.geometry, pa, o[b], hs[b], n, Val(C), b) * hs[b]^D
+            acc += w * abs(a[k..., 1, b] - ref[d][k..., 1, b])
+            vol += w
         end
         acc, vol = rank_sum(p, (acc, vol))
         acc / vol
@@ -235,16 +245,16 @@ the ranks (collective).
 function charge_norms(p::MHDProblem{T,D}, u, t, r_min) where {T,D}
     P = update_primitives!(p, u, t)
     a = Array(P.work)
-    o, hs = Array(p.origins), Array(p.spacings)
+    o, hs, pa = Array(p.origins), Array(p.spacings), host_patches(p)
     N, G = P.forest.N, P.G
     l1, mx, tot, vol = zero(T), zero(T), zero(T), zero(T)
     for b in axes(a, D + 2), I in CartesianIndices(ntuple(_ -> N, Val(D)))
         n = Tuple(I)
-        x = point_x(o[b], hs[b], n, Val(cell_staggers(Val(D))))
+        x = point_position(p.geometry, pa, o[b], hs[b], n, Val(cell_staggers(Val(D))), b)
         sum(abs2, x) ≥ T(r_min)^2 || continue
         k = stored(n, G)
         q = a[k..., P_Q, b] * a[k..., P_SQRTG, b]
-        w = hs[b]^D
+        w = cell_volume(p.geometry, pa, o[b], hs[b], n, b) * hs[b]^D
         l1 += w * abs(q)
         mx = max(mx, abs(q))
         tot += w * q

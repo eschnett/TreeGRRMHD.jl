@@ -35,8 +35,9 @@ The package's documents, and what goes in each:
   fixed, the release history, the suite's sizes and timings over time,
   and the implementation plan the package was built by, step by step
   ("The steps of the plan").
-- **`PLAN.md`**, only while a plan is under way (none is now; the
-  neutrinos' plan, steps 16–22, is in `HISTORY.md`): the work breakdown,
+- **`PLAN.md`**, only while a plan is under way (now the multi-patch
+  plan, every set on every patch, steps 23–32; the earlier plans, steps
+  0–22, are in `HISTORY.md`): the work breakdown,
   step by step, for the agents that implement it. When its last rung is done
   its steps move to `HISTORY.md` and the file is deleted.
 
@@ -89,9 +90,9 @@ julia --project=. -e 'using Pkg; Pkg.test(; julia_args = ["--check-bounds=yes"])
 
 At 1.13 `Pkg.test()` runs with bounds checks at `auto`, so the third run
 is not the first (`CODE.md`, "Julia version"). Each full run takes roughly
-15–40 minutes on Symmetry's AMD nodes, side by side as
-`jobs/full-suite.toml` runs them (at four threads the shortest, with bounds
-checks the longest, Zen 2 nodes the slowest; `HISTORY.md`, "The test
+40–60 minutes on Trillium's nodes, and longer on Symmetry's AMD nodes, side
+by side as `jobs/full-suite.toml` runs them (at four threads the shortest,
+with bounds checks the longest, Zen 2 nodes the slowest; `HISTORY.md`, "The test
 suite", has the measurements). The log names every upstream ID still probed as waiting;
 grep it for `waiting:` (a landed item guaranteed by `[compat]` has no
 probe, so `landed:` should not appear).
@@ -299,11 +300,21 @@ The sharp edges, each explained in `CODE.md`, "Sharp edges":
   `gather_state!`, and nothing settles a state before reading it; a
   potential's hook must be a `DirichletBoundary`, whose rate is known.
 - Masks branch, never multiply.
+- A kernel takes `(geom, patches)` beside `origins` and `spacings` and asks
+  `point_position`; a weight or rate over the mesh reads `geometry_spacing`.
+- A mapped kernel branches on `brick_block` and keeps the brick's arithmetic where it
+  holds; a volume integral over the cells goes through `cell_weighted` (`Σ V hᴰ`); a
+  cell's field is `cell_field` of `cell_𝔅`; a corner the brick does not read is
+  `nothing` on its launch.
+- A layout's unglued face is an outer face under the case's hooks; until AMR-21 a
+  case with one declares its potential static.
 - An adapter is a snapshot of its producer's prepared state.
 - A kernel's sum over directions is written out, not `sum(ntuple(… Val(j) …))`.
 - A script picks the integrator's partition from the state's array type.
 - With neutrinos `P` carries state between steps: prepare it at chunk boundaries
   (`resume_neutrinos!`), never refresh it in a monitor.
+- A Cartesian set a schedule is built for declares `components =
+  set_components(…)`; a staggered set none until AMR-16; nothing by hand.
 - A collective call is gated by the replicated forest or an agreed value, never by the
   rank's own blocks; a host diagnostic combines its sums over the ranks before a ratio.
 
@@ -349,8 +360,8 @@ Tests (`CODE.md`, "Tests"):
   `computed_once` inside the first of them, never by a top-level `const`,
   which would run it at include whatever the tier left out. Helpers shared
   between files live in their own files (`recovery_states.jl`,
-  `wave_study.jl`, `multid_runs.jl`, `refinement_meshes.jl`), included by
-  `runtests.jl` before their first user.
+  `wave_study.jl`, `multid_runs.jl`, `refinement_meshes.jl`,
+  `cube_brick.jl`), included by `runtests.jl` before their first user.
 - **Run the full suite locally before opening a pull request.** A pull
   request's CI runs only the two Linux cells, uninstrumented; macOS and
   coverage run on `main`, weekly and on dispatch, and Markdown-only changes
@@ -375,7 +386,9 @@ Tests (`CODE.md`, "Tests"):
   test patterns this package inherits), `~/src/jl/TreeGeneralizedHarmonic`
   (the spacetime; its `CODE.md` and `notes/` for the formulation),
   `~/src/jl/EntropyEOS` (EOS and con2prim), `~/src/jl/SpacetimeMetrics`
-  (analytic backgrounds), `~/src/jl/IMEXRungeKutta` (the time integrator;
+  (analytic backgrounds), `~/src/jl/TreeMultiPatch` (the layouts of a
+  forest of patches, their maps and atlases; a dependency since step 23),
+  `~/src/jl/IMEXRungeKutta` (the time integrator;
   its `CODE.md` is the IMEX design; built in its own repository as the
   plan's steps 4a–4c, and like the others not edited from here).
   `~/src/jl/Con2Prim` is an abandoned prototype; do not depend on it.

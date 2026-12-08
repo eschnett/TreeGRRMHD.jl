@@ -14,7 +14,8 @@
     cell_profile(p::MHDProblem, u, t; metric = p.provider) -> NamedTuple
 
 The owned cells of a three-dimensional state as host vectors, from one recovery of `u` at
-`t` ([`update_primitives!`](@ref)): the cell centres `x` and spacings `h`; from `P`, the
+`t` ([`update_primitives!`](@ref)): the cell centres `x`, spacings `h` and volumes `V` per
+logical volume (1 on a brick and an affine patch; step 25); from `P`, the
 metric `m` (a [`Metric3`](@ref)), `ρ`, the contravariant `E` and `B` (the cell average of
 `curl A`), the charge `q` and the policy flags; and the undensitized total energy `τ`
 (`𝓔 − D`, the fields' included) from the state itself. Over MPI ranks the cells are the
@@ -25,17 +26,19 @@ function cell_profile(p::MHDProblem{T,3}, u, t; metric=p.provider) where {T}
     P = update_primitives!(p, u, T(t); metric)
     a = Array(P.work)
     uU = Array(statearray(u, p.sets, SEG_U))
-    o, hs = Array(p.origins), Array(p.spacings)
+    o, hs, pa = Array(p.origins), Array(p.spacings), host_patches(p)
     N, G = P.forest.N, P.G
-    x, h, ms, ρ, E, B, q, flags, τ = (SVector{3,T}[], T[], Metric3{T}[], T[], SVector{3,T}[],
-                                      SVector{3,T}[], T[], UInt32[], T[])
+    x, h, V, ms, ρ, E, B, q, flags, τ = (SVector{3,T}[], T[], T[], Metric3{T}[], T[],
+                                         SVector{3,T}[], SVector{3,T}[], T[], UInt32[], T[])
     for b in axes(a, 5), I in CartesianIndices((N, N, N))
         n = Tuple(I)
         k = stored(n, G)
         P_at = ntuple(v -> a[k..., v, b], Val(NP))
         m = aux_metric(P_at)
-        push!(x, point_x(o[b], hs[b], n, Val(cell_staggers(Val(3)))))
+        push!(x, point_position(p.geometry, pa, o[b], hs[b], n, Val(cell_staggers(Val(3))),
+                                b))
         push!(h, hs[b])
+        push!(V, cell_volume(p.geometry, pa, o[b], hs[b], n, b))
         push!(ms, m)
         push!(ρ, P_at[P_RHO])
         push!(E, aux_E(P_at))
@@ -44,7 +47,7 @@ function cell_profile(p::MHDProblem{T,3}, u, t; metric=p.provider) where {T}
         push!(flags, unsafe_trunc(UInt32, P_at[P_FLAGS]))
         push!(τ, uU[n..., U_TAU, b] / m.sqrtγ)          # `u` holds the owned cells
     end
-    return (; x, h, m=ms, ρ, E, B, q, flags, τ, comm=communicator(P))
+    return (; x, h, V, m=ms, ρ, E, B, q, flags, τ, comm=communicator(P))
 end
 
 """
@@ -58,7 +61,8 @@ itself. For test-sized meshes and figures; a production run records reductions.
 function gather_profile(prof)
     TreeAMR.commsize(prof.comm) == 1 && return prof
     g(v) = gather_cells(prof.comm, v)
-    return (; x=g(prof.x), h=g(prof.h), m=g(prof.m), ρ=g(prof.ρ), E=g(prof.E), B=g(prof.B),
+    return (; x=g(prof.x), h=g(prof.h), V=g(prof.V), m=g(prof.m), ρ=g(prof.ρ), E=g(prof.E),
+            B=g(prof.B),
             q=g(prof.q), flags=g(prof.flags), τ=g(prof.τ),
             comm=TreeAMR.SerialCommunicator())
 end
@@ -67,7 +71,7 @@ end
     field_diagnostics(prof; radius, center = 0) -> NamedTuple
 
 The field of a [`cell_profile`](@ref) inside (`|x − center| < radius`) and outside a
-sphere, each sum over cells weighted by the proper volume `√γ h³`:
+sphere, each sum over cells weighted by the proper volume `√γ V h³`:
 
 - `energy_in`, `energy_out`: the field energy `½(E·E + B·B)` the normal observer sees;
 - `EB_in`, `EB_out`: `Σ |E·B| / Σ B·B`, the parallel electric field relative to `B`;
@@ -96,7 +100,7 @@ function field_diagnostics(prof; radius, center=zero(eltype(prof.x)), center_rad
     for i in eachindex(prof.x)
         m = prof.m[i]
         k = sum(abs2, prof.x[i] - center) < T(radius)^2 ? 1 : 2
-        w = m.sqrtγ * prof.h[i]^3
+        w = m.sqrtγ * prof.h[i]^3 * prof.V[i]
         E, B = prof.E[i], prof.B[i]
         EE, BB, EB = dot_up(m, E, E), dot_up(m, B, B), dot_up(m, E, B)
         e[k] += w * (EE + BB) / 2
@@ -140,7 +144,7 @@ end
     field_drift(prof, prof0; radius, outer = Inf, center = 0) -> (; inside, outside)
 
 How far the field `B` of the [`cell_profile`](@ref) `prof` has moved from `prof0`'s on the
-same mesh: `Σ √γ h³ |B − B₀| / Σ √γ h³ |B₀|`, with `|·|` the metric's norm, inside the
+same mesh: `Σ √γ V h³ |B − B₀| / Σ √γ V h³ |B₀|`, with `|·|` the metric's norm, inside the
 sphere `|x − center| < radius` and in the shell `radius ≤ |x − center| < outer`. Over MPI
 ranks the two profiles are the same rank's, and the sums are combined over `prof.comm`.
 """
@@ -154,7 +158,7 @@ function field_drift(prof, prof0; radius, outer=Inf, center=zero(eltype(prof.x))
         r² < T(outer)^2 || continue
         k = r² < T(radius)^2 ? 1 : 2
         m = prof.m[i]
-        w = m.sqrtγ * prof.h[i]^3
+        w = m.sqrtγ * prof.h[i]^3 * prof.V[i]
         δ = prof.B[i] - prof0.B[i]
         num[k] += w * sqrt(dot_up(m, δ, δ))
         den[k] += w * sqrt(dot_up(m, prof0.B[i], prof0.B[i]))
@@ -175,7 +179,7 @@ tallies are summed over the ranks (collective).
 """
 function ohm_map(p::MHDProblem{T,D}, region, nregions::Integer) where {T,D}
     X = Array(p.f.X.work)
-    o, hs = Array(p.origins), Array(p.spacings)
+    o, hs, pa = Array(p.origins), Array(p.spacings), host_patches(p)
     N, GX = p.f.X.forest.N, p.f.X.G
     cells = zeros(Int, nregions)
     acc = zeros(T, nregions, N_OHM_BITS + 4)
@@ -183,7 +187,8 @@ function ohm_map(p::MHDProblem{T,D}, region, nregions::Integer) where {T,D}
              X_RECOVERIES)
     for b in axes(X, D + 2), I in CartesianIndices(ntuple(_ -> N, Val(D)))
         n = Tuple(I)
-        r = region(point_x(o[b], hs[b], n, Val(cell_staggers(Val(D)))))
+        r = region(point_position(p.geometry, pa, o[b], hs[b], n,
+                                  Val(cell_staggers(Val(D))), b))
         cells[r] += 1
         k = stored(n, GX)
         for (j, s) in enumerate(slots)

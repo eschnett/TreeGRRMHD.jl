@@ -127,6 +127,59 @@ const W_YE = 3
 const W_U = 4
 const W_E = 7
 
+# --- The sets' variables as tensor components ----------------------------------
+#
+# Every set whose variables are Cartesian tensor components and that a schedule is built
+# for declares them as such (TreeAMR 0.3.6, its M24), and TreeAMR derives what a mirror,
+# a quarter turn and a half turn do to each variable, which no set here writes by hand
+# ("Every patch: symmetric balls" in `CODE.md`). The densities, the energies, the
+# entropies, `Yₑ`, `Φ̃` and `α` are scalars; `S_i`, `𝔈ⁱ`, `uⁱ`, `Eⁱ` and `βⁱ` vectors
+# (under a signed permutation of the axes an upper and a lower index transform alike);
+# `γ_ij` and `K_ij` symmetric. A vector has its three components on every mesh: TreeAMR
+# leaves an index past `D` alone.
+#
+# The staggered sets declare nothing — `A_d`, the fluxes `F_d` and `Fν_d` and the
+# `EMF_d`: their numbers are components along a patch's chart axes, which a Cartesian
+# declaration would misstate on a patch whose axes are not the Cartesian ones. They wait
+# for AMR-16's chart basis (`CODE.md`, "Requests still waiting"); `𝔅ᵈ`, derived from `A`,
+# with them. Nor do the scratch sets no schedule is built for (`P`, `X`, the step cache,
+# the work sets), which a forest with a mirror would need declared.
+
+scalar_component(name::Symbol) = TensorField(name, 0)[]
+vector_components(name::Symbol) = (v = TensorField(name, 1); [v[1], v[2], v[3]])
+# The upper triangle row by row, `xx, xy, xz, yy, yz, zz`, as `Mv` stores it.
+symmetric_components(name::Symbol) =
+    (t = TensorField(name, 2; symmetric=(1, 2)); [t[i, j] for i in 1:3 for j in i:3])
+
+"""
+    set_components(set::Symbol) -> Vector
+
+The variables of the Cartesian set `set` as components of TreeAMR's `TensorField`s, one
+per slot in the slots' order, for `FieldSet`'s `components`: `:U` (`√γ D`, `√γ S_i`,
+`√γ τ`, `√γ D Yₑ`, `√γ D s`, `𝔈ⁱ`), `:W` (`ρ★`, `s`, `Yₑ`, `uⁱ`, `Eⁱ`), `:Φ` (`Φ̃`),
+`:Mv` (`α`, `βⁱ`, `γ_ij`, `K_ij`), `:Nν` (`N` and `𝓔` of each species) or `:Nτ` (`τ⁰`,
+`τ¹` of each species, then `κ⁰`, `κ¹`). The staggered sets have none until AMR-16 ("Every
+patch: symmetric balls" in `CODE.md`).
+"""
+function set_components(set::Symbol)
+    set === :U && return [scalar_component(:D); vector_components(:S);
+                          scalar_component(:τ); scalar_component(:DYₑ);
+                          scalar_component(:Ds); vector_components(:𝔈)]
+    set === :W && return [scalar_component(:ρ★); scalar_component(:s);
+                          scalar_component(:Yₑ); vector_components(:u);
+                          vector_components(:E)]
+    set === :Φ && return [scalar_component(:Φ̃)]
+    set === :Mv && return [scalar_component(:α); vector_components(:β);
+                           symmetric_components(:γ); symmetric_components(:K)]
+    set === :Nν && return [scalar_component(Symbol(q, i)) for i in 1:3 for q in (:N, :𝓔)]
+    set === :Nτ && return [scalar_component(Symbol(q, α, :_, i))
+                           for q in (:τ, :κ) for i in 1:3 for α in 0:1]
+    throw(ArgumentError(
+        "set_components knows the Cartesian sets :U, :W, :Φ, :Mv, :Nν and :Nτ, got " *
+        ":$set; the staggered sets declare no components until AMR-16, whose chart " *
+        "basis they need"))
+end
+
 """
     MHDFields
 
@@ -162,29 +215,41 @@ struct MHDFields{D,FU,FA,FΦ,FP,FB,FF,FE,FX}
 end
 
 """
-    mhd_fields(T, forest; G=3, backend=CPU()) -> MHDFields
+    mhd_fields(T, forest; G=3, backend=CPU(), layout=nothing, glue=:copy) -> MHDFields
 
 The field sets of the scheme over `forest`, in the element type `T` and on
 `backend`, with ghost width `G` for every ghosted set (see
 [`MHDFields`](@ref)). Requires `N ≥ 2G + 2` (TreeAMR's invariant for a
 vertex-like dimension), which a staggered set imposes in every dimension.
+
+`layout` *(step 23)*: `nothing` for a brick, or the TreeMultiPatch layout whose forest
+`forest` is, which is checked (`check_layout`); `glue` is how every set takes its
+ghosts across the layout's glues, TreeAMR's `:copy` (the default) or `:interpolate`
+("Across a glue" in `CODE.md`). Pass the same `layout` to [`MHDProblem`](@ref).
+
+`U`, `W` and `Φ̃` declare their variables as Cartesian tensor components
+([`set_components`](@ref)); the staggered sets declare none until AMR-16 ("Every patch:
+symmetric balls" in `CODE.md`).
 """
 function mhd_fields(::Type{T}, forest::Forest{D}; G::Integer=3,
-                    backend=CPU()) where {T,D}
+                    backend=CPU(), layout=nothing, glue::Symbol=:copy) where {T,D}
+    layout === nothing || TreeMultiPatch.check_layout(layout, forest)
     G ≥ 2 || throw(ArgumentError(
         "the ghosted sets need G ≥ 2: the piecewise-linear reconstruction reads " *
         "two cells beyond a face, and the curl reads one edge beyond a stored face; " *
         "got G = $G. CODE.md's table reserves G = 3 for PPM, WENO-Z and MP5 (step 7)."))
-    fs(nvars, g, c) = FieldSet{T}(forest, nvars; G=g, centering=c, backend=backend)
+    fs(nvars, g, c; components=nothing) =
+        FieldSet{T}(forest, nvars; G=g, centering=c, glue=glue, components=components,
+                    backend=backend)
     vD = Val(D)
-    U = fs(NU, G, cellcentered(D))
+    U = fs(NU, G, cellcentered(D); components=set_components(:U))
     # The potentials. A block owns both face planes of a vertex-like
     # dimension (TreeAMR 0.3, closed blocks), so a closed box is
     # mirror-symmetric without AMR-8's symmetric walls.
     A = ntuple(j -> fs(1, G, edge_centering(vD, j)), 3)
-    Φ = fs(1, G, vertexcentered(D))
+    Φ = fs(1, G, vertexcentered(D); components=set_components(:Φ))
     P = fs(NP, G, cellcentered(D))
-    W = fs(NW, G, cellcentered(D))
+    W = fs(NW, G, cellcentered(D); components=set_components(:W))
     B = ntuple(d -> fs(1, G, face_centering(vD, d)), 3)
     F = ntuple(d -> fs(NU, 0, face_centering(vD, d)), D)
     EMF = ntuple(j -> fs(1, 0, edge_centering(vD, j)), 3)

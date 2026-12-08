@@ -81,19 +81,23 @@ chunk against the whole state, and a copy of the whole state per chunk is
 hundreds of megabytes on a run worth putting on a device at all; those go
 through `block_mapreduce` and `mesh_mapreduce` and stay where the data is.
 """
-function hostcopy(fs::FieldSet{T}) where {T}
+function hostcopy(fs::FieldSet)
     get_backend(fs.work) isa CPU && return fs
-    # The whole layout, not merely the forest: a field set carries its own
-    # ghost width and centering, and either one left at its default would
-    # give the copy a differently shaped working array — which `hostcopy!`
-    # would then reject. `G` has no default at all, which is what turns the
-    # first of those mistakes into an error message instead of a wrong
-    # answer. The parity and the rotation too, which a field set over a
-    # reflecting or rotating forest cannot be built without.
-    host = FieldSet{T}(fs.forest, fs.nvars; G=fs.G, centering=fs.centering,
-                       parity=fs.parity, rotation=fs.rotation)
-    return hostcopy!(host, fs)
+    return hostcopy!(host_twin(fs), fs)
 end
+
+# An empty field set on the host with `fs`'s whole layout, not merely its forest: a field
+# set carries its own ghost width and centering, and either one left at its default would
+# give the copy a differently shaped working array — which `hostcopy!` would then reject.
+# `G` has no default at all, which is what turns the first of those mistakes into an
+# error message instead of a wrong answer. Its declarations too, which a field set over a
+# reflecting or turning forest cannot be built without: the components a Cartesian set
+# declares (TreeAMR 0.3.6, [`set_components`](@ref)) and the parity, rotation and half
+# turn, given or derived from them, which agree with them.
+host_twin(fs::FieldSet{T}) where {T} =
+    FieldSet{T}(fs.forest, fs.nvars; G=fs.G, centering=fs.centering, glue=fs.glue,
+                components=fs.components, parity=fs.parity, rotation=fs.rotation,
+                halfturn=fs.halfturn)
 
 """
     hostcopy!(dst, src)

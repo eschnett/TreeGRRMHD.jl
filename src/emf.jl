@@ -100,3 +100,52 @@ fields live" in `CODE.md`).
 """
 @inline gauge_potential(m::Metric3{T}, Φ̃::T, A::SVector{3,T}) where {T} =
     m.α * Φ̃ / m.sqrtγ - sum(m.β .* A)
+
+# The HLL weights along the logical axis whose covector is `k` (step 25): the light cone
+# of `k` ([`light_cone`](@ref)), the logical system's speeds.
+@inline function hll_weights(m::Metric3{T}, k::SVector{3,T}) where {T}
+    λm, λp = light_cone(m, k)
+    ap = max(zero(T), λp)
+    am = max(zero(T), -λm)
+    s = inv(ap + am)
+    return ap * s, am * s, ap * am * s
+end
+
+"""
+    uct_hll_emf(m::Metric3, E, Bᵃ, Bᵇ, ℓ, K^a, K^b) -> EMF_d
+
+The same on a non-affine patch (step 25, "The scheme on a mapped patch" in `CODE.md`), in
+the edge's frame ([`edge_frame`](@ref)): the circulation of `α E + β × B` along the edge
+per logical length, `α ℓ · γ E + √γ (β^a Bᵇ − β^b Bᵃ)` for each state with `β^a = K^a ·
+β`, the face-normal fields `Bᵃ`, `Bᵇ` the logical ones per logical area, undensitized,
+and the HLL weights and dissipation from the light cones of `K^a` and `K^b`. With `ℓ =
+e_d`, `K^a = e_a`, `K^b = e_b` it is the `Val(d)` method.
+"""
+@inline function uct_hll_emf(m::Metric3{T}, E::NTuple{4,SVector{3,T}}, Bᵃ::NTuple{2,T},
+                             Bᵇ::NTuple{2,T}, ℓ::SVector{3,T}, Ka::SVector{3,T},
+                             Kb::SVector{3,T}) where {T}
+    wa_L, wa_R, da = hll_weights(m, Ka)
+    wb_L, wb_R, db = hll_weights(m, Kb)
+    α, β, sg = m.α, m.β, m.sqrtγ
+    γℓ = m.γ * ℓ
+    βa, βb = sum(Ka .* β), sum(Kb .* β)
+    e(Eij, Ba, Bb) = α * sum(γℓ .* Eij) + sg * (βa * Bb - βb * Ba)
+    @inbounds begin
+        e_LL = e(E[1], Bᵃ[1], Bᵇ[1])
+        e_LR = e(E[2], Bᵃ[2], Bᵇ[1])
+        e_RL = e(E[3], Bᵃ[1], Bᵇ[2])
+        e_RR = e(E[4], Bᵃ[2], Bᵇ[2])
+        avg = wa_L * (wb_L * e_LL + wb_R * e_LR) + wa_R * (wb_L * e_RL + wb_R * e_RR)
+        return avg + sg * (da * (Bᵇ[2] - Bᵇ[1]) - db * (Bᵃ[2] - Bᵃ[1]))
+    end
+end
+
+"""
+    gauge_potential(m::Metric3, Φ̃, A, K) -> αΦ − β^a A_a
+
+The same on a non-affine patch (step 25): `A` the logical circulations averaged to the
+vertex, and `β^a = K^a_i β^i` with `K` at the vertex ("The scheme on a mapped patch" in
+`CODE.md`, the gauge).
+"""
+@inline gauge_potential(m::Metric3{T}, Φ̃::T, A::SVector{3,T}, K::SMatrix{3,3,T}) where {T} =
+    m.α * Φ̃ / m.sqrtγ - sum((K * m.β) .* A)

@@ -63,6 +63,9 @@ else
     # landed: before any physics, so that a release that lost a name is
     # found here rather than by a `MethodError` in the middle of a step.
     timed_include("prerequisite_tests.jl")
+    # Step 27a: every Cartesian set declares its variables as tensor components (TreeAMR
+    # 0.3.6), and TreeAMR derives the keywords a downstream would write by hand.
+    timed_include("tensor_components_tests.jl")
     # Step 1: the units, the variables and the 3+1 primitive recovery.
     timed_include("units_tests.jl")
     # The helpers (moved out of the test files 2026-11-08) are included before
@@ -102,6 +105,31 @@ else
     # TreeAMR's rule of 2026-12-01: every state is unified, the prescribed walls' `du` is
     # the hook's rate, a regrid's state is the fill's. Uses `refinement_meshes.jl`'s `RF`.
     timed_include("unified_tests.jl")
+    # Step 23, rung P0: the geometry provider changes nothing — a brick under a one-patch
+    # affine atlas (`helpers/affine_box.jl`, a layout for the tests only) is the brick.
+    # Uses `recovery_states.jl`'s `rec_allocations`. The uniform metric with a shift of these
+    # files and the next two is flat spacetime in linear coordinates
+    # (`helpers/linear_minkowski.jl`, a metric for the tests only).
+    timed_include("helpers/affine_box.jl")
+    timed_include("helpers/linear_minkowski.jl")
+    timed_include("geometry_tests.jl")
+    # Step 24, rung P1a: the cells on a mapped patch — a brick under a smooth periodic
+    # displacement (`helpers/wavy_box.jl`, a layout for the tests only), with no field.
+    # Uses `recovery_states.jl`'s `rec_allocations`.
+    timed_include("helpers/wavy_box.jl")
+    timed_include("mapped_cells_tests.jl")
+    # Step 25, rung P1b: the fields on a mapped patch, on the same wavy box. Uses
+    # `mapped_cells_tests.jl`'s helpers and `recovery_states.jl`'s `rec_allocations`.
+    timed_include("mapped_fields_tests.jl")
+    # Step 26, rung P2: the annulus, its glue copied and its circles outer faces under the
+    # case's hooks. Uses `mapped_cells_tests.jl`'s and `mapped_fields_tests.jl`'s helpers,
+    # `geometry_tests.jl`'s `bits_equal` and `helpers/affine_box.jl`'s `AffineBox`.
+    timed_include("annulus_tests.jl")
+    # Step 27, rung P3: the cube is the brick — the seven-patch ball under interpolated
+    # glues, a block of the cube whose stencils reach no glue against the brick
+    # (`cube_brick.jl`'s case and comparison, which `device_tests.jl` makes on a device).
+    timed_include("cube_brick.jl")
+    timed_include("cube_brick_tests.jl")
     # Step 9: analytic curved backgrounds — the Wald solution and the magnetized Bondi
     # flow on a Kerr-Schild hole, with its interior.
     timed_include("curved_tests.jl")

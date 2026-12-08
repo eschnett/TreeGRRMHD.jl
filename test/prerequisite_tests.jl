@@ -37,6 +37,7 @@
 using KernelAbstractions: CPU, @kernel, @index
 using StaticArrays: SVector
 import SpacetimeMetrics
+import TreeMultiPatch
 
 # Reached through the package rather than added to the test environment a
 # second time: IMEXRungeKutta is not in the General registry, so the test
@@ -82,7 +83,7 @@ prereq_values(nvars, tag) =
                  :RegridFlag, :Refine, :Coarsen, :Keep, :regrid!, :adapt_to_initial_data!,
                  :total_mass, :firing_boxes, :UnifySchedule, :unify!, :isunified,
                  :unified_deviation, :root_position, :level, :blockkey,
-                 :communicator, :blockrange)
+                 :communicator, :blockrange, :TensorField)
         @test name in names(TreeAMR)
     end
     # The communicator verbs a distributed run combines its own host values with
@@ -351,6 +352,46 @@ end
     prereq_report("AMR-14", landed,
                   landed ? "`set_leaf_weights!`" :
                   "the curve is split by leaf counts only; wanted for the tabulated star")
+end
+
+@testset "AMR-16: chart components across sets and glues (when landed)" begin
+    # Guards nothing yet (step 27 added the probe, its request's downstream check): without
+    # it no staggered set of this package builds on a ball, since TreeAMR 0.3.5 refuses an
+    # edge or a face set across a glue that exchanges its axes; P3's claims and rung P4 wait
+    # for it. TreeAMR 0.3.6 declares components in the Cartesian basis only (its M24).
+    landed = isdefined(TreeAMR, :TensorField) &&
+             try
+                 TreeAMR.TensorField(:A, 1; basis=:chart)
+                 true
+             catch e
+                 e isa ArgumentError || rethrow()
+                 false
+             end
+    prereq_report("AMR-16", landed,
+                  landed ? "`TensorField(…; basis = :chart)`" :
+                  "no chart basis for a set's components; wanted by P3's ball and step 28 (P4)")
+end
+
+@testset "AMR-21: a relative hook handed the ghost's patch (when landed)" begin
+    # Guards the potentials' relative hook on a forest of patches (step 24): with it, a
+    # case on a layout whose potential depends on `t` maps each ghost's position through
+    # the atlas (`MappedBoundary`), as the matter's hook does through `WithPatch`; TreeAMR
+    # 0.3.3 refuses the form. Probed by a fill on the annulus, whose walls are outer faces.
+    annulus = TreeMultiPatch.PolarAnnulus(1.0, 2.0, (4, 2))
+    forest = TreeMultiPatch.layout_forest(Float64, annulus; N=8)
+    fs = FieldSet{Float64}(forest, 1; G=2, centering=vertexcentered(2))
+    schedule = GhostSchedule(fs, TreeGRRMHD.default_ops_A(); atlas=annulus)
+    landed = try
+        fill_ghosts!(fs, schedule;
+                     boundary=CellBoundary(Relative(WithPatch((x, p) -> zero(x[1])))))
+        true
+    catch e
+        e isa ArgumentError || rethrow()
+        false
+    end
+    prereq_report("AMR-21", landed,
+                  landed ? "`CellBoundary(Relative(WithPatch(f)))`" :
+                  "the relative hook takes no patch; wanted by step 26 (P2)")
 end
 
 @testset "EOS-$n: performance only, no probe" for n in (16,)
