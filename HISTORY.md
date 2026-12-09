@@ -8985,3 +8985,11 @@ finish `Float64` in 20 minutes, so on a device the fused recovery and the cold D
 moved to the full tier. The old `[after]` line of each gate run reported the last outcome
 line in its log, which for a killed run was a group's; the suite's own last line is the
 one that counts.
+
+The gate on 7f06200 (study `treegrrmhd-gate-7f06200b95`): on a Trillium node (job 3057518)
+the bounds-checked run passed in 334 s, the threaded one in 209 s and the MPI comparison in
+220 s; on one H200 (Symmetry job 630789) the device tests took 1028 s at `Float32` — the
+magnetized star 287 s and the hot DD2 star 316 s, against 145 s and 75 s in the trial run
+beside the fused recovery — and `Float64` did not finish in 20 minutes. So on a device the
+three 3D stars went to the full tier too, and the gate's GPU job runs the wave, the tube
+and the rotor.

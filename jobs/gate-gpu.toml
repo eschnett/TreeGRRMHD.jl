@@ -1,15 +1,18 @@
 # The gate's device half (TreeAMR's TESTING.md, "Gate, on a cluster"): `device_tests.jl` on
 # CUDA, on one GPU, beside `jobs/gate.toml`'s CPU node, once in `Float64` and once in
 # `Float32`, each run on the device against the same run on the host. A Mac's Metal has no
-# `Float64`, so the scheme, the recovery and the tables in `Float64` on a device are tested
-# here and nowhere else before a merge. `ci/gate.sh` submits both specs; by hand:
+# `Float64`, so the scheme and the recovery in `Float64` on a device are tested here and
+# nowhere else before a merge (the tables on a device are the full tier's). `ci/gate.sh`
+# submits both specs; by hand:
 #
 #     simlaunch prepare <study> --site symmetry --spec jobs/gate-gpu.toml
 #     simlaunch submit <study> jobs/gate-gpu.toml --site symmetry
 #
-# Ten minutes of run time, twenty asked for. The whole file, both recoveries and the
-# tabulated stars, both types in one process, took 51 minutes on an H200 before the suite
-# took its tiers; `jobs/device-tests.toml` still runs that, in the full tier.
+# Ten minutes of run time, twenty asked for: the wave, the tube and the rotor under the
+# two-phase recovery, against the same runs on the host. The whole file, both recoveries and
+# the 3D stars, both types in one process, took 51 minutes on an H200 before the suite took
+# its tiers, and the stars alone at one type ten (2026-12-08); `jobs/device-tests.toml` runs
+# all of it, in the full tier.
 name = "gate-gpu"
 description = "TreeGRRMHD's gate tier on CUDA: the device tests, Float64 and Float32"
 env = "test+cuda"                   # the suite's dependencies, and CUDA

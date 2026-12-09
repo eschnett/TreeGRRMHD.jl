@@ -7341,7 +7341,7 @@ The commands are in `CLAUDE.md`, "Commands"; the rule for a new testset in its
   uniform flows, the magnetized star's and the vertex metric's convergence, the mapped
   patch's 3D runs and wave studies, the annulus's waves and rotor, M0's and the coupled
   exchange's rates; on a device (`jobs/device-tests.toml`, `jobs/device-mpi.toml`) the fused
-  recovery and the cold DD2 star.
+  recovery and the three 3D stars (the magnetized, the cold and the hot DD2 star).
 
 **The runs and their times** (2026-12-08; the gate's and GitHub's are recorded with the
 commit they ran on):
@@ -7508,7 +7508,8 @@ suite"](HISTORY.md#the-test-suite). The coupled suite shares two helpers,
   ("Precision and devices"); in the suite the CPU stands in for the device, and each run is
   made once and compared with itself, the device run being the host run's very call, so on
   the CPU every run is the gate's; on a device the quick tier runs the wave, the gate the
-  rotor and the stars too, the full tier the fused recovery and the cold DD2 star besides.
+  tube and the rotor too, and the full tier the three stars and the fused recovery besides
+  (the gate's GPU job has ten minutes, and the stars alone took that at `Float32`).
   `TREEGRRMHD_TEST_T` runs one type. It runs under the suite's runner
   (`test/runtests.jl device_tests`, as the gate's GPU job does), and also by
   itself, `TREEGRRMHD_TEST_BACKEND=cuda` or `metal` in an environment with the device

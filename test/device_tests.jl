@@ -109,7 +109,8 @@ end
 # holds bit for bit to the other.
 const DEVICE_RECOVERIES = DEVICE_REAL ? (true, false) : (false,)
 
-# The runs, each `(name, tier, make)` with `make()` giving `(case, Val(D), keywords)`: the
+# The runs, each `(name, tier, device, make)` with `make()` giving `(case, Val(D), keywords)`,
+# `tier` the run's tier on the CPU standing in and `device` on a device: the
 # Alfvén wave (every kernel of the scheme on a periodic box, against its exact solution),
 # the magnetized atmosphere tube (the reset at every stage and the magnetization cutoff's
 # stiff stage solve, under the step cache), the adaptive rotor (the adaptation, a regrid and
@@ -120,8 +121,9 @@ const DEVICE_RECOVERIES = DEVICE_REAL ? (true, false) : (false,)
 # run of a table was refused at its first kernel) and the hot one with neutrinos. The
 # suite's own sizes, made short; the wave on 40 cells, where its error is large enough for
 # `Float32`'s rounding (below). The quick tier keeps the wave, which reaches every kernel of
-# the scheme; the others are the gate's, the tier a device runs, but for the cold DD2 star,
-# the full tier's.
+# the scheme; on the CPU the others are the gate's but for the cold DD2 star, the full
+# tier's; on a device the tube and the rotor are the gate's and the three stars the full
+# tier's.
 function device_runs(::Type{T}) where {T}
     star() = magnetized_tov_case(T; σ₀=1e6, μ_max=10, L=12, roots=3)
     tab = if DD2_PRESENT
@@ -151,24 +153,24 @@ function device_runs(::Type{T}) where {T}
         end
         # The cold star is the full tier's: the hot one uploads the same table, with the
         # composition and the neutrinos' kernels besides.
-        (("tabulated TOV star (DD2)", :full, dd2_run),
-         ("hot DD2 star with neutrinos", :gate, hot_run))
+        (("tabulated TOV star (DD2)", :full, :full, dd2_run),
+         ("hot DD2 star with neutrinos", :gate, :full, hot_run))
     else
         ()
     end
-    return (("Alfvén wave", :quick,
+    return (("Alfvén wave", :quick, :quick,
              () -> (alfven_wave_case(T; roots=4), Val(1),
                     (; N=10, t_end=1 // 8, limiter=:mc))),
-            ("magnetized atmosphere tube", :gate,
+            ("magnetized atmosphere tube", :gate, :gate,
              () -> (atmosphere_tube_case(T; By=1e-3,
                                          model=MagnetizationCutoff(Constant(T(1e3)), T(10)),
                                          roots=20), Val(1),
                     (; N=10, t_end=1 // 5, chunk=1 // 10, limiter=:mc))),
-            ("adaptive rotor", :gate,
+            ("adaptive rotor", :gate, :gate,
              () -> (magnetic_rotor_case(T; roots=4), Val(2),
                     (; N=8, t_end=1 // 20, chunk=1 // 40, limiter=:mc, maxlevel=1,
                      refine_tol=T(0.08), coarsen_tol=T(0.02), buffer=4))),
-            ("magnetized TOV star", :gate,
+            ("magnetized TOV star", :gate, :full,
              () -> (s = star();
                     (s, Val(3),
                      (; N=8, t_end=1, chunk=1 // 2, limiter=:mc,
@@ -234,13 +236,14 @@ device_same_seeds(dev, host) =
     all(s -> dev[s].cold == host[s].cold &&
              dev[s].warm + dev[s].reused == host[s].warm + host[s].reused, keys(host))
 
-# A run's tier on this device: on a real device the fused recovery is the full tier's, since
-# the two-phase one is the device's default and the gate's GPU job has ten minutes
-# (`jobs/gate-gpu.toml`); `jobs/device-tests.toml` runs both. On the CPU standing in, where
-# a run is compared with itself, every run is the gate's: the local run's device half (Metal)
-# and the gate's GPU job run the quick tier's wave on a device.
-device_tier(tier, two_phase) =
-    DEVICE_REAL ? (two_phase ? tier : :full) : (tier === :quick ? :gate : tier)
+# A run's tier here. On a real device it is the run's `device` tier, and the fused recovery
+# is the full tier's, since the two-phase one is the device's default: the gate's GPU job has
+# ten minutes (`jobs/gate-gpu.toml`; the 3D stars alone took ten at `Float32` on an H200),
+# and `jobs/device-tests.toml` runs everything. On the CPU standing in, where a run is
+# compared with itself, every run is the gate's: the local run's device half (Metal) and the
+# gate's GPU job run the quick tier's wave on a device.
+device_tier(tier, device, two_phase) =
+    DEVICE_REAL ? (two_phase ? device : :full) : (tier === :quick ? :gate : tier)
 
 function device_testsets()
     @testset "The recovery's default is the backend's: split on a device, fused on the CPU" begin
@@ -257,8 +260,8 @@ function device_testsets()
             @test (p.handoff !== nothing) == !(backend isa CPU)
         end
     end
-    @tier_each device_tier(tier, tp) @testset "A run on $DEVICE_LABEL reproduces the host run at $T, two-phase $tp: $name" for
-            T in DEVICE_TYPES, tp in DEVICE_RECOVERIES, (name, tier, make) in device_runs(T)
+    @tier_each device_tier(tier, device, tp) @testset "A run on $DEVICE_LABEL reproduces the host run at $T, two-phase $tp: $name" for
+            T in DEVICE_TYPES, tp in DEVICE_RECOVERIES, (name, tier, device, make) in device_runs(T)
         # Guards a device path that runs and answers differently: a kernel that reads a host
         # array (which the CPU forgives), a reduction that sees a different block, a hook or
         # a limiter that does not reach the device state, or a regrid that flags a different
