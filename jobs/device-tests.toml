@@ -1,27 +1,30 @@
 # The device tests (step 14): `test/device_tests.jl` by itself, on a device, against the
 # host runs it makes beside it — on CUDA at `Float32` and `Float64`, on Metal at `Float32`,
-# each with both recoveries, and where the tables are, the tabulated star. Its testset is named `TreeGRRMHD.jl`, so `ci/suite-summary.sh`
-# reads its log as it reads the suite's. The suite itself runs the same file with the CPU
-# standing in.
+# each with both recoveries, and where the tables are, the tabulated stars: the full tier
+# (the gate's GPU job, `jobs/gate-gpu.toml`, runs the gate tier's part of it). Its testset
+# is named `TreeGRRMHD.jl`, so `ci/suite-summary.sh` reads its log as it reads the suite's.
+# The suite itself runs the same file with the CPU standing in.
 name = "device-tests"
 env = "test+cuda"
-vars = { TREEGRRMHD_TEST_BACKEND = "cuda" }
+vars = { TREEGRRMHD_TEST_BACKEND = "cuda", TREEGRRMHD_TEST_TIER = "full" }
 
 [site.symmetry]                     # one H200 and its 8 cores; h200q, by the profile's rule
 resources = { gpus = 1 }
 time = "2:00:00"
-# the real tables, for the tabulated star's run (`test/tables.jl`); a site's `vars` replace
-# the top level's
-vars = { TREEGRRMHD_TEST_BACKEND = "cuda", ENTROPYEOS_TABLE_DIR = "/mnt/beegfs/eschnetter/EOS" }
+# the real tables, for the tabulated stars' runs (`test/helpers/tables.jl`); a site's `vars`
+# replace the top level's
+vars = { TREEGRRMHD_TEST_BACKEND = "cuda", TREEGRRMHD_TEST_TIER = "full",
+         ENTROPYEOS_TABLE_DIR = "/mnt/beegfs/eschnetter/EOS" }
 
 [site.trillium-gpu]                 # one H100 and its 24 cores; `--queue compute` (debug allows one hour)
 resources = { gpus = 1 }
 time = "2:00:00"                    # 51 minutes on an H200 (step 27), and the host's runs beside
-vars = { TREEGRRMHD_TEST_BACKEND = "cuda", ENTROPYEOS_TABLE_DIR = "/scratch/eschnett/claude/EOS" }
+vars = { TREEGRRMHD_TEST_BACKEND = "cuda", TREEGRRMHD_TEST_TIER = "full",
+         ENTROPYEOS_TABLE_DIR = "/scratch/eschnett/claude/EOS" }
 
 [site.local]                        # the laptop's GPU
 env = "test+metal"
-vars = { TREEGRRMHD_TEST_BACKEND = "metal" }
+vars = { TREEGRRMHD_TEST_BACKEND = "metal", TREEGRRMHD_TEST_TIER = "full" }
 
 [[run]]
 label = "device"

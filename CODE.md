@@ -5371,47 +5371,23 @@ numbers the suite prints are identical across the change at each version,
 and 1.12 differs from 1.13, at the same flags, only in the last digits of
 six recorded worst cases.
 
-CI runs three cells of the package's suite, all at 1.13: macOS/arm64,
-Linux, and Linux at four threads; and a fourth job, the coupled suite
-(`coupled/`, Linux, one thread, bounds checks), on every trigger. The macOS cell carries the coverage, which at 1.13 costs 1.24x
-(6m27s against 5m12s, both with bounds checks).
-
-The cells run in two tiers, the same in every Tree* repository: a pull
-request runs the two Linux cells and the coupled job, uninstrumented; a push to `main`, a
-weekly schedule and a manual dispatch add the macOS cell and its coverage.
-Markdown and `docs/` changes run no CI, on pull requests as well as pushes,
-and tags are not tested, since a release tags a commit `main` has passed.
-Why (most commits touch only Markdown, and macOS cells queue behind the
-other repositories'): TreeAMR's `HISTORY.md` ("Development environment and
-CI") and [HISTORY.md, "Julia version"](HISTORY.md#julia-version).
-
-The suite runs in **tiers** (`test/tiers.jl`, after
-TreeGeneralizedHarmonic's), chosen by `TREEGRRMHD_TEST_TIER`. On GitHub's
-runners at four threads the 1D studies take 4–8 times their one-thread
-time (the 3D and curved runs are faster threaded), where on Symmetry four
-threads are faster than one throughout; the measurements are in
-[HISTORY.md, "Julia version"](HISTORY.md#julia-version). So `full`, the
-default, runs everything (the workstation and Symmetry before a pull
-request, `ci/full-suite.sh`, and CI's weekly run); `quick`, CI's one-thread
-cells, leaves out the `@full_tier` testsets (the curved cases' `h = M/8`
-runs, the 1000-step uniform flows, the vertex metric's and the magnetized
-star's convergence studies); and `threaded`, CI's four-thread cell,
-also the `@serial_tier` ones, the 1D studies. The kernels are one code for
-D = 1, 2, 3, so the 2D and 3D runs, refinement, the curved backgrounds, the
-step cache and the two-phase recovery still exercise every threaded path,
-and the 1D runs held bit for bit to 2D and 3D runs stay. A testset left out
-is one skipped test ("Broken") per testset (per iteration, in a loop) and
-is named at the end of the run. The runs several testsets read are made on first
-use (`computed_once`) rather than by top-level constants, and the helpers
-shared between files live in files of their own. A fourth tier, `mpi`, runs
-the MPI comparison alone, as CI's job of its own does; every other tier
-runs it too where the machine has room for three ranks (16 GB;
-`test/mpi_jobs.jl`), and CI's other cells skip it
-(`TREEGRRMHD_TEST_MPI=0`; "Running distributed").
+CI (`.github/workflows/CI.yml`) runs the two GitHub runs of TreeAMR's `TESTING.md`, all at
+1.13: on a pull request and a push to `main` the quick tier on Linux, bounds checks forced,
+in three jobs (the plain files in two shares by weight, and the two files that spawn); on a
+daily schedule, when `main` changed and every Monday, the gate tier on Linux at one and four
+threads, on macOS without the MPI comparison, and with coverage on Linux without forced
+bounds checks (`--code-coverage` with `--check-bounds=yes` miscompiles on GitHub's AVX-512
+Zen 4/5 runners under 1.13, TreeGeneralizedHarmonic's finding), and the coupled suite.
+Precompiled code is built for a fixed CPU (`JULIA_CPU_TARGET`, `x86-64-v3` and `apple-m1`),
+which the cache's key names. Markdown and `docs/` changes run no CI, and tags are not
+tested, since a release tags a commit `main` has passed. The tiers themselves are in
+[Tests](#tests); why the cells were what they were before them is in [HISTORY.md, "Julia
+version"](HISTORY.md#julia-version).
 
 1.12 and later redefine a `const` silently, where 1.11 refused, so the
-duplicate-constant check at the top of `test/runtests.jl` is the only thing
-that finds a top-level name two test files share.
+duplicate-constant check in `test/runtests.jl` (a testset of the suite's own process, over
+the test files and the helpers) is the only thing that finds a top-level name two files
+share, which a process that includes both would quietly redefine.
 
 `Project.toml` names IMEXRungeKutta there, by its GitHub URL at
 `rev = "main"`; EntropyEOS, registered since EOS-0, resolves from General
@@ -6086,7 +6062,9 @@ which no other rank count could read and which carried no device array:
 ### Distributed tests
 
 - **`test/mpi_tests.jl`** collects `test/mpi_workload.jl`, run by `test/mpi_jobs.jl` as one
-  `mpiexec -n 3` launch of two threads per rank (TreeGH's pattern): every case over three
+  `mpiexec -n 3` launch (TreeGH's pattern; two threads per rank in the gate's MPI run, one
+  where the core budget is smaller), and in the quick tier one `mpiexec -n 2` launch of the
+  Alfvén wave's two cases and the refusal: every case over three
   ranks, then two, then one, and serially, each group writing its lines, compared line by
   line with the serial run — bit for bit, or for a line of sums (`~`) to `rtol = 10⁻¹²`,
   and exactly at one rank (`test/mpi_lines.jl`). The cases: the 1D Alfvén wave and its
@@ -6115,8 +6093,10 @@ which no other rank count could read and which carried no device array:
   tests' four runs at both types and both recoveries, distributed on the devices against
   the same distributed on the hosts, under the single-device tolerances; 306 of 306 on
   each rank in 19 minutes.
-- **CI** runs the MPI comparison as a job of its own (`TREEGRRMHD_TEST_TIER=mpi`); the
-  other cells skip it (`TREEGRRMHD_TEST_MPI=0`), and the device runs stay on Symmetry.
+- **CI** runs the quick tier's MPI comparison (two ranks) in its job of the spawning files;
+  the gate's MPI run runs the whole at three ranks under the site's MPI, and the scheduled
+  macOS cells skip it (`TREEGRRMHD_TEST_MPI=0`). The device runs are the gate's GPU job and
+  the device specs.
 
 ## Multi-patch domains
 
@@ -7115,7 +7095,7 @@ an **(open)** above.
   ("Precision and devices"), so in each set they differ by no more than the brick's
   device run differs from its host run, in the 8 blocks and at every point at least 3
   cells in, and after one step at every point at least 9 cells in; with the contraction
-  switched off the device's numbers are the CPU's claims bit for bit. `test/cube_brick.jl`,
+  switched off the device's numbers are the CPU's claims bit for bit. `test/helpers/cube_brick.jl`,
   `test/cube_brick_tests.jl`; the measurements in [HISTORY.md, "Multi-patch
   domains"](HISTORY.md#multi-patch-domains). `bin/bitwise_compare.jl` still
   holds every case to `main` (6c692ba) bit for bit; the suite, 103660 tests,
@@ -7124,7 +7104,7 @@ an **(open)** above.
   `test/cube_brick_tests.jl` and `test/device_tests.jl` assert that the ball
   is refused at its first edge set, `A_1` across the glue of patches 2 and 4,
   an `ArgumentError` naming a set staggered by axis across a glue that
-  exchanges two axes; `test/cube_brick.jl` keeps the case, the problems and
+  exchanges two axes; `test/helpers/cube_brick.jl` keeps the case, the problems and
   the comparison for step 28. The suite, 103770 tests, passes whole at one and
   four threads and with bounds checks, from a clean checkout (HISTORY.md, "The
   test suite").
@@ -7316,23 +7296,70 @@ it names has the reasons.
 
 ## Tests
 
-The suite is `test/runtests.jl`. It runs in tiers (`test/tiers.jl`,
-chosen by `TREEGRRMHD_TEST_TIER`; see "Julia version"): `full`, the
-default, runs everything; `quick` leaves out the `@full_tier` testsets (the
-finest curved runs, the 1000-step uniform flows, the vertex metric's and
-the magnetized star's convergence studies); `threaded` also the
-`@serial_tier` ones (the 1D studies); `mpi` runs `test/mpi_tests.jl` alone. The rules for a new testset are in
-`CLAUDE.md`, "Conventions". At its end the suite prints each file's wall time, longest
-first, and the MPI workload's own (`the MPI workload took …`), which say where the time
-goes. The full suite runs three ways side by side in two hours, in Symmetry's `amdq` or
-Trillium's `compute` (`jobs/full-suite.toml`): every full-tier study is kept, and cutting
-the suite's time is left for a later clean-up of the tests ([HISTORY.md, "The test
-suite"](HISTORY.md#the-test-suite)). On GitHub the quick tier at one thread takes about 34 minutes of its
-cell's 60 on a fast runner and 55 on a slow one, which runs every file 1.6 times as long
-(measured at steps 25 and 26); how it fits on every runner is **(open)**, Erik's: the
-threading test's subprocess and the device tests' CPU stand-in, which GitHub's four vCPUs
-slow most, out of the quick tier, or a longer limit ([HISTORY.md, "Multi-patch
-domains"](HISTORY.md#multi-patch-domains), step 27a).
+The suite runs in the three tiers of TreeAMR's
+[`TESTING.md`](https://github.com/eschnett/TreeAMR.jl/blob/main/TESTING.md), `quick ⊆
+gate ⊆ full`, chosen by `TREEGRRMHD_TEST_TIER` (`quick` unless set), on TreeAMR's shared
+test code (`test/shared/TreeTests.jl`: the markers `@tier` and `@tier_each`, the core budget
+`TREE_TEST_CORES`, the machine-wide lock, the layout over processes and the report).
+`test/runtests.jl` is that runner; `test/test_groups.jl` lists the helper files
+(`TEST_HELPERS`, `test/helpers/`, included first by every test process), every test file
+with its weights and first tier (`TEST_FILES`; the suite fails on a `*_tests.jl` it does not
+name), and the cores the two spawning files use (`SPAWNING_CORES`). Every test file runs on
+its own after the helpers (`julia --project=test test/runtests.jl <file>`), so any split of
+the files over processes is a correct one; a definition two files use lives in a helper.
+The commands are in `CLAUDE.md`, "Commands"; the rule for a new testset in its
+"Conventions".
+
+**The tiers.**
+
+- **`quick`** — the local run on the laptop and GitHub's pull requests — keeps every claim
+  whose cheapest instance fits, and each layer's main path once: the pointwise physics, the
+  recovery, the stage solve and the rates at `Float64`; the scheme in 1D (the Alfvén wave,
+  Balsara 1, the current sheet, a run in chunks), one 2D run (translation and turning
+  against 1D, `:mc`), one regrid (the tracked shock tube), the unified state after every
+  step, the multi-patch geometry's queries, sets and refusals in 2D, the Cowling star, the
+  matter adapter, M0 on the Cowling star, the neutrinos' feedback in 2D, a checkpoint's
+  restart, the thread comparison on the tube (`thread_workload.jl quick`) and the MPI
+  comparison of the Alfvén wave's two cases at two ranks of one thread (`mpi_workload.jl … quick`). The
+  device tests' CPU stand-in compares a run with itself, so on the CPU every device run is
+  the gate's; the local run's Metal half and the gate's GPU job run the quick tier's wave on
+  a device.
+- **`gate`** — the gate on a cluster before a merge, and GitHub's daily schedule — holds
+  everything a merge must not break: every claim in 1D, 2D and 3D, every limiter, both float
+  types, every tube and case, the curved backgrounds, the mapped patch's and the annulus's
+  runs, the 3D stars (the magnetized star, M0's ball and its luminosity, the vertex metric's
+  Cowling star), the step cache's warm seeds, the two-phase recovery over whole runs, the
+  thread comparison of the tube, the rotor and the star, and the MPI comparison of every case
+  at three ranks. Claims with no quick instance, because their cheapest one did not fit: the
+  2D symmetric cases (`multid_cases_tests.jl`, a gate file), the curved backgrounds' runs and
+  right-hand-side orders, the mapped patch's uniform states and bricks, refinement's static
+  conservation, flux and AMR-9 claims, the vertex metric's orders, `Yₑ`'s order, M0's steady
+  state, light front and jet, the 1D EM wave and `Float32` scheme runs, and every device run
+  on the CPU.
+- **`full`** — `jobs/full.toml`, weekly and before a milestone — adds the high-resolution
+  convergence studies and long evolutions: the curved cases at `h = M/8`, the 1000-step
+  uniform flows, the magnetized star's and the vertex metric's convergence, the mapped
+  patch's 3D runs and wave studies, the annulus's waves and rotor, M0's and the coupled
+  exchange's rates; on a device (`jobs/device-tests.toml`, `jobs/device-mpi.toml`) the fused
+  recovery and the three 3D stars (the magnetized, the cold and the hot DD2 star).
+
+**The runs and their times** (2026-12-08; the gate's and GitHub's on 68f0d75):
+
+| Run | Where | Time |
+|---|---|---|
+| local, quick tier | `Pkg.test()` on the laptop (Apple M3 Pro, 3 cores, load about 10) | 302 s: groups of 146–183 s, then the spawning files 106 s |
+| local, device half | `device_tests.jl` on Metal, `Float32`, after it | 93 s |
+| gate, CPU | `jobs/gate.toml`, one Trillium node (job 3058258) | bounds-checked 337 s, four threads 202 s, MPI 220 s |
+| gate, GPU | `jobs/gate-gpu.toml`, one H200 (Symmetry job 630831) | `Float64` 343 s, `Float32` 318 s |
+| quick, GitHub | three jobs on an AMD EPYC 9V74 runner (run 48214070110) | 7m03, 6m55 and 6m34 a job; the suite 294, 270 and 241 s |
+
+The suite is compilation-bound: a file costs about as much inside a group as alone (each
+case compiles its own kernels), so the quick tier was cut by instances, not by mesh size.
+Before the tiers the suite was one process including every file in order, `full` by
+default (an hour bounds-checked on Trillium, 34–55 minutes a GitHub cell for its old quick
+tier); the measurements behind each move are in [HISTORY.md, "The test
+suite"](HISTORY.md#the-test-suite). The coupled suite shares two helpers,
+`helpers/computed_once.jl` and `helpers/tables.jl`.
 
 - `test/prerequisite_tests.jl`: the names the scheme calls, the IMEX
   contract, and a probe per upstream ID still waiting ([Requests still
@@ -7347,7 +7374,7 @@ domains"](HISTORY.md#multi-patch-domains), step 27a).
   the density factor to an EOS's).
 - `test/recovery_tests.jl`, `test/pointwise_tests.jl` and
   `test/stage_solve_tests.jl`, which share the state generators of
-  `test/recovery_states.jl`.
+  `test/helpers/recovery_states.jl`.
 - `test/step_cache_tests.jl` (the step cache) and `test/two_phase_tests.jl`
   (the two-phase recovery against fused, bit for bit).
 - `test/scheme_tests.jl` and `test/wave_tests.jl` (the convergence
@@ -7355,17 +7382,17 @@ domains"](HISTORY.md#multi-patch-domains), step 27a).
 - `test/shocktube_tests.jl`, `test/resistive_tests.jl`,
   `test/atmosphere_tests.jl`.
 - `test/reconstruction_tests.jl` (with `wave_tests.jl`, uses
-  `test/wave_study.jl`).
+  `test/helpers/wave_study.jl`).
 - `test/multid_tests.jl` and `test/multid_cases_tests.jl` (use
-  `test/multid_runs.jl`).
+  `test/helpers/multid_runs.jl`).
 - `test/refinement_tests.jl` and `test/refinement_cases_tests.jl` (use
-  `multid_runs.jl` and `test/refinement_meshes.jl`).
+  `multid_runs.jl` and `test/helpers/refinement_meshes.jl`).
 - `test/geometry_tests.jl` (step 23, rung P0): the geometry provider's
   queries, the refusals, and a brick under a one-patch affine atlas against
   the brick, bit for bit, in 2D and 3D, through a run and the vertex
-  metric (the 3D right-hand side in a shifted metric and the 3D run in the
-  full tier, the 3D kernels in Kerr-Schild and the vertex metric in every
-  tier); its layout, `AffineBox`, is `test/helpers/affine_box.jl`. Layouts
+  metric (the queries and refusals in the quick tier, the 2D brick and run, the 3D
+  kernels in Kerr-Schild and the vertex metric in the gate, the 3D right-hand side in a
+  shifted metric and the 3D run in the full tier); its layout, `AffineBox`, is `test/helpers/affine_box.jl`. Layouts
   that exist only for tests live in `test/helpers/`, written against
   TreeAMR's atlas interface and TreeMultiPatch's `PatchLayout`; so does the
   uniform metric with a lapse, a shift and a non-diagonal `γ_ij` that this
@@ -7376,9 +7403,10 @@ domains"](HISTORY.md#multi-patch-domains), step 27a).
   (areas closing every cell, volumes tiling the box, a left-handed shell's
   normals), the brick through the mapped arithmetic, the uniform flow and
   its negative control, the sound and entropy waves' orders, the vertex
-  metric's gradient, the refusals and the hooks; the 2D testsets in every
-  tier, and the 3D brick and uniform flow and both wave studies in the full
-  tier only; its
+  metric's gradient, the refusals and the hooks; the geometry, the gradient and the
+  refusals in 2D in the quick tier, the 2D brick and uniform flow and the 3D geometry in
+  the gate, and the 3D brick and uniform flow and both wave studies in the full
+  tier; its
   layout, `WavyBox` (a periodic brick under a smooth displacement, with a
   `frame = :centre` variant whose areas and volumes are the analytic
   frame's), is `test/helpers/wavy_box.jl`.
@@ -7387,19 +7415,21 @@ domains"](HISTORY.md#multi-patch-domains), step 27a).
   faces and cell field, the uniform state with a uniform field and its
   negative control, the brick through the mapped arithmetic with a field, the
   EM and Alfvén waves (`oblique_case` along the diagonal, in 3D too) and the
-  resistive tube made periodic against a fine 1D brick run; the 2D uniform
-  state and brick in every tier, the 3D ones and the studies in the full tier.
+  resistive tube made periodic against a fine 1D brick run; the mapped forms and the 2D
+  uniform field's faces in the quick tier, the 2D uniform state and brick in the gate, the
+  3D ones and the studies in the full tier.
 - `test/annulus_tests.jl` (step 26, rung P2): the annulus's outer and kinked
   faces, its geometry beyond the walls and at a glue, an open affine box with the
   case's hooks against the brick bit for bit, the uniform state with a uniform
   field through both circles, the hooks at a curved face and the refusals, every
   glued face's flux and edge's EMF one number and the cells' rate the circles'
-  flux, in every tier; the plane waves across the ring against the brick and the
-  rotor off-centre across a glue in the full tier.
+  flux (the sets, the geometry and the hooks in the quick tier, the runs in the gate); the
+  plane waves across the ring against the brick and the rotor off-centre across a glue in
+  the full tier.
 - `test/cube_brick_tests.jl` (step 27, rung P3): since TreeAMR 0.3.5 the
   seven-patch ball's refusal at its first edge set, until AMR-16, in every
   tier, and in `test/device_tests.jl` on a device. Its case, problems and
-  comparison are `test/cube_brick.jl`'s, kept for step 28, which makes step
+  comparison are `test/helpers/cube_brick.jl`'s, kept for step 28, which makes step
   27's claims again (the cube's lattice and initial state the brick's, a
   right-hand side of the cube against the brick on the blocks whose stencils
   reach no glue, and the state after one step).
@@ -7410,8 +7440,9 @@ domains"](HISTORY.md#multi-patch-domains), step 27a).
 - `test/curved_tests.jl`: the right-hand side's truncation error, the
   drift to `t = M/2` at `h = M/4`, `M/8`, the interior, the curved-space
   bit identity; its boundary testset holds a gauge offset out of `𝔅`.
-- `test/tov_tests.jl`: its runs are 3D at `N = 8` and a few `M` long, so
-  its testsets run in every tier, unmarked.
+- `test/tov_tests.jl`: the star pointwise and the Cowling star's run in the quick tier,
+  the step-10 script against `evolve!` in the gate; the star itself is
+  `test/helpers/tov_star.jl`'s, shared with the next two files.
 - `test/vertex_metric_tests.jl`: the vertex metric at every centering.
 - `test/adm_matter_tests.jl`: `ADMMatter` on the Cowling star, bound to a
   vertex set of the suite's own making (no TreeGH), both forms and both
@@ -7422,18 +7453,18 @@ domains"](HISTORY.md#multi-patch-domains), step 27a).
   density, the same σ at `ρ_min = 10⁻¹⁰` and `10⁻¹²` on the initial data and
   the studies' `10⁴ ρ_min` bit for bit; the magnetized star at `h = 1` to `2M` (∇·B, `E·B`,
   the drift, the rest mass, the outcome map); the convergence to `h = 1/2`
-  is `@full_tier`.
+  is the full tier's, the star at `h = 1` and its outcome map the gate's.
 - `test/ye_advection_tests.jl`: a smooth `Yₑ` profile carried
   by a uniform flow at the scheme's order, and a step within its two
-  values, `D Yₑ` to rounding; 1D, so `@serial_tier`.
+  values, `D Yₑ` to rounding (the step in the quick tier, the profile's order in the gate).
 - `test/tabulated_tov_tests.jl`: the cold barotrope against
   DD2's slice, the solve's convergence and the 1.4 M☉ radius, the
   composition table, the initial data's validity, and the star at `h = 1`
   to 4 M (the drift, rest mass and `D Yₑ` net of the reset, the entropy
-  floors). Every testset reads DD2 and is gated by `test/tables.jl`
+  floors). Every testset reads DD2 and is gated by `test/helpers/tables.jl`
   (`@dd2_gated`): where `ENTROPYEOS_TABLE_DIR` does not hold the table, as
-  on GitHub, it is one skipped test, named at the end of the run. Symmetry's
-  suite sets the variable (`jobs/full-suite.toml`).
+  on GitHub, it is one skipped test, named at the end of the run. The gate's
+  and full run's specs set the variable.
 - `test/neutrino_rates_tests.jl`: the Fermi integrals against 128-bit
   quadrature; RJS96's β-processes in detailed balance; the pair emission
   against BRT06's fit; the nucleons' blocking; the scattering blocking
@@ -7449,17 +7480,19 @@ domains"](HISTORY.md#multi-patch-domains), step 27a).
   sphere; coarse-fine faces and a regrid against the uniform mesh; a box
   with no outer face refused (step 17; 2D and 3D, no tier).
 - `test/m0_tests.jl`: the static ball's steady state against the radial
-  solution, and its rate to 32³ (`@full_tier`); the light front; the error
+  solution, and its rate to 32³ (the full tier); the light front; the error
   along an axis and a diagonal; conservation across coarse-fine faces and a
   regrid; the redshift outside the Cowling star; the matter bit for bit
   without feedback; a ball carried by a jet, the Doppler factor on its axis
-  and its rate behind the front to 128² (`@full_tier`) (step 18; 3D, 16³ and
-  32³; 2D, 32² to 128²). `bin/m0_ball.jl` runs 64³
-  (`jobs/m0-ball.toml`).
+  and its rate behind the front to 128² (the full tier) (step 18; 3D, 16³ and
+  32³; 2D, 32² to 128²); the Cowling star's redshift in the quick tier, the other runs in
+  the gate. The ball and its run are `test/helpers/m0_ball.jl`'s, which
+  `bin/m0_ball.jl` includes to run 64³ (`jobs/m0-ball.toml`).
 - `test/neutrino_coupling_tests.jl`: the feedback's lepton and energy balance
   in a right-hand side, an implicit stage and a regrid, in 2D and 3D across
   coarse-fine faces, with no cell repaired; the coupled exchange against its
-  closed form, and its rates to 32³ (`@full_tier`) (step 19).
+  closed form, and its rates to 32³ (the full tier) (step 19); the 2D balance in the quick
+  tier.
 - `test/neutrino_star_tests.jl`: the tabulated rates in a kernel against the
   pointwise rates, on the synthetic table, and `M0Leakage`'s refusals; a run
   with neutrinos restarted from its checkpoint, bit for bit, on a static and
@@ -7470,26 +7503,32 @@ domains"](HISTORY.md#multi-patch-domains), step 27a).
   cold and hot stars with neutrinos at `h = 1` to 2M (DD2-gated) (step 20).
 - `test/threading_tests.jl`: the digests of three runs (`test/thread_workload.jl`: the
   magnetized atmosphere tube, the adaptive rotor, the magnetized star) against a
-  subprocess at another thread count, line for line ("Precision and devices"). The
-  subprocess (`test/thread_jobs.jl`) starts at the start of the suite where the machine has
-  room for its threads beside the suite's, as the MPI job does, and the test collects it.
+  subprocess at another thread count, line for line ("Precision and devices"); the quick
+  tier runs the tube alone. The subprocess (`test/thread_jobs.jl`) runs at four threads, or
+  the core budget if smaller, while the test process waits.
 - `test/device_tests.jl`: the same four kinds of run on a device and on the host, compared
   ("Precision and devices"); in the suite the CPU stands in for the device, and each run is
-  made once and compared with itself, the device run being the host run's very call. It also runs by
+  made once and compared with itself, the device run being the host run's very call, so on
+  the CPU every run is the gate's; on a device the quick tier runs the wave, the gate the
+  tube and the rotor too, and the full tier the three stars and the fused recovery besides
+  (the gate's GPU job has ten minutes, and the stars alone took that at `Float32`).
+  `TREEGRRMHD_TEST_T` runs one type. It runs under the suite's runner
+  (`test/runtests.jl device_tests`, as the gate's GPU job does), and also by
   itself, `TREEGRRMHD_TEST_BACKEND=cuda` or `metal` in an environment with the device
   package (`jobs/device-tests.toml`), and under MPI with `TREEGRRMHD_TEST_DEVICE_MPI=1`
   (`jobs/device-mpi.toml`).
 - `test/checkpoint_tests.jl`: a restart bit for bit, and the refusals; and
   `test/mpi_tests.jl`, the distributed runs against the serial ones
   (`test/mpi_workload.jl`, launched by `test/mpi_jobs.jl`, compared by
-  `test/mpi_lines.jl`; "Running distributed"). The `mpi` tier runs only the latter, as
-  CI's MPI job does.
+  `test/mpi_lines.jl`; "Running distributed"): the Alfvén wave's two cases at two ranks in the quick
+  tier, every case at three ranks in the gate, where it runs in the gate's MPI run under the
+  site's MPI.
 
 **The coupled suite** is `coupled/runtests.jl`, in `coupled/`'s own
 environment, which loads TreeGeneralizedHarmonic beside this checkout
-("The coupling contract"); it shares `test/tiers.jl`. GitHub CI runs it in
-a job of its own at one thread with bounds checks (`CLAUDE.md`,
-"Commands").
+("The coupling contract"); it has no tiers and shares `test/helpers/computed_once.jl`
+and `test/helpers/tables.jl`. GitHub CI runs it on its daily schedule, in a job of its own
+at one thread with bounds checks (`CLAUDE.md`, "Commands").
 - `coupled/prerequisite_tests.jl`: GH-1, GH-3 and GH-4 detected and
   asserted; GH-2 and GH-7 reported.
 - `coupled/coupled_tests.jl`: TreeGH's `ADMMetric` against the analytic
@@ -7730,12 +7769,11 @@ contract"):
   `coupled/tov_coupled_study.jl table=dd2` and `coupled/tov_coupled.jl
   table=dd2`, the tabulated star ("Validation ladder" 7).
 
-`ci/full-suite.sh` (the workstation) and `ci/full-suite-cluster.sh` (a
-cluster, through SimLaunch) run the full suite as a commit status, and
-`ci/suite-summary.sh` reads Test's summary from a log for both
-(`CLAUDE.md`, "Commands"). `jobs/` holds the SimLaunch job specs, one per
-kind of cluster job: `full-suite.toml`, the suite at the floor at one
-thread, at four and with bounds checks, side by side on one node;
+`ci/gate.sh` runs TreeAMR's gate script on this repository, which submits the gate's
+specs and posts their result as the commit status `gate`, and `ci/suite-summary.sh` reads
+Test's summary from a device job's log (`CLAUDE.md`, "Commands"; [Tests](#tests)).
+`jobs/` holds the SimLaunch job specs, one per kind of cluster job: `gate.toml` and
+`gate-gpu.toml`, the gate tier on a CPU node and on one GPU, and `full.toml`, the full tier;
 `device-tests.toml`, `test/device_tests.jl` on one H200 (or the laptop's GPU);
 `device-mpi.toml`, the same under MPI on two H200s ("Running distributed");
 `tov-cowling-device.toml`, the Cowling star on an H200 at both types and on the node's

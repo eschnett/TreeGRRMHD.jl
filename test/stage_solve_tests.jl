@@ -14,13 +14,12 @@
 #
 # The claims are measured against the stage equation itself, evaluated with
 # the public pieces (`prim2con`, `ampere_stiff_source`), and not against the
-# solve's own residual. The states come from `recovery_states.jl`'s generators
-# (`rec_metric`, `rec_direction`, `rec_gas`), included before this file.
+# solve's own residual. The states come from `helpers/recovery_states.jl`'s generators
+# (`rec_metric`, `rec_direction`, `rec_gas`).
 
 using KernelAbstractions: @kernel, @index, CPU, synchronize
 using Random: Xoshiro
 using StaticArrays: SVector, SMatrix
-import TreeGRRMHD.IRK
 
 const ST = TreeGRRMHD
 # The magnetization cutoff the scheme uses ("Ohm's law and the conductivity"
@@ -654,7 +653,7 @@ end
     iters[i] = n
 end
 
-@testset "The stage solve runs inside a CPU kernel, bit for bit: T=$T" for T in (Float64, Float32)
+@tier_each (T === Float64 ? :quick : :gate) @testset "The stage solve runs inside a CPU kernel, bit for bit: T=$T" for T in (Float64, Float32)
     # Guards the kernel-callability the RHS's `solve_imp!` will rely on
     # (step 5): the solve, its options and its result are `isbits`, nothing
     # throws, allocates or fails to infer, and a kernel computes what the

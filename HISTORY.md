@@ -8937,3 +8937,66 @@ now the ball's refusal, took 6.1, 4.5 and 6.2 s (one thread, four, bounds checks
 `test/tensor_components_tests.jl` 8.3, 8.1 and 8.5 s; `geometry_tests.jl` 106 s at one
 thread. The log names `waiting:` AMR-14, AMR-16, AMR-20, AMR-21, EOS-3, EOS-16, GH-2,
 GH-6 and GH-7, and no `landed:`.
+
+**2026-12-08, TreeAMR's tiers.** The suite moved to the tiers and runs of TreeAMR's
+`TESTING.md` (Erik's rules of 2026-12-02, after TreeAMR, TreeWave, TreeIOHDF5,
+TreeMultiPatch, TreeWaveGR, TreeHydro, TreeGeneralizedHarmonic, TreeWaveOLDG and TreeBSSN).
+Until then it was one process that included every file in order, `full` by default, with
+tiers of its own defined by what they left out (`test/tiers.jl`, 2026-11-08: `quick`
+without the `@full_tier` testsets, `threaded` without the `@serial_tier` 1D studies too,
+`mpi` the MPI comparison alone), and the full suite was checked before a pull request by
+`ci/full-suite.sh` on the laptop and `ci/full-suite-cluster.sh` through
+`jobs/full-suite.toml` on a cluster, each posting a commit status `full-suite/<host>`; on
+GitHub the old quick tier took 34 minutes of a fast runner's hour and 55 of a slow one's.
+Both scripts are gone; the gate (`jobs/gate.toml`, `jobs/gate-gpu.toml`, `ci/gate.sh`,
+posting the status `gate`) is the check before a merge, and `jobs/full.toml` the full run.
+
+First every file was made to run on its own after the helper files, as a commit of its own:
+what files took from each other went to `test/helpers/` (`EOS`, `IRK` and the `using`s to
+`common.jl`; the mapped-patch cases to `mapped_cases.jl`; the TOV star to `tov_star.jl`,
+built on first use; M0's ball to `m0_ball.jl`), and the existing helpers moved there. Each
+file alone then passed at one thread in the old quick tier on the laptop — but for
+`reconstruction_tests.jl`, which hung for four hours in Julia 1.13's type inference
+(`append_edges!` under `typeinf`, in the testset's top-level thunk), alone and on Trillium
+alike. Its 50-cell PPM study took 31 s when called directly, with or without the limiter
+hidden from inference, and hung (killed at 7 minutes) when made through
+`computed_once`'s `get!(f, COMPUTED_ONCE, key)` with a closure capturing the limiter;
+moving the testset's body into a function did not help, and an explicit lookup did. So
+`computed_once` calls its closure behind `Base.inferencebarrier`; in the one-process suite
+the earlier files had inferred the study, which hid it. A read-only scan of every test file
+found six more `computed_once` closures of the same shape (Balsara's runs, the magnetized
+star's, M0's ball and jet, the coupled exchange), which the barrier covers, no non-`const`
+globals, and no top-level `const` doing work that a tier skips.
+
+Measured on the laptop (an Apple M3 Pro, load 6–12), each file alone in the quick tier,
+three at a time: 5103 s of files, the magnetized star's run 687 s, M0's steady state 606 s,
+the vertex metric's Cowling star 155 s, the two-phase recovery over every run 133 s; the
+grouped local run of that tier took 749 s (groups of 510–569 s, the two spawning files 178
+s). A file costs about as much in its group as alone — each case compiles its own kernels
+— so the quick tier was cut by instances and by moving whole runs, in three rounds: 749 →
+445 → 328 → 301 → 302 s (`Pkg.test()`, groups of 146–183 s and the spawning files 106
+s, at a load of about 10; the device half on Metal 93 s besides). What it keeps and what moved is `CODE.md`, "Tests". The trial gate
+(working tree, study `treegrrmhd-tiers-try1`): on Trillium (job 3055741) the MPI run passed
+in 219 s, and the bounds-checked and threaded runs were killed at the 20-minute limit by
+the reconstruction hang, their longest finished files m0 410 s, the device stand-in 401 s
+and the magnetized star 344 s bounds-checked; on one H200 (Symmetry job 630555) the device
+tests took 1070 s at `Float32` (the two-phase runs about 610 s, the fused 380 s) and did not
+finish `Float64` in 20 minutes, so on a device the fused recovery and the cold DD2 star
+moved to the full tier. The old `[after]` line of each gate run reported the last outcome
+line in its log, which for a killed run was a group's; the suite's own last line is the
+one that counts.
+
+The gate on 7f06200 (study `treegrrmhd-gate-7f06200b95`): on a Trillium node (job 3057518)
+the bounds-checked run passed in 334 s, the threaded one in 209 s and the MPI comparison in
+220 s; on one H200 (Symmetry job 630789) the device tests took 1028 s at `Float32` — the
+magnetized star 287 s and the hot DD2 star 316 s, against 145 s and 75 s in the trial run
+beside the fused recovery — and `Float64` did not finish in 20 minutes. So on a device the
+three 3D stars went to the full tier too, and the gate's GPU job runs the wave, the tube
+and the rotor.
+
+The gate on 68f0d75 (study `treegrrmhd-gate-68f0d75593`) passed and was posted as the
+status `gate`: on a Trillium node (job 3058258) bounds-checked 337 s, four threads 202 s,
+MPI 220 s; on one H200 (Symmetry job 630831) `Float64` 343 s and `Float32` 318 s. GitHub's
+quick tier on pull request 33 (run 48214070110, AMD EPYC 9V74 runners): the plain files'
+two shares 7m03 and 6m55 a job (the suite 294 and 270 s), the spawning files 6m34 (241 s);
+before the tiers a pull request's cells took 34–55 minutes.

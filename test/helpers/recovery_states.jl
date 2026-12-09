@@ -2,8 +2,8 @@
 # and `stage_solve_tests.jl` draw from too: an ideal gas per Γ in one box, a
 # boosted spinning Kerr-Schild hole sampled at random events, random
 # directions and fluid states, and the allocation probe. A helper, not a test
-# file (moved out of `recovery_tests.jl` on 2026-11-08): `runtests.jl`
-# includes it before the files that use it.
+# file (moved out of `recovery_tests.jl` on 2026-11-08): every test process
+# includes it first (`TEST_HELPERS` in `test_groups.jl`).
 
 using Random: Xoshiro
 using StaticArrays: SVector

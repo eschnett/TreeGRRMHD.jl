@@ -3,7 +3,7 @@
 # turned and mirrored comparisons, and the conservation of the totals. Used by
 # `multid_tests.jl`, `multid_cases_tests.jl`, `refinement_tests.jl` and
 # `refinement_cases_tests.jl`. A helper, not a test file (moved out of
-# `multid_tests.jl` on 2026-11-08): `runtests.jl` includes it before them.
+# `multid_tests.jl` on 2026-11-08): every test process includes it first.
 
 using StaticArrays: SVector
 

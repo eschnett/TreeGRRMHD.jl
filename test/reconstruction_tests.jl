@@ -3,7 +3,7 @@
 # pointwise — the properties the direction-independence claims of
 # `multid_tests.jl` rest on, and each method's order on smooth data — then the
 # circularly polarized Alfvén wave of `wave_tests.jl` under each method
-# (`wave_study.jl`'s study).
+# (`helpers/wave_study.jl`'s study).
 
 using Random: Xoshiro
 
@@ -111,12 +111,12 @@ end
 # 100 and 200 cells (400 is in `CODE.md`, measured once: it doubles the file's
 # time and moves no rate by more than 0.05).
 const RC_MS = (50, 100, 200)
-# Made by the testset (`computed_once`, `tiers.jl`), MC's once for all three.
+# Made by the testset (`computed_once`), MC's once for all three.
 rc_alfven(lim; Ms=RC_MS) =
     computed_once(() -> wv_study((T, roots) -> alfven_wave_case(T; roots=roots), alfven_period;
                                  limiter=lim, Ms=Ms), (:rc_alfven, lim, Ms))
 
-@serial_tier @testset "The Alfvén wave under $lim converges at second order or better, below MC's error" for lim in (:ppm, :wenoz, :mp5)
+@tier :gate @testset "The Alfvén wave under $lim converges at second order or better, below MC's error" for lim in (:ppm, :wenoz, :mp5)
     # Guards the higher-order methods inside the whole scheme — the fluxes,
     # the UCT EMF's edge values and the face-normal fields' transverse
     # reconstruction all go through `face_value` — on the exact nonlinear

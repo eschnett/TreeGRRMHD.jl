@@ -1,42 +1,36 @@
 name: CI
 
-# Two tiers, the same in every Tree* repository. A pull request runs the
-# Linux cells only, uninstrumented: the full suite has already run on the
-# author's machine (macOS, arm64), so what CI adds there is x86-64 Linux,
-# a clean environment and bounds checks. A push to `main`, the weekly
-# schedule and a manual dispatch run the whole matrix, macOS and coverage
-# included. Tags are not tested: a release tags a commit that has passed
-# on `main`.
+# The two GitHub runs of TreeAMR's TESTING.md, which holds the rules for every Tree*
+# repository. A pull request and a push to `main` run the quick tier on Linux, bounds checks
+# forced, in three jobs of at most ten minutes: what GitHub adds to the laptop's run and the
+# cluster's gate is a clean environment resolved from the registry, and x86-64 Linux under
+# `--check-bounds=yes`. The schedule runs the gate tier: daily when `main` changed in the
+# last day, and every Monday regardless, for what changes without a push here (the
+# registry, and the dependencies taken from `main` through `[sources]`). macOS, coverage
+# and the coupled suite are the schedule's. Markdown and `docs/` changes run nothing: no
+# test reads them. Tags are not tested: a release tags a commit that has already passed on
+# `main`.
 #
-# The suite runs in tiers (`test/tiers.jl`, 2026-11-08, after
-# TreeGeneralizedHarmonic's): the one-thread cells run the *quick* tier,
-# everything but the finest curved runs and the 1000-step uniform flows; the
-# four-thread cell the *threaded* tier, the quick tier less the 1D studies,
-# which took most of its 32 minutes (4-8 times their one-thread time on these
-# runners) and exercise no threaded path the 2D and 3D runs do not. The full
-# suite runs on the workstation and on Symmetry before a pull request,
-# reported on the commit as a `full-suite/<host>` status by `ci/full-suite.sh`;
-# the weekly schedule runs it here too, off anyone's critical path, and a
-# manual dispatch takes the tier as an input.
+# Julia 1.13 is the floor (`julia = "1.13"` in `Project.toml`) and the only version tested:
+# supporting earlier versions slows development and is not useful at the moment (Erik,
+# 2026-10-16; "Julia version" in `CODE.md`). `setup-julia` resolves "1.13" to its latest
+# patch release.
 on:
-  # A Markdown-only change cannot move a measured number.
   push:
     branches: [main]
     paths-ignore: ["**.md", "docs/**"]
   pull_request:
     paths-ignore: ["**.md", "docs/**"]
-  # Weekly, for what changes without a push here: the registry, and the
-  # dependencies taken from `main` through `[sources]`. The Tree*
-  # repositories are staggered by 20 minutes so that their macOS cells do
-  # not queue behind each other (five run at once per account).
+  # The Tree* repositories are staggered by 20 minutes so that their macOS cells do not
+  # queue behind each other (five run at once per account).
   schedule:
-    - cron: "0 6 * * 1"
+    - cron: "0 6 * * *"
   workflow_dispatch:
     inputs:
-      tier:
-        description: "The test tier: quick (threaded at four threads), or full"
+      run:
+        description: "Which run: quick (a pull request's), or scheduled (the gate tier)"
         type: choice
-        options: [quick, full]
+        options: [quick, scheduled]
         default: quick
 
 concurrency:
@@ -44,135 +38,198 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  test:
-    name: Julia ${{ matrix.version }} - ${{ matrix.os }} - ${{ matrix.threads }} thread(s)
-    runs-on: ${{ matrix.os }}
-    # A guard against a runtime regression, not a budget, sized for the full
-    # tier. Raised from 30 to 60 on 2026-11-05: the 4-thread cell took 26
-    # minutes on 2026-10-16 and timed out twice on PR 2, while the 1-thread
-    # cells take 12-13 minutes. The threaded cell is 2.5x slower overall and
-    # up to 12x slower on the small, many-step 1D runs (Alfvén wave, PPM: 44 s
-    # at one thread, 273 s at four), which looks like per-launch threading
-    # overhead on a shared 4-vCPU runner; the threaded tier leaves those runs
-    # out, and the cause is still not measured.
-    timeout-minutes: 60
+  # The quick tier in three parts `test/runtests.jl` knows: the files that start no
+  # subprocess in two shares by weight (`--plain --shard=k/2`), in processes of one thread
+  # on the runner's four vCPUs, and the two that do (`--subprocesses`): the
+  # thread-independence test and the MPI comparison at two ranks. The runner sizes itself by
+  # its default budget of three cores, as on the laptop.
+  quick:
+    name: Quick - ${{ matrix.part }}
+    if: github.event_name == 'push' || github.event_name == 'pull_request' || (github.event_name == 'workflow_dispatch' && inputs.run == 'quick')
+    runs-on: ubuntu-latest
+    # One and a half times the budget of ten minutes (TESTING.md, "Budgets"): a job that
+    # needs more is over budget, and is brought back by moving tests to the gate tier.
+    timeout-minutes: 15
     strategy:
       fail-fast: false
-      # One cell per axis: macOS/arm64, Linux, and threads, all at Julia
-      # 1.13. It is the floor, and the only version tested: every Tree*
-      # package raised its floor to 1.13 on 2026-10-16, because supporting
-      # older versions slows development and is not useful at the moment
-      # (see "Julia version" in `CODE.md`).
       matrix:
-        version: ["1.13"]
-        # macOS/arm64 only off pull requests (see `on:` above).
-        os: ${{ fromJSON(github.event_name == 'pull_request' && '["ubuntu-latest"]' || '["ubuntu-latest", "macOS-latest"]') }}
-        # `threads` is a matrix key, so that the threaded entry below
-        # overwrites it and adds a cell; an entry that only added the key
-        # would merge into the serial Linux cell instead.
-        threads: [1]
         include:
-          # Threaded. Never instrument this one: a coverage hit is an
-          # atomic increment on one counter per line, so threads running
-          # the same kernel contend on one cache line -- TreeHydro measured
-          # 100x.
-          - version: "1.13"
-            os: ubuntu-latest
-            threads: 4
-    # arm64 carries the coverage: one instrumented cell, and only off pull
-    # requests. Instrumented at 1.13 the suite took 1.24x (6m27s against
-    # 5m12s, both with bounds checks, 2026-10-15). A condition here rather
-    # than a `coverage` key in the matrix: a pull request's matrix has no
-    # macOS cell, and an include entry that matches none adds one.
+          - part: plain 1 of 2
+            args: --plain --shard=1/2
+          - part: plain 2 of 2
+            args: --plain --shard=2/2
+          - part: subprocesses
+            args: --subprocesses
+    # Precompiled code is built for one fixed CPU, not the runner's own: GitHub's runners
+    # have different x86 CPUs, and a cache built for `native` on one is refused by another.
     env:
-      # `full` on the weekly schedule and when a dispatch asks for it;
-      # otherwise `threaded` on the four-thread cell and `quick` on the others.
-      TREEGRRMHD_TEST_TIER: ${{ (github.event.inputs.tier == 'full' || github.event_name == 'schedule') && 'full' || (matrix.threads == 4 && 'threaded' || 'quick') }}
-      COVERAGE: ${{ matrix.os == 'macOS-latest' && matrix.threads == 1 && github.event_name != 'pull_request' }}
-      # The MPI comparison is the `mpi` job below, on a runner of its own.
-      TREEGRRMHD_TEST_MPI: "0"
+      JULIA_CPU_TARGET: "x86-64-v3"
     steps:
       - uses: actions/checkout@v7
       - uses: julia-actions/setup-julia@v3
         with:
-          version: ${{ matrix.version }}
+          version: "1.13"
+      # Which CPU this runner has, so that a cache that was restored and then rebuilt anyway
+      # can be matched against the runner that saved it.
+      - name: Show the runner's CPU
+        run: lscpu | grep -E '^(Model name|Flags)' | cut -c1-200
+      # The CPU target is part of the key: Julia does not refuse a cached file built for
+      # another target as long as this CPU can run it.
       - uses: julia-actions/cache@v3
-      # IMEXRungeKutta is not in the General registry. It is added by URL
-      # through `Project.toml`'s `[sources]` rather than by a
-      # `Pkg.add(url = ...)` step here, so that CI, a clean checkout and a
-      # developer's `Pkg.instantiate()` resolve it the same way, from its
-      # remote and never from a sibling checkout (see
-      # "Upstream prerequisites" in `CODE.md`).
+        with:
+          cache-name: julia-cache;workflow=${{ github.workflow }};job=${{ github.job }};cpu=${{ env.JULIA_CPU_TARGET }}
+      # IMEXRungeKutta and TreeMultiPatch are not in the General registry. They are added by
+      # URL through `Project.toml`'s `[sources]` rather than by a `Pkg.add(url = ...)` step
+      # here, so that CI, a clean checkout and a developer's `Pkg.instantiate()` resolve them
+      # the same way, from their remotes and never from a sibling checkout ("Upstream
+      # prerequisites" in `CODE.md`).
+      - uses: julia-actions/julia-buildpkg@v1
+      # Stated, although it is the action's default: the kernels read `@inbounds`, and
+      # `--check-bounds=yes` is, with the gate, the only run that can catch a stencil
+      # walking out of its block.
+      - uses: julia-actions/julia-runtest@v1
+        with:
+          check_bounds: 'yes'
+          coverage: false
+          test_args: ${{ matrix.args }}
+        env:
+          JULIA_NUM_THREADS: 1
+          TREEGRRMHD_TEST_TIER: quick
+
+  # Whether the scheduled run has anything to test: on a Monday always, on other days only if
+  # `main` got a commit in the last day (25 hours, for the schedule's jitter).
+  changed:
+    name: Scheduled - anything new?
+    if: github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.run == 'scheduled')
+    runs-on: ubuntu-latest
+    outputs:
+      run: ${{ steps.check.outputs.run }}
+    steps:
+      - uses: actions/checkout@v7
+      - id: check
+        run: |
+          if [ "${{ github.event_name }}" != schedule ] || [ "$(date -u +%u)" = 1 ] ||
+             [ -n "$(git log -1 --since='25 hours ago' --format=%h)" ]; then
+            echo "run=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "run=false" >> "$GITHUB_OUTPUT"
+            echo "No commit on main in the last day, and it is not Monday: nothing to run."
+          fi
+
+  # The gate tier on GitHub's runners: bounds checks forced on Linux at one thread and at
+  # four, macOS for arm64, and coverage. The tier is more than three processes finish in the
+  # hour a job has, so each cell is split as the quick run is: the files that start no
+  # subprocess in shares by weight (`--plain --shard=k/n`), and the two that do
+  # (`--subprocesses`). GitHub has no tables: the DD2-gated testsets are skipped, by name.
+  scheduled:
+    name: Scheduled - ${{ matrix.os }} - ${{ matrix.threads }} thread(s)${{ matrix.coverage && ' - coverage' || '' }} - ${{ matrix.part }}
+    needs: changed
+    if: needs.changed.outputs.run == 'true'
+    runs-on: ${{ matrix.os }}
+    # One and a half times the budget of an hour.
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # Three processes of one thread on the runner's four vCPUs.
+          - {os: ubuntu-latest, threads: 1, cores: 3, bounds: 'yes', mpi: '', part: plain 1 of 3, args: --plain --shard=1/3}
+          - {os: ubuntu-latest, threads: 1, cores: 3, bounds: 'yes', mpi: '', part: plain 2 of 3, args: --plain --shard=2/3}
+          - {os: ubuntu-latest, threads: 1, cores: 3, bounds: 'yes', mpi: '', part: plain 3 of 3, args: --plain --shard=3/3}
+          - {os: ubuntu-latest, threads: 1, cores: 3, bounds: 'yes', mpi: '', part: subprocesses, args: --subprocesses}
+          # Two processes of four threads: more threads than vCPUs, which a suite bound by
+          # compilation, serial in each process, bears. The thread-independence test runs
+          # against one thread here, and against two to four in the cells at one thread.
+          - {os: ubuntu-latest, threads: 4, cores: 8, bounds: 'yes', mpi: '', part: plain 1 of 3, args: --plain --shard=1/3}
+          - {os: ubuntu-latest, threads: 4, cores: 8, bounds: 'yes', mpi: '', part: plain 2 of 3, args: --plain --shard=2/3}
+          - {os: ubuntu-latest, threads: 4, cores: 8, bounds: 'yes', mpi: '', part: plain 3 of 3, args: --plain --shard=3/3}
+          - {os: ubuntu-latest, threads: 4, cores: 8, bounds: 'yes', mpi: '', part: subprocesses, args: --subprocesses}
+          # A macOS runner has three vCPUs and 7 GB: two processes, in four shares, and no MPI
+          # comparison, whose three ranks of a few GB do not fit (`test/mpi_jobs.jl`). A cell
+          # that is never assigned a runner ends cancelled with no steps; it is rerun, and is
+          # not a failure (TESTING.md).
+          - {os: macOS-latest, threads: 1, cores: 2, bounds: 'yes', mpi: '0', part: plain 1 of 4, args: --plain --shard=1/4}
+          - {os: macOS-latest, threads: 1, cores: 2, bounds: 'yes', mpi: '0', part: plain 2 of 4, args: --plain --shard=2/4}
+          - {os: macOS-latest, threads: 1, cores: 2, bounds: 'yes', mpi: '0', part: plain 3 of 4, args: --plain --shard=3/4}
+          - {os: macOS-latest, threads: 1, cores: 2, bounds: 'yes', mpi: '0', part: plain 4 of 4, args: --plain --shard=4/4}
+          - {os: macOS-latest, threads: 1, cores: 2, bounds: 'yes', mpi: '0', part: subprocesses, args: --subprocesses}
+          # Coverage on a Linux cell without forced bounds checks, in four shares:
+          # `--code-coverage` together with `--check-bounds=yes` miscompiles on GitHub's
+          # AVX-512 Zen 4/5 runners under Julia 1.13, deterministically; either flag alone is
+          # fine (TreeGeneralizedHarmonic's finding, 2026-09-26/27). Never a threaded cell: a
+          # coverage hit is an atomic increment on one counter per line, which threads
+          # running the same kernel contend on (TreeHydro measured 100x).
+          - {os: ubuntu-latest, threads: 1, cores: 3, bounds: 'auto', coverage: true, mpi: '', part: plain 1 of 4, args: --plain --shard=1/4}
+          - {os: ubuntu-latest, threads: 1, cores: 3, bounds: 'auto', coverage: true, mpi: '', part: plain 2 of 4, args: --plain --shard=2/4}
+          - {os: ubuntu-latest, threads: 1, cores: 3, bounds: 'auto', coverage: true, mpi: '', part: plain 3 of 4, args: --plain --shard=3/4}
+          - {os: ubuntu-latest, threads: 1, cores: 3, bounds: 'auto', coverage: true, mpi: '', part: plain 4 of 4, args: --plain --shard=4/4}
+          - {os: ubuntu-latest, threads: 1, cores: 3, bounds: 'auto', coverage: true, mpi: '', part: subprocesses, args: --subprocesses}
+    env:
+      # One fixed CPU per OS, as in the quick job. `apple-m1` is the oldest Apple Silicon,
+      # and a cache built for it loads on any later Apple CPU. The names are per
+      # architecture: `x86-64-v3` is an error on arm64.
+      JULIA_CPU_TARGET: ${{ matrix.os == 'ubuntu-latest' && 'x86-64-v3' || 'apple-m1' }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: julia-actions/setup-julia@v3
+        with:
+          version: "1.13"
+      - name: Show the runner's CPU
+        run: |
+          if command -v lscpu >/dev/null; then
+            lscpu | grep -E '^(Model name|Flags)' | cut -c1-200
+          else
+            sysctl -n machdep.cpu.brand_string
+          fi
+      - uses: julia-actions/cache@v3
+        with:
+          cache-name: julia-cache;workflow=${{ github.workflow }};job=${{ github.job }};cpu=${{ env.JULIA_CPU_TARGET }}
       - uses: julia-actions/julia-buildpkg@v1
       - uses: julia-actions/julia-runtest@v1
         with:
-          # One cell, and only where the badge reads it (`env` above). The
-          # dispatch arm keeps the upload path exercisable from a branch.
-          coverage: ${{ env.COVERAGE }}
-          # Explicit, as in TreeAMR and TreeHydro: the kernels will carry
-          # `@inbounds`, and `--check-bounds=yes` is the only thing that
-          # falsifies the index arithmetic it asserts. It is already this
-          # action's default; the point is that a default which silently
-          # changed would turn an unchecked `@inbounds` into memory
-          # corruption rather than a test failure.
-          check_bounds: 'yes'
+          check_bounds: ${{ matrix.bounds }}
+          coverage: ${{ matrix.coverage == true }}
+          test_args: ${{ matrix.args }}
         env:
-          # Every number the suite asserts must be identical at one thread
-          # and at four.
           JULIA_NUM_THREADS: ${{ matrix.threads }}
+          TREEGRRMHD_TEST_TIER: gate
+          TREE_TEST_CORES: ${{ matrix.cores }}
+          TREEGRRMHD_TEST_MPI: ${{ matrix.mpi }}
       - uses: julia-actions/julia-processcoverage@v1
-        if: env.COVERAGE == 'true'
+        if: matrix.coverage == true
       - uses: codecov/codecov-action@v7
-        if: env.COVERAGE == 'true'
+        if: matrix.coverage == true
         with:
           files: lcov.info
+          # One upload per share, which Codecov merges by commit.
+          flags: ${{ matrix.part }}
           token: ${{ secrets.CODECOV_TOKEN }}
           # A Codecov outage should not turn a green test run red.
           fail_ci_if_error: false
 
-  # The MPI comparison ("Running distributed" in `CODE.md`): `mpiexec -n 3` of
-  # `test/mpi_workload.jl`, three ranks of two threads, which runs every case over three
-  # ranks, two, one and none and compares the four (`test/mpi_tests.jl`). A job of its own,
-  # as TreeGeneralizedHarmonic's: beside the suite a 16 GB runner went down under three
-  # ranks there. `TREEGRRMHD_TEST_TIER=mpi` runs `test/mpi_tests.jl` alone, and
-  # `TREEGRRMHD_TEST_MPI=1` forces the job on a machine with less memory than
-  # `test/mpi_jobs.jl` asks for.
-  mpi:
-    name: Julia 1.13 - ubuntu-latest - MPI, 3 ranks of 2 threads
-    runs-on: ubuntu-latest
-    timeout-minutes: 45
-    steps:
-      - uses: actions/checkout@v7
-      - uses: julia-actions/setup-julia@v3
-        with:
-          version: "1.13"
-      - uses: julia-actions/cache@v3
-      - uses: julia-actions/julia-buildpkg@v1
-      - uses: julia-actions/julia-runtest@v1
-        with:
-          coverage: false
-          check_bounds: 'yes'
-        env:
-          TREEGRRMHD_TEST_TIER: mpi
-          TREEGRRMHD_TEST_MPI: "1"
-
   # The coupled suite of step 11 (`coupled/`, an environment of its own that loads
   # TreeGeneralizedHarmonic beside this checkout; `CODE.md`, "The coupling contract"): one
-  # Linux cell at one thread with bounds checks, the same tier as the cell above it. Its own
-  # job, so that the package's cells never load TreeGH, its HDF5 and its horizon finder.
-  # TreeGH and its unregistered dependencies come from `coupled/Project.toml`'s `[sources]`
-  # (GH-2 workaround).
+  # Linux cell at one thread with bounds checks. A companion suite, so the schedule's and not
+  # a pull request's (TESTING.md), and its own job, so that the package's cells never load
+  # TreeGH, its HDF5 and its horizon finder. TreeGH and its unregistered dependencies come
+  # from `coupled/Project.toml`'s `[sources]` (GH-2 workaround).
   coupled:
-    name: Coupled to TreeGeneralizedHarmonic - Julia 1.13 - ubuntu-latest
+    name: Scheduled - coupled to TreeGeneralizedHarmonic
+    needs: changed
+    if: needs.changed.outputs.run == 'true'
     runs-on: ubuntu-latest
-    timeout-minutes: 60
+    timeout-minutes: 90
     env:
-      TREEGRRMHD_TEST_TIER: ${{ (github.event.inputs.tier == 'full' || github.event_name == 'schedule') && 'full' || 'quick' }}
+      JULIA_CPU_TARGET: "x86-64-v3"
     steps:
       - uses: actions/checkout@v7
       - uses: julia-actions/setup-julia@v3
         with:
           version: "1.13"
+      - name: Show the runner's CPU
+        run: lscpu | grep -E '^(Model name|Flags)' | cut -c1-200
       - uses: julia-actions/cache@v3
+        with:
+          cache-name: julia-cache;workflow=${{ github.workflow }};job=${{ github.job }};cpu=${{ env.JULIA_CPU_TARGET }}
       - run: julia --project=coupled -e 'using Pkg; Pkg.instantiate()'
       - run: julia --project=coupled --check-bounds=yes coupled/runtests.jl

@@ -28,7 +28,7 @@ sk_seeds(r) = map(k -> map(q -> sum(c -> getproperty(getproperty(c.tally.seeds, 
 sk_sum(r, k) = sum(c -> getproperty(c.tally, k), r.chunks)
 sk_cells(r) = nblocks(r.p.f.U) * r.p.f.U.forest.N^length(r.p.f.U.forest.roots)
 
-@testset "Warm-seeded runs match the cold runs to the recovery's tolerance" begin
+@tier :gate @testset "Warm-seeded runs match the cold runs to the recovery's tolerance" begin
     # Guards the step cache's seeds and reuse ("The step cache" in
     # `CODE.md`): a warm-seeded or reused recovery answers to EntropyEOS's
     # tolerance what the cold one answers, so the run with the cache is the
@@ -161,7 +161,7 @@ end
     @test !p.cache_on[]
 end
 
-@testset "The right-hand side reuses the stage limiter's recovery wherever the limiter wrote nothing" begin
+@tier :gate @testset "The right-hand side reuses the stage limiter's recovery wherever the limiter wrote nothing" begin
     # Guards rule (b) and the tallies ("The step cache" in `CODE.md`): the
     # stage limiter and the right-hand side after it recover the same state
     # with the same arithmetic (`B`, `E` and the undensitized variables as

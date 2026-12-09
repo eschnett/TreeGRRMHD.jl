@@ -11,8 +11,8 @@
 # Every case here has a potential that does not depend on `t` (`static_potential`, the
 # absolute hook): the potentials' relative hook takes no patch in TreeAMR 0.3.3, and is
 # refused on a layout until AMR-21, so the field waves, whose potentials move, wait for it.
-# Uses `mapped_cells_tests.jl`'s `MCPlaneWave`, `MCNoPotential` and `MC_GAS`,
-# `mapped_fields_tests.jl`'s `MFUniform`, and `helpers/affine_box.jl`'s `AffineBox`.
+# Uses `helpers/mapped_cases.jl`'s `MCPlaneWave`, `MCNoPotential`, `MC_GAS`, `MFUniform`
+# and `bits_equal`, and `helpers/affine_box.jl`'s `AffineBox`.
 
 using TreeMultiPatch: PolarAnnulus, SevenPatchBall, layout_forest
 using SpacetimeMetrics: KerrSchild
@@ -171,7 +171,7 @@ an_block(fs, key) = findfirst(b -> blockkey(fs, b) == key, 1:nblocks(fs))
     @test isunified(u, p.sets, p.schedules)
 end
 
-@testset "A brick under an open one-patch affine atlas, with the case's hooks, is the brick's run bit for bit" begin
+@tier :gate @testset "A brick under an open one-patch affine atlas, with the case's hooks, is the brick's run bit for bit" begin
     # Guards the outer faces of a forest of patches against the brick's (step 26): an
     # affine patch whose faces are glued to nothing is the brick under `x = o + s ξ`, so
     # `outer_faces` through `neighbor_keys` must find the brick's, the hooks handed
@@ -197,7 +197,7 @@ end
     @test conserved_totals(rl.p, rl.u) === conserved_totals(rb.p, rb.u)
 end
 
-@testset "A uniform state with a uniform field stays uniform on the annulus, through the hooks at both circles" begin
+@tier :gate @testset "A uniform state with a uniform field stays uniform on the annulus, through the hooks at both circles" begin
     # Guards the scheme on the annulus with its outer faces (step 26): the cells, the
     # fields and the gauge through four glues and on two curved walls, the hooks writing the
     # case's state at the ghosts beyond each circle at the mapped points and its potential
@@ -331,7 +331,7 @@ function an_budget(p::MHDProblem{T,D}, u, t) where {T,D}
     return (; budget=maximum(abs, rate .- out) / scale, devF, devE)
 end
 
-@testset "Every glued face's flux and every glued edge's EMF are one number, so the cells' rate is the circles' flux" begin
+@tier :gate @testset "Every glued face's flux and every glued edge's EMF are one number, so the cells' rate is the circles' flux" begin
     # Guards conservation across the glue ("Conservation across a glue" in `CODE.md`):
     # both patches compute a shared face's flux and a shared edge's electromotive force,
     # each from its own cells and its copied ghosts, through areas from its own map; they
@@ -372,7 +372,7 @@ function an_wave_error(R, brick; sound, t_end)
     return l1_errors(r.p, r.u, exact_state(r.p, case, r.t)).U[AN.U_D]
 end
 
-@full_tier @testset "A plane wave across the ring converges at the brick's order" begin
+@tier :full @testset "A plane wave across the ring converges at the brick's order" begin
     # Guards the order of the scheme through the annulus's four glues and its two curved
     # walls: the ghosts copied across a glue, the hooks at both circles at the mapped
     # points, every face's area and every cell's volume. A first-order error at a glue or a
@@ -395,7 +395,7 @@ end
     end
 end
 
-@full_tier @testset "The rotor runs off-centre across a glue, between a wall inside and the hook outside" begin
+@tier :full @testset "The rotor runs off-centre across a glue, between a wall inside and the hook outside" begin
     # Guards the scheme on the annulus through a strong, non-linear flow with a field: the
     # rotor (radius `1/5`, `v = 0.995` at its edge, `W ≈ 10`) centred on the glue between
     # two patches at `r = 3/2`, the walls `r = 1` and `r = 2` under the case's hooks, on 64

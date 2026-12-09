@@ -1,7 +1,7 @@
 # The cube of the seven-patch ball against the brick (step 27, rung P3 of "Every patch: the
 # ladder" in `CODE.md`): the case, the two problems and the comparison that step 27 made on
-# the CPU and on a device under TreeAMR 0.3.3. A helper, not a test file: `runtests.jl`
-# includes it before `cube_brick_tests.jl` and `device_tests.jl`, and `device_tests.jl`
+# the CPU and on a device under TreeAMR 0.3.3. A helper, not a test file: every test
+# process includes it first (`TEST_HELPERS` in `test_groups.jl`), and `device_tests.jl`
 # includes it when it runs by itself.
 #
 # **Since TreeAMR 0.3.5 `cb_problems()` is refused** at the ball's first edge set, a set

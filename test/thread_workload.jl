@@ -2,7 +2,7 @@
 #
 # Run as a standalone script —
 #
-#     julia -t N --project=. test/thread_workload.jl
+#     julia -t N --project=. test/thread_workload.jl [quick]
 #
 # — it prints a digest of everything three short runs produce: per chunk the step count,
 # `Δt`, the stage solve's and the reset's tally and the block count, and at the end the
@@ -32,9 +32,12 @@ The three cover everything that threads. The tube is the one where the atmospher
 fires at every stage and the magnetization cutoff's stage solve takes its stiff branches,
 under the step cache; the rotor adapts to its initial data and regrids every chunk, with
 the Dirichlet hooks on every face; and the star is three-dimensional on two static levels,
-on `Analytic(TOVMetric)`, with a resistive interior, the cutoff and an atmosphere.
+on `Analytic(TOVMetric)`, with a resistive interior, the cutoff and an atmosphere. The
+quick tier's part (`quick = true`, added when the suite took TreeAMR's tiers) is the tube
+alone, the comparison at its smallest: every kernel, reduction and stage combination of the
+scheme, the reset and the stage solve's stiff branches, in one dimension.
 """
-function thread_digests()
+function thread_digests(; quick::Bool=false)
     lines = String[]
     function record(tag, r)
         for (c, k) in enumerate(r.chunks)
@@ -53,6 +56,7 @@ function thread_digests()
                                 model=MagnetizationCutoff(Constant(1e3), 10), roots=20)
     record("tube", evolve!(tube, Val(1); N=10, t_end=1 // 5, chunk=1 // 10, limiter=:mc))
 
+    quick && return lines
     rotor = magnetic_rotor_case(Float64; roots=4)
     record("rotor", evolve!(rotor, Val(2); N=8, t_end=1 // 20, chunk=1 // 40, limiter=:mc,
                             maxlevel=1, refine_tol=0.08, coarsen_tol=0.02, buffer=4))
@@ -63,4 +67,5 @@ function thread_digests()
     return lines
 end
 
-abspath(PROGRAM_FILE) == abspath(@__FILE__) && foreach(println, thread_digests())
+abspath(PROGRAM_FILE) == abspath(@__FILE__) &&
+    foreach(println, thread_digests(; quick="quick" in ARGS))

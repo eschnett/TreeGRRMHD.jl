@@ -3,8 +3,6 @@
 
 using TreeIOHDF5: TreeIOHDF5
 
-isdefined(@__MODULE__, :TEST_TIER) || include("tiers.jl")
-
 const CK_ROTOR = (; N=8, chunk=1 // 80, limiter=:mc, maxlevel=1, refine_tol=0.08,
                   coarsen_tol=0.02, buffer=4)
 

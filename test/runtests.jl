@@ -1,190 +1,140 @@
+# The test suite (TreeAMR's TESTING.md has the rules; "Tests" in CODE.md what is in which
+# tier). With no arguments it runs the files of this run's tier, `TREEGRRMHD_TEST_TIER`
+# (`quick` unless set; `gate`, `full`), split over as many processes as the core budget
+# allows, `TREE_TEST_CORES` (3 unless set), holding the machine-wide test lock. With test
+# file names as arguments it runs those, in this process:
+#
+#     julia --project=test test/runtests.jl wave_tests multid_tests
+#
+# which is also how each process of the suite is started. `--plain` and `--subprocesses`
+# narrow the suite to the files that start no subprocess of their own, or to the two that
+# do (the thread-independence test and the MPI comparison): the halves CI runs as separate
+# jobs. `--shard=k/n` keeps the `k`th of `n` shares of the plain files, by weight, which is
+# how CI splits the plain half over jobs. `TREE_TEST_VERBOSE=1` prints every testset's
+# time.
+#
+# The suite is expected to pass, with identical numbers, at any thread count. `Pkg.test`
+# does not inherit `-t`, so the thread count has to be passed explicitly (`CLAUDE.md`).
+#
+# The shared test code, `TreeTests`, comes from the TreeAMR this suite tests against, which
+# ships its `test/` directory. Until the suite took its tiers it was one process including
+# every file in order, `full` by default, with tiers of its own (`HISTORY.md`).
+
 using Test
 using TreeAMR
-using TreeGRRMHD
 
-# One suite at every thread count: `Pkg.test` does not inherit `-t`, so the
-# thread count has to be passed explicitly — see "Commands" in `CLAUDE.md`.
-# Every number the suite asserts is expected to be identical at one thread and
-# at four. The tier (added 2026-11-08): `full` by default, `quick` and
-# `threaded` on GitHub CI; see `tiers.jl`.
-include("tiers.jl")
-@info "Running the $TEST_TIER tier of the tests on $(Threads.nthreads()) thread(s)"
+include(joinpath(pkgdir(TreeAMR), "test", "shared", "TreeTests.jl"))
+using .TreeTests
 
-# The MPI test's `mpiexec` job ("Running distributed" in `CODE.md`), started now where the
-# machine has room for it beside the suite, so that its compilation overlaps the files
-# below, and run to its end now where it has not; `mpi_tests.jl` collects it. See
-# `mpi_jobs.jl`.
-include("mpi_jobs.jl")
-TEST_TIER === :mpi || start_mpi_job!()
-# The thread test's subprocess likewise, where the machine has room for it (`thread_jobs.jl`).
-include("thread_jobs.jl")
-TEST_TIER === :mpi || start_thread_job!()
+const TIER = set_tier!("TreeGRRMHD")
+include("test_groups.jl")
 
-# Each file's wall time, compilation included, printed at the end: where the suite's time
-# goes, which the full suite on a cluster has to fit in its queue's hour.
-const FILE_TIMES = Pair{String,Float64}[]
-function timed_include(file)
-    t0 = time()
-    include(joinpath(@__DIR__, file))
-    push!(FILE_TIMES, file => time() - t0)
-    return nothing
+const VERBOSE = get(ENV, "TREE_TEST_VERBOSE", "") == "1"
+
+const START = time()
+const PASSED = Ref(false)
+
+const OPTIONS = filter(startswith("--"), ARGS)
+const NAMED = filter(!startswith("--"), ARGS)
+const SHARD = let s = filter(startswith("--shard="), OPTIONS)
+    isempty(s) ? nothing : Tuple(parse.(Int, split(chop(only(s); head=8, tail=0), '/')))
+end
+all(o -> o in ("--plain", "--subprocesses") || startswith(o, "--shard="), OPTIONS) &&
+    (SHARD === nothing || 1 <= SHARD[1] <= SHARD[2]) ||
+    throw(ArgumentError("the options are --plain (the files that start no subprocess), " *
+                        "--subprocesses (the two that do) and --shard=k/n (the kth of " *
+                        "n shares of the plain files); got " * join(OPTIONS, " ")))
+
+# The `k`th of `n` shares of `files`, by weight: the heaviest first, each to the lightest
+# share so far, as `suite_plan` packs its groups.
+function shard_files(files, (k, n))
+    loads = zeros(Int, n)
+    owner = zeros(Int, length(files))
+    for i in sortperm([f.seconds for f in files]; rev=true, alg=MergeSort)
+        owner[i] = argmin(loads)
+        loads[owner[i]] += files[i].seconds
+    end
+    return files[owner .== k]
 end
 
-if TEST_TIER === :mpi
-    # CI's MPI job: the comparison alone, on a runner of its own.
-    @testset "TreeGRRMHD.jl" begin
-        include("mpi_tests.jl")
+# The top-level constants the test files and the helpers define, each with the files that
+# define it. A process includes several test files into one module, so a top-level name
+# defined in two of them is one name, and Julia 1.12 and later quietly redefine a `const`:
+# a collision would pass every run in which the two files share no process, and change a
+# result in one in which they do. (TreeHydro's `TRACKED_1D` reached its `main` that way.)
+# Checked from the source text, which needs neither the package nor the helpers.
+function duplicated_constants(dir)
+    files = [filter(f -> endswith(f, ".jl") && f != "runtests.jl", readdir(dir));
+             joinpath.("helpers", filter(endswith(".jl"), readdir(joinpath(dir, "helpers"))))]
+    defined = Dict{String,Vector{String}}()
+    for f in files, line in eachline(joinpath(dir, f))
+        m = match(r"^const\s+([^\s=]+)", line)
+        m === nothing || push!(get!(defined, m.captures[1], String[]), f)
+    end
+    return sort([name => fs for (name, fs) in defined if length(fs) > 1])
+end
+
+if isempty(NAMED)
+    # The suite: this process starts the others and waits for them.
+    const FILES = let files = filter(f -> f.spawns ? !("--plain" in OPTIONS) :
+                                          !("--subprocesses" in OPTIONS),
+                                     tier_files(TEST_FILES))
+        SHARD === nothing ? files :
+        [shard_files(filter(f -> !f.spawns, files), SHARD); filter(f -> f.spawns, files)]
+    end
+    const PLAN = suite_plan(FILES; spawning_cores=SPAWNING_CORES,
+                            group_seconds=GROUP_SECONDS)
+    const NPROCESSES = suite_processes(PLAN)
+    @info "Running the $TIER tier of the tests in $(length(PLAN.groups)) process(es) " *
+          "of $(PLAN.threads) thread(s), on a budget of $(PLAN.budget) cores"
+    try
+        with_test_lock() do
+            @testset "TreeGRRMHD.jl" begin
+                @testset "Every test file is in a tier" begin
+                    # A file that `TEST_FILES` does not name runs in no tier, and nothing
+                    # else would notice.
+                    @test isempty(unlisted_test_files(TEST_FILES, @__DIR__))
+                end
+                @testset "No two test files define the same top-level constant" begin
+                    duplicates = duplicated_constants(@__DIR__)
+                    @test isempty(duplicates)
+                    isempty(duplicates) || @info "duplicated top-level constants" duplicates
+                end
+                run_suite(PLAN, @__FILE__)
+            end
+        end
+        PASSED[] = true
+    finally
+        report_left_out(; files=left_out_files(TEST_FILES))
+        println("\nAt most $NPROCESSES test process(es) at a time.")
+        report_outcome("TreeGRRMHD", PASSED[], time() - START)
     end
 else
-@testset "TreeGRRMHD.jl" begin
-    # Every test file below is `include`d into this one module, so a top-level
-    # name defined in two of them is one name. Julia 1.12 and later — every
-    # version this package supports — quietly redefine a `const`, so a
-    # collision would pass every run, the later definition replacing the
-    # earlier one. (TreeHydro's `TRACKED_1D` reached its `main` that way,
-    # caught there only by CI's 1.11 cell, which refused the redefinition.)
-    # Checked from the source text, once, before anything is included; the
-    # helpers (`tiers.jl`, `recovery_states.jl`, …) are in the same module.
-    @testset "No two test files define the same top-level constant" begin
-        files = filter(f -> endswith(f, ".jl") && f != "runtests.jl", readdir(@__DIR__))
-        defined = Dict{String,Vector{String}}()
-        for f in files, line in eachline(joinpath(@__DIR__, f))
-            m = match(r"^const\s+([^\s=]+)", line)
-            m === nothing && continue
-            push!(get!(defined, m.captures[1], String[]), f)
+    foreach(f -> include(joinpath(@__DIR__, f)), TEST_HELPERS)
+
+    const SELECTED = selected_test_files(TEST_FILES, NAMED)
+    @info "Running $(length(SELECTED)) test file(s) in the $TIER tier on " *
+          "$(Threads.nthreads()) thread(s)"
+
+    try
+        with_test_lock() do
+            @testset verbose = VERBOSE "TreeGRRMHD.jl" begin
+                for file in SELECTED
+                    timed(file) do
+                        include(joinpath(@__DIR__, "$file.jl"))
+                    end
+                end
+            end
         end
-        duplicates = sort([name => fs for (name, fs) in defined if length(fs) > 1])
-        @test isempty(duplicates)
-        isempty(duplicates) || @info "duplicated top-level constants" duplicates
+        PASSED[] = true
+    finally
+        report_times()
+        report_left_out()
+        # The testsets that read a real table, left out where `ENTROPYEOS_TABLE_DIR`
+        # holds none (`helpers/tables.jl`): a green tick claims no more than it ran.
+        isempty(TABLE_SKIPPED) ||
+            println("\nWithout DD2 under ENTROPYEOS_TABLE_DIR, $(length(TABLE_SKIPPED)) ",
+                    "testset(s) were left out:\n  ", join(first.(TABLE_SKIPPED), "\n  "))
+        report_outcome("TreeGRRMHD", PASSED[], time() - START)
     end
-
-    timed_include("precision_tests.jl")
-    # What the resolved releases provide, and which upstream items have
-    # landed: before any physics, so that a release that lost a name is
-    # found here rather than by a `MethodError` in the middle of a step.
-    timed_include("prerequisite_tests.jl")
-    # Step 27a: every Cartesian set declares its variables as tensor components (TreeAMR
-    # 0.3.6), and TreeAMR derives the keywords a downstream would write by hand.
-    timed_include("tensor_components_tests.jl")
-    # Step 1: the units, the variables and the 3+1 primitive recovery.
-    timed_include("units_tests.jl")
-    # The helpers (moved out of the test files 2026-11-08) are included before
-    # the first file that uses them; each names its users.
-    timed_include("recovery_states.jl")
-    timed_include("recovery_tests.jl")
-    # Step 2: the pointwise physics. Uses `recovery_states.jl`'s generators.
-    timed_include("pointwise_tests.jl")
-    # Step 3: the implicit stage solve. Uses `recovery_states.jl`'s generators.
-    timed_include("stage_solve_tests.jl")
-    # Step 5: the staggered scheme on the mesh, and the 1D smooth waves.
-    timed_include("scheme_tests.jl")
-    timed_include("wave_study.jl")
-    timed_include("wave_tests.jl")
-    # Step 6: the shock tubes, the resistive tube and the current sheet, and
-    # the atmosphere. Use `prerequisite_tests.jl`'s `IRK`.
-    timed_include("shocktube_tests.jl")
-    timed_include("resistive_tests.jl")
-    timed_include("atmosphere_tests.jl")
-    # Stage 3 of the recovery pipeline (2026-10-24): the step cache — warm
-    # seeds and reuse inside a step, and what they must not change.
-    timed_include("step_cache_tests.jl")
-    # Stage 4 (2026-10-30): the two-phase recovery — the fused recovery bit
-    # for bit.
-    timed_include("two_phase_tests.jl")
-    # Step 7: the higher-order reconstructions (uses `wave_study.jl`), and the
-    # scheme in two and three dimensions.
-    timed_include("reconstruction_tests.jl")
-    timed_include("multid_runs.jl")
-    timed_include("multid_tests.jl")
-    timed_include("multid_cases_tests.jl")
-    # Step 8: coarse-fine faces and regridding (both use `multid_runs.jl`'s
-    # `md_run` and `refinement_meshes.jl`'s meshes).
-    timed_include("refinement_meshes.jl")
-    timed_include("refinement_tests.jl")
-    timed_include("refinement_cases_tests.jl")
-    # TreeAMR's rule of 2026-12-01: every state is unified, the prescribed walls' `du` is
-    # the hook's rate, a regrid's state is the fill's. Uses `refinement_meshes.jl`'s `RF`.
-    timed_include("unified_tests.jl")
-    # Step 23, rung P0: the geometry provider changes nothing — a brick under a one-patch
-    # affine atlas (`helpers/affine_box.jl`, a layout for the tests only) is the brick.
-    # Uses `recovery_states.jl`'s `rec_allocations`. The uniform metric with a shift of these
-    # files and the next two is flat spacetime in linear coordinates
-    # (`helpers/linear_minkowski.jl`, a metric for the tests only).
-    timed_include("helpers/affine_box.jl")
-    timed_include("helpers/linear_minkowski.jl")
-    timed_include("geometry_tests.jl")
-    # Step 24, rung P1a: the cells on a mapped patch — a brick under a smooth periodic
-    # displacement (`helpers/wavy_box.jl`, a layout for the tests only), with no field.
-    # Uses `recovery_states.jl`'s `rec_allocations`.
-    timed_include("helpers/wavy_box.jl")
-    timed_include("mapped_cells_tests.jl")
-    # Step 25, rung P1b: the fields on a mapped patch, on the same wavy box. Uses
-    # `mapped_cells_tests.jl`'s helpers and `recovery_states.jl`'s `rec_allocations`.
-    timed_include("mapped_fields_tests.jl")
-    # Step 26, rung P2: the annulus, its glue copied and its circles outer faces under the
-    # case's hooks. Uses `mapped_cells_tests.jl`'s and `mapped_fields_tests.jl`'s helpers,
-    # `geometry_tests.jl`'s `bits_equal` and `helpers/affine_box.jl`'s `AffineBox`.
-    timed_include("annulus_tests.jl")
-    # Step 27, rung P3: the cube is the brick — the seven-patch ball under interpolated
-    # glues, a block of the cube whose stencils reach no glue against the brick
-    # (`cube_brick.jl`'s case and comparison, which `device_tests.jl` makes on a device).
-    timed_include("cube_brick.jl")
-    timed_include("cube_brick_tests.jl")
-    # Step 9: analytic curved backgrounds — the Wald solution and the magnetized Bondi
-    # flow on a Kerr-Schild hole, with its interior.
-    timed_include("curved_tests.jl")
-    # Step 10: the TOV star in the Cowling approximation, on `Analytic(TOVMetric)`; uses
-    # `pointwise_tests.jl`'s `ForwardDiff`.
-    timed_include("tov_tests.jl")
-    # Step 10, round 2: the vertex metric of the coupling contract (redesigned 2026-11-08),
-    # through a sampled metric in TreeGH's `ADMMetric` form; uses `tov_tests.jl`'s star.
-    timed_include("vertex_metric_tests.jl")
-    # Step 11: the matter adapter of the coupling contract (GH-3) and the `flags` verb,
-    # without TreeGH; uses `tov_tests.jl`'s star. The coupled runs are `coupled/`'s.
-    timed_include("adm_matter_tests.jl")
-    # Step 12: the magnetized TOV star on the Cowling metric — the exterior dipole and its
-    # continuation, ∇·B, `E·B`, the drift and the stage solve's outcome map.
-    timed_include("magnetized_tov_tests.jl")
-    # Step 13: the advection of `Yₑ`, and the TOV star on a tabulated EOS (DD2) in cold
-    # β-equilibrium; the latter reads a real table, so its testsets run only where
-    # `ENTROPYEOS_TABLE_DIR` holds one (`tables.jl`).
-    timed_include("ye_advection_tests.jl")
-    timed_include("tables.jl")
-    timed_include("tabulated_tov_tests.jl")
-    # Step 16: the neutrino rates and opacities, pointwise (rung 8a). Uses
-    # `recovery_states.jl`'s `rec_allocations`.
-    timed_include("neutrino_rates_tests.jl")
-    # Step 17: the optical depth on the forest (rung 8b).
-    timed_include("optical_depth_tests.jl")
-    # Step 18: M0's free-streaming neutrinos, without feedback (rungs 8c, 8d).
-    timed_include("m0_tests.jl")
-    # Step 19: the neutrinos' feedback on the matter (rungs 8e, 8f). Uses
-    # `m0_tests.jl`'s helpers.
-    timed_include("neutrino_coupling_tests.jl")
-    # Step 20: the star with neutrinos (rung 8g). Uses `optical_depth_tests.jl`'s and
-    # `m0_tests.jl`'s helpers, and `tables.jl`'s DD2 gate.
-    timed_include("neutrino_star_tests.jl")
-    # Step 14: the run bit for bit at another thread count (a subprocess), and on a device,
-    # or on the CPU standing in for one (`TREEGRRMHD_TEST_BACKEND`; the file also runs by
-    # itself, which is how a device job runs it).
-    timed_include("threading_tests.jl")
-    timed_include("device_tests.jl")
-    # Running distributed: checkpoints and their restarts serially, and the MPI comparison
-    # of the job `mpi_jobs.jl` started at the top.
-    timed_include("checkpoint_tests.jl")
-    timed_include("mpi_tests.jl")
 end
-end
-
-# The `mpi` tier includes no table file, so it has no list.
-(!@isdefined(TABLE_SKIPPED) || isempty(TABLE_SKIPPED)) ||
-    @info "without DD2 under ENTROPYEOS_TABLE_DIR, $(length(TABLE_SKIPPED)) testsets were " *
-          "left out:\n  " * join(first.(TABLE_SKIPPED), "\n  ")
-isempty(TIER_SKIPPED) ||
-    @info "the $TEST_TIER tier left out $(length(TIER_SKIPPED)) testsets " *
-          "(TREEGRRMHD_TEST_TIER=full runs them):\n  " *
-          join(("$name ($marker)" for (name, marker) in TIER_SKIPPED), "\n  ")
-isempty(FILE_TIMES) ||
-    @info "the files' wall times, longest first (of $(round(sum(last, FILE_TIMES); digits=1)) s):" *
-          join(("\n  " * rpad(f, 30) * string(round(t; digits=1)) * " s"
-                for (f, t) in sort(FILE_TIMES; by=last, rev=true)))

@@ -44,7 +44,7 @@ function st_run(k, M; tableau=nothing, limiter=:mc)
 end
 
 # Each tube's three runs, made by the first testset that reads them
-# (`computed_once`, `tiers.jl`).
+# (`computed_once`).
 st_runs(k) = computed_once(() -> [st_run(k, M) for M in ST_MS], (:balsara, k))
 
 # One uniform flow at `vˣ` through Dirichlet faces until `t_end`: the largest
@@ -61,7 +61,7 @@ function st_uniform(vx, tableau, t_end)
     return (; worst, nsteps=r.nsteps, tol=r.p.opts.tol)
 end
 
-@serial_tier @testset "A uniform flow crosses the Dirichlet boundaries unchanged to the recovery's tolerance under either tableau" begin
+@tier :gate @testset "A uniform flow crosses the Dirichlet boundaries unchanged to the recovery's tolerance under either tableau" begin
     # Guards the boundary hooks (`DirichletBoundary`, "Boundaries" in
     # `CODE.md`): a uniform state, here Balsara 4's fast flow at
     # `vˣ = ±0.999` (`W = 22`) and a slow one at ±1/2 with the same field,
@@ -92,7 +92,7 @@ end
     end
 end
 
-@full_tier @testset "A slow uniform flow's change through Dirichlet faces does not grow at its first steps' rate over 1000 steps" begin
+@tier :full @testset "A slow uniform flow's change through Dirichlet faces does not grow at its first steps' rate over 1000 steps" begin
     # Guards against a secular drift from the warm-seeded recovery (the
     # previous testset's mechanism): at `vˣ = ±1/2` most of the change comes in
     # the first steps — up to 6.5e-12 per step over the first 13 under ARS —
@@ -128,7 +128,7 @@ const ST_RATES = Dict((2, "D") => (0.6, Inf), (2, "S_x") => (0.6, Inf),
                       (3, "D") => (-0.3, 0.3), (3, "S_x") => (0.05, 0.4),
                       (3, "τ") => (0.05, 0.4), (3, "𝔅ʸ") => (0.45, Inf))
 
-@serial_tier @testset "Balsara $k converges to the 3200-cell reference at L1 rate ≥ 0.7, or at the measured rate of ST_RATES where a contact or the unresolved shell sets it" for k in 1:5
+@tier_each (k == 1 ? :quick : :gate) @testset "Balsara $k converges to the 3200-cell reference at L1 rate ≥ 0.7, or at the measured rate of ST_RATES where a contact or the unresolved shell sets it" for k in 1:5
     # Guards the scheme on discontinuities ("Reconstruction", "Riemann
     # solver", "The electromotive force for `A`"): MC-limited PLM, the
     # light-cone HLLE fluxes and the UCT EMF, with every implicit stage the
@@ -162,7 +162,7 @@ end
 # in `CODE.md`, "Validation ladder" 1b).
 st_ppm3() = computed_once(() -> [st_run(3, M; limiter=:ppm) for M in ST_MS], :balsara3_ppm)
 
-@serial_tier @testset "Balsara 3 under PPM converges to its own 3200-cell reference at L1 rate ≥ 0.4, and every plateau is within 2%" begin
+@tier :gate @testset "Balsara 3 under PPM converges to its own 3200-cell reference at L1 rate ≥ 0.4, and every plateau is within 2%" begin
     # Guards what step 7 tightened for one method (the reviewer's request):
     # under MC Balsara 3 does not converge at 100–400 cells (`ST_RATES`: `D`
     # −0.02), because the dense shell between the contact and the slow shock
@@ -199,7 +199,7 @@ st_ppm3() = computed_once(() -> [st_run(3, M; limiter=:ppm) for M in ST_MS], :ba
     end
 end
 
-@serial_tier @testset "Balsara $k: the plateaus are within 2% of Giacomazzo & Rezzolla's exact solution" for k in 1:5
+@tier_each (k == 1 ? :quick : :gate) @testset "Balsara $k: the plateaus are within 2% of Giacomazzo & Rezzolla's exact solution" for k in 1:5
     # Guards the scheme's answer, not only its convergence: the states
     # between the waves at 400 cells against the exact Riemann solution
     # (Giacomazzo & Rezzolla 2006, Tables 7–11, `BALSARA_EXACT`), averaged
@@ -228,7 +228,7 @@ end
     end
 end
 
-@serial_tier @testset "Balsara $k: the totals change by the boundary fluxes, and every stage is ideal" for k in 1:5
+@tier_each (k == 1 ? :quick : :gate) @testset "Balsara $k: the totals change by the boundary fluxes, and every stage is ideal" for k in 1:5
     # Guards conservation with physical boundaries: until a wave arrives,
     # each Dirichlet face carries the physical flux of its far state, so the
     # domain integral of every conserved matter variable changes by
@@ -264,7 +264,7 @@ end
     end
 end
 
-@testset "A shock tube on a periodic mesh conserves every total to rounding" begin
+@tier :gate @testset "A shock tube on a periodic mesh conserves every total to rounding" begin
     # Guards the scheme's conservation on a discontinuous solution, without
     # the boundaries' precursors: Balsara 1 with its box made periodic, so
     # that the wrap is a second diaphragm between the same two states at

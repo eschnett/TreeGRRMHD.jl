@@ -18,7 +18,7 @@
 
 using StaticArrays: SVector
 
-@serial_tier @testset "The vacuum EM wave converges at second order, and conserves the totals" begin
+@tier :gate @testset "The vacuum EM wave converges at second order, and conserves the totals" begin
     # Guards the Maxwell subsystem of the scheme ("Maxwell", "Riemann
     # solver", "The electromotive force for `A`" in `CODE.md`): `𝔈` updated
     # by the light-cone HLLE fluxes of the reconstructed `E` and `B`, `A` by
@@ -55,7 +55,7 @@ using StaticArrays: SVector
     end
 end
 
-@serial_tier @testset "The circularly polarized Alfvén wave converges at second order under IdealConductor" begin
+@testset "The circularly polarized Alfvén wave converges at second order under IdealConductor" begin
     # Guards the coupled system ("The implicit stage solve", "Time
     # integration"): the matter's fluxes with the field's stress in the
     # totals, the ideal recovery at every implicit stage writing `E = −v × B`
@@ -104,7 +104,7 @@ end
     end
 end
 
-@serial_tier @testset "The scheme runs in Float32" begin
+@tier :gate @testset "The scheme runs in Float32" begin
     # A smoke test, as `CODE.md` ("Precision and devices") makes `Float32`:
     # every kernel of the right-hand side, the stage solve and the reset in
     # the run's own type — a stray `Float64` constant would widen a result or

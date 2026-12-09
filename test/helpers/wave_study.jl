@@ -1,8 +1,8 @@
 # The 1D convergence study of `wave_tests.jl`, which `reconstruction_tests.jl`
 # runs under the higher-order methods: one run per resolution, the L1 errors
 # against the exact solution, the rates and the conservation of the totals. A
-# helper, not a test file (moved out of `wave_tests.jl` on 2026-11-08):
-# `runtests.jl` includes it before the files that use it.
+# helper, not a test file (moved out of `wave_tests.jl` on 2026-11-08): every
+# test process includes it first (`TEST_HELPERS` in `test_groups.jl`).
 
 using StaticArrays: SVector
 

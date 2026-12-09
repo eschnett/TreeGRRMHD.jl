@@ -3,7 +3,7 @@
 # holds the scheme to what it was; here a brick under a one-patch affine atlas of the
 # test's own (`helpers/affine_box.jl`) is held to the brick bit for bit, the queries to
 # their folded constants, and the constructors to their refusals. Uses
-# `recovery_states.jl`'s `rec_allocations`.
+# `helpers/recovery_states.jl`'s `rec_allocations`.
 
 using TreeMultiPatch: PolarAnnulus, SevenPatchBall, layout_forest
 using SpacetimeMetrics: KerrSchild, Minkowski
@@ -45,8 +45,6 @@ function geo_problems(case, layout; N, limiter)
     pl = MHDProblem(mhd_fields(Float64, fl; layout), lc; limiter)
     return pb, pl, lc
 end
-
-bits_equal(a, b) = size(a) == size(b) && reinterpret(UInt64, a) == reinterpret(UInt64, b)
 
 @testset "The geometry provider's queries are the folded constants on a brick and an affine patch" begin
     # Guards `src/geometry.jl`'s queries: a brick's or an affine patch's chord, area,
@@ -140,7 +138,7 @@ function geo_brick_du(D)
     return nothing
 end
 
-@testset "A brick under a one-patch affine atlas has the brick's du bit for bit: D=2" begin
+@tier :gate @testset "A brick under a one-patch affine atlas has the brick's du bit for bit: D=2" begin
     # Guards rung P0 ("Every patch: the ladder" in `CODE.md`): the layout's per-block
     # origins and spacings not the brick's (`o + s·lo` and `s·h`, exact for a dyadic `o`
     # and `s`), a kernel reading the logical position or spacing on an affine patch, the
@@ -150,7 +148,7 @@ end
     geo_brick_du(2)
 end
 
-@full_tier @testset "A brick under a one-patch affine atlas has the brick's du bit for bit: D=3" begin
+@tier :full @testset "A brick under a one-patch affine atlas has the brick's du bit for bit: D=3" begin
     # Guards the same in 3D, in a shifted metric; in the full tier since step 27a, for the
     # quick tier's time on GitHub (29 s on the laptop, most of it compiling the 3D kernels
     # under the atlas): the next testset makes the claim in 3D in every tier, before the
@@ -158,7 +156,7 @@ end
     geo_brick_du(3)
 end
 
-@testset "Every kernel's tendency on a curved metric under the atlas is the brick's, copy for copy" begin
+@tier :gate @testset "Every kernel's tendency on a curved metric under the atlas is the brick's, copy for copy" begin
     # Guards the kernels' positions where the metric depends on them (Kerr-Schild): a
     # kernel reading a position other than the brick's on an affine patch. Compared
     # before `rhs!`'s `unify!(du)`, every copy of every shared point: the metric is not
@@ -196,14 +194,14 @@ function geo_run(D)
     return nothing
 end
 
-@testset "A run under a one-patch affine atlas is the brick's run bit for bit: D=2" begin
+@tier :gate @testset "A run under a one-patch affine atlas is the brick's run bit for bit: D=2" begin
     # Guards the same through `evolve!` (the layout's forest from `layout_forest`, `Δt`
     # from the physical spacings, the stage solve and both limiters): a few steps on the
     # brick and under the atlas, every state and the step count equal.
     geo_run(2)
 end
 
-@full_tier @testset "A run under a one-patch affine atlas is the brick's run bit for bit: D=3" begin
+@tier :full @testset "A run under a one-patch affine atlas is the brick's run bit for bit: D=3" begin
     # Guards the same in 3D; in the full tier since step 27a, for the quick tier's time
     # on GitHub (30 s on the laptop), the 2D run making the claim of the same code.
     geo_run(3)
@@ -219,7 +217,7 @@ function geo_patch_corner(bases, N, roots, b, idx, lo, hi)
     end
 end
 
-@testset "The vertex metric under a one-patch affine atlas is the brick's bit for bit" begin
+@tier :gate @testset "The vertex metric under a one-patch affine atlas is the brick's bit for bit" begin
     # Guards `VertexMetricSet`'s `layout` (the coupling contract's path): the per-block
     # geometry the sampled adapter and the gradient read, the fill across a wrapped
     # patch's glue, and the interpolation to every centering, against the brick's, in

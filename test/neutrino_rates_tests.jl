@@ -1,5 +1,5 @@
 # Step 16: the neutrino rates and opacities, pointwise (rung 8a; "Neutrinos",
-# "Leakage" in `CODE.md`). Uses `recovery_states.jl`'s `rec_allocations`.
+# "Leakage" in `CODE.md`). Uses `helpers/recovery_states.jl`'s `rec_allocations`.
 #
 # The composition is `CompositionPoint`, built by hand, or from EntropyEOS's
 # composition (EOS-12) on the synthetic table; DD2's is step 20's.
@@ -37,7 +37,7 @@ function nr_fermi_quadrature(k, η::BigFloat)
     return s
 end
 
-@testset "The Fermi integrals are within a few ulp of quadrature: T=$T" for T in
+@tier_each (T === Float64 ? :quick : :gate) @testset "The Fermi integrals are within a few ulp of quadrature: T=$T" for T in
                                                                           (Float64, Float32)
     # Guards the accelerated series and the reflection formula (and with them
     # every rate): a wrong weight, sign or polynomial coefficient is off by far
@@ -359,7 +359,7 @@ end
     out[i] = R + Q + r[2].κa0 + r[3].κs1 + absorption_opacity(r[2], ρs[i], r[2].Eβ)
 end
 
-@testset "The rates run inside a CPU kernel, bit for bit, allocation-free: T=$T" for T in
+@tier_each (T === Float64 ? :quick : :gate) @testset "The rates run inside a CPU kernel, bit for bit, allocation-free: T=$T" for T in
                                                                                    (Float64,
                                                                                     Float32)
     # Guards kernel-callability: the models and the composition are `isbits`,

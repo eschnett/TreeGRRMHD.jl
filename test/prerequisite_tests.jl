@@ -39,13 +39,11 @@ using StaticArrays: SVector
 import SpacetimeMetrics
 import TreeMultiPatch
 
-# Reached through the package rather than added to the test environment a
-# second time: IMEXRungeKutta is not in the General registry, so the test
-# environment would need a `[sources]` entry of its own, which could then
-# disagree with the package's; EntropyEOS, registered, follows it so that
-# both are the package's own.
-const EOS = TreeGRRMHD.EntropyEOS
-const IRK = TreeGRRMHD.IRK
+# `EOS` and `IRK` (`helpers/common.jl`) are reached through the package rather
+# than added to the test environment a second time: IMEXRungeKutta is not in the
+# General registry, so the test environment would need a `[sources]` entry of its
+# own, which could then disagree with the package's; EntropyEOS, registered,
+# follows it so that both are the package's own.
 
 # A forest small enough to check point by point and refined enough that the
 # blocks do not all have the same spacing: two roots per dimension, one of
@@ -244,7 +242,7 @@ function prereq_metric_host(m, x::SVector{4,T}) where {T}
     return (α, β[1], γ[1, 2], dg[1, 1, 2], K[1, 3])
 end
 
-@testset "A SpacetimeMetrics metric runs as a kernel argument: T=$T" for T in
+@tier_each (T === Float64 ? :quick : :gate) @testset "A SpacetimeMetrics metric runs as a kernel argument: T=$T" for T in
                                                                           (Float64, Float32)
     # Guards the premise of the `Analytic` provider ("Metric providers" in
     # `CODE.md`): a metric is an `isbits` value handed to a kernel, and

@@ -1,7 +1,7 @@
 # The coupled suite (`coupled/runtests.jl`; "The coupling contract" in `CODE.md`): the
 # matter on TreeGeneralizedHarmonic's spacetime, in the `coupled/` project, the three
-# ways of `CLAUDE.md`'s "Commands" side by side on one node, as `jobs/full-suite.toml` runs
-# the package's suite. Earlier runs were ad hoc, 3–8 minutes each; this spec makes them a
+# ways of `CLAUDE.md`'s "Commands" side by side on one node, as `jobs/full.toml` runs the
+# package's suite. Earlier runs were ad hoc, 3–8 minutes each; this spec makes them a
 # job like the others. Where the tables are, its DD2-gated testsets run. No `[after]`:
 # `ci/suite-summary.sh` reads the package suite's top testset, and this suite's row is
 # `TreeGRRMHD coupled to TreeGeneralizedHarmonic` (grep the logs for it).
@@ -9,11 +9,10 @@ name = "coupled-suite"
 project = "coupled"
 mode = "parallel"
 julia = "1.13"
-vars = { TREEGRRMHD_TEST_TIER = "full" }
 
 [site.symmetry]                     # amddebugq, by the profile's rule
 time = "1:00:00"
-vars = { TREEGRRMHD_TEST_TIER = "full", ENTROPYEOS_TABLE_DIR = "/mnt/beegfs/eschnetter/EOS" }
+vars = { ENTROPYEOS_TABLE_DIR = "/mnt/beegfs/eschnetter/EOS" }
 
 [[run]]
 label = "t1"

@@ -87,7 +87,7 @@ end
     end
 end
 
-@testset "The discrete right-hand side of each exact solution is second order outside the hole" begin
+@tier :gate @testset "The discrete right-hand side of each exact solution is second order outside the hole" begin
     # Guards the scheme in curved space ("Metric providers", "The right-hand side" in
     # `CODE.md`): every kernel reads the metric at its own point — cells, faces, edges,
     # vertices — from `Analytic(KerrSchild)`, and the stationary solution is a solution of the
@@ -190,12 +190,12 @@ end
 end
 
 # Each case to `t = M/2` at `N` cells a block, made by the first testset that reads it
-# (`computed_once`, `tiers.jl`): the quick tiers run only the coarse Bondi one.
+# (`computed_once`); both readers are the full tier's.
 cv_run(name, N) =
     computed_once(() -> evolve!(Dict(CV_CASES)[name], Val(3); N=N, t_end=1 // 2, limiter=:mc),
                   (:curved, name, N))
 
-@full_tier @testset "Both cases stay at the exact solution, converging at second order" begin
+@tier :full @testset "Both cases stay at the exact solution, converging at second order" begin
     # Guards the stationarity claim of rung 3 ("Validation ladder" 3), the suite's short
     # form: the L1 drift from the exact stationary solution after `t = M/2`, at `h = M/4`
     # and `M/8`. `bin/curved_stationarity.jl` runs the plan's `t = 50M` and three
@@ -229,7 +229,7 @@ cv_run(name, N) =
     end
 end
 
-@full_tier @testset "∇·𝔅 stays at round-off and the charge converges to zero" begin
+@tier :full @testset "∇·𝔅 stays at round-off and the charge converges to zero" begin
     # Guards ∇·𝔅 = 0 in curved space ("Where the fields live"): `𝔅` is the flat curl of `A`
     # whatever the metric, so its divergence is rounding after every step, with the
     # densitized `𝔅` and not `B`; and records the charge `√γ q = ∂ᵢ𝔈ⁱ` the right-hand side
@@ -247,7 +247,7 @@ end
     end
 end
 
-@testset "The interior holds the solution: position-only, after every step" begin
+@tier :gate @testset "The interior holds the solution: position-only, after every step" begin
     # Guards the interior ("The interior" in `CODE.md`): the reset pastes the case's solution
     # into the owned points inside `r_in` — cells by their centre, edges and vertices by
     # their point — and nothing else, so after every step the inside is the exact state bit
@@ -293,7 +293,7 @@ end
     # Both measured in `bin/curved_stationarity.jl` ("The interior" in `CODE.md`).
 end
 
-@testset "Curved space: a step is a function of its start, with the interior and the step cache" begin
+@tier :gate @testset "Curved space: a step is a function of its start, with the interior and the step cache" begin
     # Guards the step cache's contract ("The step cache" in `CODE.md`) where it was never
     # exercised before step 9: with `√γ ≠ 1` every recovery's key is built as `· inv(√γ)`,
     # and the interior's paste is a pure function of position, so one integration in one
@@ -379,7 +379,7 @@ const CV_SPIN = Dict(a => spinning_wald_case(Float64; a=a) for a in (0.5, 0.9))
     end
 end
 
-@testset "The spinning Wald case's right-hand side is second order outside the horizon" begin
+@tier :gate @testset "The spinning Wald case's right-hand side is second order outside the horizon" begin
     # Guards the scheme on a Kerr metric with its potentials' absolute boundary, `Φ̃ ≠ 0` and
     # `ξ = 0` (the case's `gauge_damping`): the right-hand side of the exact discrete state is
     # the truncation error. Outside the horizon's largest Euclidean radius `√(r₊² + a²)`, at

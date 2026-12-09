@@ -1,6 +1,6 @@
 # The static two-level meshes of `refinement_tests.jl` and
 # `refinement_cases_tests.jl`. A helper, not a test file (moved out of
-# `refinement_tests.jl` on 2026-11-08): `runtests.jl` includes it before both.
+# `refinement_tests.jl` on 2026-11-08): every test process includes it first.
 
 const RF = TreeGRRMHD
 

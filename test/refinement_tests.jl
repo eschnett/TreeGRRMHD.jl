@@ -17,13 +17,13 @@
 #   * a closed box refined symmetrically keeps TreeAMR's half-open
 #     asymmetry at coarse-fine faces (recorded).
 #
-# Uses `multid_runs.jl`'s `md_run` (which asserts `∇·𝔅 ≤ 1e−12` after every
-# step) and `md_conserved`, and `refinement_meshes.jl`'s meshes.
+# Uses `helpers/multid_runs.jl`'s `md_run` (which asserts `∇·𝔅 ≤ 1e−12` after every
+# step) and `md_conserved`, and `helpers/refinement_meshes.jl`'s meshes.
 
 # A stellar surface: a drop over thirteen orders of magnitude.
 rf_surface(x) = (x[1] < 0.3 ? 1.0 : 1.0e-13,)
 
-@testset "The bounded conservative prolongation refines a surface without new extrema: D=$D" for D in 1:2
+@tier_each (D == 1 ? :quick : :gate) @testset "The bounded conservative prolongation refines a surface without new extrema: D=$D" for D in 1:2
     # Guards what `CODE.md`, "Refinement", builds on (AMR-4, landed in
     # TreeAMR 0.2.1 as `Operators(; …, bounded = true)`, the MC-bounded
     # width-3 conservative prolongation, which the matter's ghost fill and
@@ -65,7 +65,7 @@ function rf_drift(run)
     return worst
 end
 
-@testset "A static two-level mesh conserves every total to rounding with the flux fixup, and leaks without it: D=$D" for D in 1:2
+@tier :gate @testset "A static two-level mesh conserves every total to rounding with the flux fixup, and leaks without it: D=$D" for D in 1:2
     # Guards the flux correction ("Conservation at coarse-fine faces" in
     # `CODE.md`): with `restrict_interfaces!` on `F_d` a coarse face's flux is
     # the average of its fine faces', and every total — `D`, `S_i`, `τ`,
@@ -182,7 +182,7 @@ function rf_ct_mismatch(p)
     return (; worst, scale, nfaces)
 end
 
-@testset "The magnetic flux through a coarse face changes as the sum through its fine faces with the EMF correction: D=$D" for D in 2:3
+@tier :gate @testset "The magnetic flux through a coarse face changes as the sum through its fine faces with the EMF correction: D=$D" for D in 2:3
     # Guards the constrained-transport correction ("Conservation at
     # coarse-fine faces" in `CODE.md`): with `restrict_interfaces!` on
     # `EMF_d` a coarse edge on a coarse-fine face carries the average of its
@@ -253,7 +253,7 @@ end
               r.chunks)
 end
 
-@testset "∇·𝔅 stays at rounding on both levels and after every regrid, and the totals through them" begin
+@tier :gate @testset "∇·𝔅 stays at rounding on both levels and after every regrid, and the totals through them" begin
     # Guards the claim of rung 2 ("Where the fields live" in `CODE.md`): `𝔅`
     # is the curl of `A` on every level, whatever moved `A` — the
     # prolongation of a fresh fine block, the restriction into a coarsened
@@ -396,7 +396,7 @@ function rf_flux_state_mismatch(p, u, t)
     return (; worst, scale, nfaces)
 end
 
-@testset "The magnetic flux through a coarse face is the sum through its fine faces, as a state, after steps and a regrid (AMR-9)" begin
+@tier :gate @testset "The magnetic flux through a coarse face is the sum through its fine faces, as a state, after steps and a regrid (AMR-9)" begin
     # Guards step 8's claim as a state (AMR-9): in 3D the flux through
     # a face on a coarse-fine face is the circulation of the two in-plane
     # potentials around it, and the sum through the fine faces covering it is
@@ -460,7 +460,7 @@ rf_refine_wall!(forest) =
     (refine!(forest, [k for k in forest.leaves if block_origin(forest, k) == (-1.0, -2.0)]);
      balance!(forest); forest)
 
-@testset "One fill applies the complete outer boundary condition, and regrid! with the hooks transfers it" begin
+@tier :gate @testset "One fill applies the complete outer boundary condition, and regrid! with the hooks transfers it" begin
     # Guards Erik's decision of 2026-10-15 ("an outer boundary condition
     # needs to be applied always") as TreeAMR 0.2.2 delivers it: a
     # potential's outer points — its ghosts beyond an outer face, the high
@@ -553,7 +553,7 @@ function rf_walls(p, i)
     return out
 end
 
-@testset "The potentials' walls are prescribed: nothing reads the state's wall entries unfilled: $(refined ? "refined" : "uniform")" for refined in (false, true)
+@tier_each (refined ? :gate : :quick) @testset "The potentials' walls are prescribed: nothing reads the state's wall entries unfilled: $(refined ? "refined" : "uniform")" for refined in (false, true)
     # Guards the prescribed walls (TreeAMR 0.3's `wall = :prescribed`; until
     # then AMR-8's symmetric walls and `walls_to_state!`, "Boundaries" in
     # `CODE.md`). A wall plane of a vertex-like dimension at an outer face is
@@ -634,7 +634,7 @@ function rf_mirror_error(p, u, t, axis, c)
     end
 end
 
-@testset "A closed box refined symmetrically is mirror-symmetric to rounding" begin
+@tier :gate @testset "A closed box refined symmetrically is mirror-symmetric to rounding" begin
     # Guards TreeAMR 0.3's closed blocks (its M22), which closed its open
     # item: under half-open ownership a vertex-like set was not
     # mirror-symmetric on a refined mesh, because a plane on a coarse-fine

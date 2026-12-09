@@ -3,7 +3,7 @@
 # checks of `coupled_tests.jl` that hold a star at all, on this one. The star is the
 # package suite's (`test/tabulated_tov_tests.jl`): `ρ_c = 9.4·10⁻⁴`, `M = 1.404`,
 # `R̄ = 7.47`, its atmosphere at `10⁻¹⁰`, on `[−16, 16]³`, two roots, no boxes. Every
-# testset reads the table (`test/tables.jl`).
+# testset reads the table (`test/helpers/tables.jl`).
 
 ct_tab_case() = computed_once(:ct_tab_case) do
     d = dd2_table()

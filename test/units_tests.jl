@@ -35,7 +35,7 @@ const UNITS_EOS = TreeGRRMHD.EntropyEOS
     @info "The solar density unit (measured in step 1)" MSUN_DENSITY_CGS
 end
 
-@testset "The units adapter round-trips: T=$T" for T in (Float64, Float32)
+@tier_each (T === Float64 ? :quick : :gate) @testset "The units adapter round-trips: T=$T" for T in (Float64, Float32)
     # Guards a conversion and its inverse that disagree — a `to_eos` that
     # multiplies where `from_eos` multiplies too — and the `κ` direction:
     # `ρ★ = κρ`, so the physical density is `ρ★/κ`, never `κρ★`.

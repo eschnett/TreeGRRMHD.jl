@@ -129,5 +129,7 @@ julia --project=. -e 'using Pkg; Pkg.test(; julia_args = ["--threads=4"])'
 The log names every upstream item still probed (`EOS-n`, `GH-n`) as
 waiting; a landed item that `[compat]` guarantees has no probe.
 
-The full suite at every thread count and with bounds checks, and the
-clean-checkout check, are in `CLAUDE.md`, "Commands".
+`Pkg.test()` runs the quick tier on a budget of three cores, about five minutes on a
+laptop; `TREEGRRMHD_TEST_TIER=gate` or `full` runs more, which is a cluster's job. The
+tiers follow TreeAMR's `TESTING.md`; the commands, the gate and the clean-checkout check
+are in `CLAUDE.md`, "Commands", and what each tier holds in `CODE.md`, "Tests".

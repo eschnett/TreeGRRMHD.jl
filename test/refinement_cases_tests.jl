@@ -11,7 +11,7 @@
 #   * the matter's ghost fill, in primitives at width 2, takes a blast into
 #     the atmosphere across a coarse-fine face with no inadmissible ghost.
 #
-# Uses `refinement_meshes.jl`'s meshes and `multid_runs.jl`'s `md_run` and
+# Uses `helpers/refinement_meshes.jl`'s meshes and `helpers/multid_runs.jl`'s `md_run` and
 # `md_conserved`; the split from `refinement_tests.jl` keeps each file near a
 # minute at one thread.
 
@@ -29,7 +29,7 @@ function rf_magnetic_energy(p, u, t)
                                    primaries=true), 1:3)
 end
 
-@testset "A field loop across a coarse-fine face keeps its energy and shape between the coarse and the fine control" begin
+@tier :gate @testset "A field loop across a coarse-fine face keeps its energy and shape between the coarse and the fine control" begin
     # Guards the field across a refinement boundary (the plan's step 8: energy
     # and shape against a uniform-fine control): Beckwith & Stone's loop on
     # 32 × 16 cells with the half `x ≥ 0` refined, so the face `x = 0` runs
@@ -58,7 +58,7 @@ end
     @test md_conserved(two.run) ≤ 8
 end
 
-@serial_tier @testset "The Alfvén wave keeps its order across coarse-fine faces with the potentials at width 4, and not at width 2" begin
+@tier :gate @testset "The Alfvén wave keeps its order across coarse-fine faces with the potentials at width 4, and not at width 2" begin
     # Guards the potentials' operators (decided in step 8 by the
     # interface-order table, `bin/interface_order.jl`, "Refinement" in
     # `CODE.md`): the fine ghosts of `A` across a coarse-fine face are
@@ -96,7 +96,7 @@ end
     @test rates[2][2] ≤ 1.2
 end
 
-@testset "A pure gauge pulse makes 𝔅 only at refinement boundaries, and the default damping clears it" begin
+@tier :gate @testset "A pure gauge pulse makes 𝔅 only at refinement boundaries, and the default damping clears it" begin
     # Guards the gauge damping (decided in step 8, `default_ξ`, "Refinement"
     # in `CODE.md`): `A = 0` and a Gaussian `Φ̃` (`gauge_pulse_case`) carry a
     # pure gauge wave in which `A` stays a gradient, so on a uniform mesh
@@ -159,7 +159,7 @@ function rf_ghost_repairs!(acc, p, u, t)
     return acc
 end
 
-@serial_tier @testset "The matter's ghost fill in primitives takes a blast into the atmosphere across a coarse-fine face with the parent-centred bounded prolongation, and not with PointValue width 4" begin
+@testset "The matter's ghost fill in primitives takes a blast into the atmosphere across a coarse-fine face with the parent-centred bounded prolongation, and not with PointValue width 4" begin
     # Guards the matter's ghost fill (decided by Erik 2026-10-15 in primitives,
     # and 2026-10-23 parent-centred; "Refinement" in `CODE.md`): `W` is
     # exchanged with TreeAMR's bounded conservative operator (width 3, MC

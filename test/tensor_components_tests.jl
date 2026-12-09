@@ -71,7 +71,7 @@ function tc_forests(D)
     return out
 end
 
-@testset "Each Cartesian set's derived declarations are the hand-written keywords: D=$D" for
+@tier_each (D == 2 ? :quick : :gate) @testset "Each Cartesian set's derived declarations are the hand-written keywords: D=$D" for
         D in 1:3
     # Guards the declarations of step 27a: a slot declared as the wrong component (a vector
     # slot as a scalar, `S_x` where `S_y` is stored, an upper triangle in another order), a
