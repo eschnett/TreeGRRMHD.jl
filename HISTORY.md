@@ -8993,3 +8993,10 @@ magnetized star 287 s and the hot DD2 star 316 s, against 145 s and 75 s in the 
 beside the fused recovery — and `Float64` did not finish in 20 minutes. So on a device the
 three 3D stars went to the full tier too, and the gate's GPU job runs the wave, the tube
 and the rotor.
+
+The gate on 68f0d75 (study `treegrrmhd-gate-68f0d75593`) passed and was posted as the
+status `gate`: on a Trillium node (job 3058258) bounds-checked 337 s, four threads 202 s,
+MPI 220 s; on one H200 (Symmetry job 630831) `Float64` 343 s and `Float32` 318 s. GitHub's
+quick tier on pull request 33 (run 48214070110, AMD EPYC 9V74 runners): the plain files'
+two shares 7m03 and 6m55 a job (the suite 294 and 270 s), the spawning files 6m34 (241 s);
+before the tiers a pull request's cells took 34–55 minutes.

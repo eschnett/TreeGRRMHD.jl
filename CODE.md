@@ -7343,13 +7343,15 @@ The commands are in `CLAUDE.md`, "Commands"; the rule for a new testset in its
   exchange's rates; on a device (`jobs/device-tests.toml`, `jobs/device-mpi.toml`) the fused
   recovery and the three 3D stars (the magnetized, the cold and the hot DD2 star).
 
-**The runs and their times** (2026-12-08; the gate's and GitHub's are recorded with the
-commit they ran on):
+**The runs and their times** (2026-12-08; the gate's and GitHub's on 68f0d75):
 
 | Run | Where | Time |
 |---|---|---|
 | local, quick tier | `Pkg.test()` on the laptop (Apple M3 Pro, 3 cores, load about 10) | 302 s: groups of 146–183 s, then the spawning files 106 s |
 | local, device half | `device_tests.jl` on Metal, `Float32`, after it | 93 s |
+| gate, CPU | `jobs/gate.toml`, one Trillium node (job 3058258) | bounds-checked 337 s, four threads 202 s, MPI 220 s |
+| gate, GPU | `jobs/gate-gpu.toml`, one H200 (Symmetry job 630831) | `Float64` 343 s, `Float32` 318 s |
+| quick, GitHub | three jobs on an AMD EPYC 9V74 runner (run 48214070110) | 7m03, 6m55 and 6m34 a job; the suite 294, 270 and 241 s |
 
 The suite is compilation-bound: a file costs about as much inside a group as alone (each
 case compiles its own kernels), so the quick tier was cut by instances, not by mesh size.
