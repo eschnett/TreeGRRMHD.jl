@@ -1,7 +1,7 @@
 # Rung 2a, continued: the solutions that vary in more than one direction
 # ("Validation ladder" 2 in `CODE.md`; step 7 of the plan in `HISTORY.md`) — the Alfvén wave
 # along the diagonal, and GRaM-X's and Beckwith & Stone's standard tests:
-# symmetry, conservation and `∇·𝔅` at every step. Uses `multid_runs.jl`'s
+# symmetry, conservation and `∇·𝔅` at every step. Uses `helpers/multid_runs.jl`'s
 # `md_run` (which asserts `∇·𝔅 ≤ 1e−12` after every step of every run),
 # `md_mirror_error` and `md_conserved`; the split from `multid_tests.jl`
 # keeps each file near a minute at one thread.

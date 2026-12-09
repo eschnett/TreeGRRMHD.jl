@@ -15,7 +15,7 @@
 #   * a 3D blast runs, symmetric, with `∇·𝔅` at rounding.
 #
 # The first two are this file's; the rest, which vary in more than one
-# direction, are `multid_cases_tests.jl`'s. The helpers are `multid_runs.jl`'s.
+# direction, are `multid_cases_tests.jl`'s. The helpers are `helpers/multid_runs.jl`'s.
 #
 # **`∇·𝔅` at every step of every run** (the plan: `max|∇·𝔅| h / max|𝔅| ≤
 # 1e−12`): every 2D and 3D run of this file goes through `md_run`, which

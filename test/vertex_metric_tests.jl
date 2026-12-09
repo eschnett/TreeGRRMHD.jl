@@ -4,7 +4,7 @@
 # (`src/vertex_metric.jl`; "The coupling contract", "Metric at cells, faces and edges" in
 # `CODE.md`). Tested before TreeGH is loaded, through a sampled SpacetimeMetrics metric in
 # TreeGH's `ADMMetric` form (`SampledADM`, GH-1's reference), against the same metric's
-# `Analytic` provider. Uses `tov_tests.jl`'s `TV_CASE`, `tv_boxes` and `tv3`.
+# `Analytic` provider. Uses `helpers/tov_star.jl`'s `tv_case()`, `tv_boxes` and `tv3`.
 
 const VM = TreeGRRMHD
 
@@ -108,7 +108,7 @@ end
     # 2026-11-08, at `N = 12` and `24`, the layer `|r − R̄| < 4`: `∂_j g_ab` at rate 3.7
     # inside, 4.0 outside, 1.7 in the layer; the values 3.7 at the cells, faces and
     # edges; no fallback anywhere.
-    c = TV_CASE
+    c = tv_case()
     R̄ = c.fields.w.metric.R̄
     region(x) = (r = sqrt(sum(abs2, x)); abs(r - R̄) < 4 ? :surface : r < R̄ ? :inside : :outside)
     e1, fb1, _, _ = vm_errors(vm_forest(c.roots, c.extents, 12), c.provider; region)
@@ -202,7 +202,7 @@ end
 # four steps, and the fallbacks. Made once per `N` by the first testset that asks.
 function vm_cowling_diff(N)
     return computed_once((:vm_cowling, N)) do
-        c = TV_CASE
+        c = tv_case()
         forest = Forest{Float64}(c.roots; N=N, periodic=c.periodic, extents=c.extents)
         tv_boxes(forest)
         p = MHDProblem(mhd_fields(Float64, forest), c; limiter=:mc)

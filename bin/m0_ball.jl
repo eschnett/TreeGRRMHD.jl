@@ -12,11 +12,9 @@ const ARGS_KV = Dict(split(a, '=') for a in ARGS)
 roots = parse.(Int, split(get(ARGS_KV, "roots", "2,4,8"), ','))
 t_end = parse(Float64, get(ARGS_KV, "t_end", "0.7"))
 
-# The test's helpers, without its testsets.
-let src = read(joinpath(@__DIR__, "..", "test", "m0_tests.jl"), String)
-    stop = findfirst("@testset \"M0's steady", src)
-    include_string(Main, "computed_once(f, key) = f()\n" * src[1:(first(stop) - 1)])
-end
+# The test's helpers (`test/helpers/m0_ball.jl`), without its testsets.
+include(joinpath(@__DIR__, "..", "test", "helpers", "computed_once.jl"))
+include(joinpath(@__DIR__, "..", "test", "helpers", "m0_ball.jl"))
 
 errs = Dict{Tuple{Int,Int},Float64}()
 for r in roots

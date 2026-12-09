@@ -3,7 +3,7 @@
 # holds the scheme to what it was; here a brick under a one-patch affine atlas of the
 # test's own (`helpers/affine_box.jl`) is held to the brick bit for bit, the queries to
 # their folded constants, and the constructors to their refusals. Uses
-# `recovery_states.jl`'s `rec_allocations`.
+# `helpers/recovery_states.jl`'s `rec_allocations`.
 
 using TreeMultiPatch: PolarAnnulus, SevenPatchBall, layout_forest
 using SpacetimeMetrics: KerrSchild, Minkowski
@@ -45,8 +45,6 @@ function geo_problems(case, layout; N, limiter)
     pl = MHDProblem(mhd_fields(Float64, fl; layout), lc; limiter)
     return pb, pl, lc
 end
-
-bits_equal(a, b) = size(a) == size(b) && reinterpret(UInt64, a) == reinterpret(UInt64, b)
 
 @testset "The geometry provider's queries are the folded constants on a brick and an affine patch" begin
     # Guards `src/geometry.jl`'s queries: a brick's or an affine patch's chord, area,

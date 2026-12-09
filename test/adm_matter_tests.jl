@@ -3,18 +3,18 @@
 # (`src/adm_matter.jl`; "Matter to the vertices" in `CODE.md`) — and the `flags` verb the
 # coupled script's regrid calls. Tested without TreeGH: the adapter is bound to a vertex set
 # of this package's own making on the matter's forest, as TreeGH's right-hand side binds it
-# to its own. Uses `tov_tests.jl`'s `TV_CASE`.
+# to its own. Uses `helpers/tov_star.jl`'s `tv_case()`.
 
 const AM = TreeGRRMHD
 
 # The Cowling star on `[−16, 16]³`, two roots, no boxes, `N` cells a block, prepared at its
 # initial state on its own metric.
 function am_star(N)
-    forest = Forest{Float64}(TV_CASE.roots; N=N, periodic=TV_CASE.periodic,
-                             extents=TV_CASE.extents)
-    p = MHDProblem(mhd_fields(Float64, forest), TV_CASE; limiter=:ppm)
+    forest = Forest{Float64}(tv_case().roots; N=N, periodic=tv_case().periodic,
+                             extents=tv_case().extents)
+    p = MHDProblem(mhd_fields(Float64, forest), tv_case(); limiter=:ppm)
     u = statevector(evolved_sets(p))
-    AM.initial_state!(u, p, TV_CASE, 0.0)
+    AM.initial_state!(u, p, tv_case(), 0.0)
     AM.prepare!(p, u, 0.0)
     return forest, p, u
 end
@@ -22,11 +22,11 @@ end
 # The star's exact `(ρ, S_i, S_ij)` at `x`: at rest with no field, `ρ = e = ρ₀ + p/(Γ − 1)`,
 # `S_i = 0`, `S_ij = p γ_ij`, on the polytrope (the atmosphere on the same isentrope).
 function am_exact(x)
-    w = TV_CASE.fields.w
+    w = tv_case().fields.w
     eq = w.metric.eq
     ρ₀ = max(tov_density(w.metric, sum(abs2, x)), w.ρ_atm)
     p = eq.K * ρ₀^eq.Γ
-    γ = point_metric(TV_CASE.provider, 0.0, x).γ
+    γ = point_metric(tv_case().provider, 0.0, x).γ
     return ρ₀ + p / (eq.Γ - 1), p * γ
 end
 
@@ -111,7 +111,7 @@ function am_stored_errors(N; r_in=4.0)
                       sym=max(r.sym, maximum(abs, w4.Sij - w4.Sij'))))
         # Order 4 falls back to the mean exactly: equal to the bit, away from the
         # atmosphere's constant state, means the fallback.
-        w4 == w2 && e > 1.01 * TV_CASE.fields.w.ρ_atm &&
+        w4 == w2 && e > 1.01 * tv_case().fields.w.ρ_atm &&
             (r = merge(r, (; r_fallback=min(r.r_fallback, rx))))
         if rx ≤ r_in
             r = merge(r, (; ρ_in=max(r.ρ_in, abs(w4.ρ - e) / e_c),
@@ -164,8 +164,8 @@ AM.Adapt.adapt_storage(::AMPointer, a::Array) = pointer(a)
     @test (@allocated f(at)) == 0
     @test f(at).Sij isa SMatrix{3,3,Float64,9} && f(at).S isa SVector{3,Float64}
     @test f(at).ρ isa Float64
-    other = Forest{Float64}(TV_CASE.roots; N=8, periodic=TV_CASE.periodic,
-                            extents=TV_CASE.extents)
+    other = Forest{Float64}(tv_case().roots; N=8, periodic=tv_case().periodic,
+                            extents=tv_case().extents)
     @test_throws ArgumentError ADMMatter(p)(FieldSet{Float64}(other, 1; G=0,
                                                               centering=vertexcentered(3)))
     @test_throws ArgumentError ADMMatter(p)(FieldSet{Float64}(forest, 1; G=0,
@@ -191,7 +191,7 @@ end
     forest, p, u = am_star(8)
     kw = (; refine_tol=0.05, coarsen_tol=0.01, maxlevel=1)
     fl = AM.flags(p, u, 0.0; kw...)
-    AM.prepare!(p, u, 0.0; metric=TV_CASE.provider)
+    AM.prepare!(p, u, 0.0; metric=tv_case().provider)
     @test isequal(fl, mhd_flags(p; kw...))
     @test any(f -> f isa Tuple && first(f) == Refine, fl)
 end

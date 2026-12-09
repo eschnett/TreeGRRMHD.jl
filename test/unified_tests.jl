@@ -3,7 +3,7 @@
 # would give it. `rhs!` writes the prescribed walls' `du` as the hook's rate and unifies
 # `du`; every other writer unifies what it wrote. Each testset steps an integrator by hand
 # and checks after every step, against the right-hand side as it was before the rule (the
-# tendencies alone) as the negative control. Uses `refinement_meshes.jl`'s `RF` and
+# tendencies alone) as the negative control. Uses `helpers/refinement_meshes.jl`'s `RF` and
 # `prerequisite_tests.jl`'s `IRK`.
 
 # Per evolved set, `unified_deviation` of `u` relative to the set's largest magnitude.

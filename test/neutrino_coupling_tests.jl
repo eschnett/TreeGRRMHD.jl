@@ -1,7 +1,7 @@
 # Step 19: the neutrinos' feedback on the matter (rungs 8e and 8f;
 # "Neutrinos", "Coupling to the matter" and "In the time integrator" in
-# `CODE.md`). Uses `m0_tests.jl`'s `m0_ball`, `m0_cells` and `M0`, and
-# `tiers.jl`'s `computed_once`.
+# `CODE.md`). Uses `helpers/m0_ball.jl`'s `m0_ball`, `m0_cells` and `M0`, and
+# `computed_once`.
 
 const NC_GRAY = GrayRates{Float64}(; κa=(4.0, 1.0, 0.0), κs=(0.0, 0.0, 0.0),
                                    η=(0.05, 0.02, 0.03), E=(1e-3, 1.2e-3, 1.5e-3))

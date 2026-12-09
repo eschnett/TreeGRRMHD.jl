@@ -1,10 +1,8 @@
 # Step 13 (rung 7): the TOV star on a tabulated EOS, DD2, in cold β-equilibrium
 # ("Validation ladder" 7 in `CODE.md`; `src/tov_table.jl`, `src/cases/tabulated_tov.jl`).
 # Every testset reads the table and runs only where `ENTROPYEOS_TABLE_DIR` holds DD2
-# (`tables.jl`); elsewhere each is one skipped test. First the barotrope, the solve and
+# (`helpers/tables.jl`); elsewhere each is one skipped test. First the barotrope, the solve and
 # the composition, pointwise; then the star on the mesh.
-
-isdefined(@__MODULE__, :DD2_PRESENT) || include("tables.jl")
 
 const TT = TreeGRRMHD
 # The suite's star: DD2 at `ρ_c = 9.4·10⁻⁴` (5.8·10¹⁴ g/cm³, `M = 1.404`), the atmosphere

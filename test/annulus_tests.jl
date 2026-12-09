@@ -11,8 +11,8 @@
 # Every case here has a potential that does not depend on `t` (`static_potential`, the
 # absolute hook): the potentials' relative hook takes no patch in TreeAMR 0.3.3, and is
 # refused on a layout until AMR-21, so the field waves, whose potentials move, wait for it.
-# Uses `mapped_cells_tests.jl`'s `MCPlaneWave`, `MCNoPotential` and `MC_GAS`,
-# `mapped_fields_tests.jl`'s `MFUniform`, and `helpers/affine_box.jl`'s `AffineBox`.
+# Uses `helpers/mapped_cases.jl`'s `MCPlaneWave`, `MCNoPotential`, `MC_GAS`, `MFUniform`
+# and `bits_equal`, and `helpers/affine_box.jl`'s `AffineBox`.
 
 using TreeMultiPatch: PolarAnnulus, SevenPatchBall, layout_forest
 using SpacetimeMetrics: KerrSchild

@@ -21,8 +21,8 @@ include(joinpath(@__DIR__, "tov_coupled.jl"))
     include("prerequisite_tests.jl")
     include("coupled_tests.jl")
     # Step 13: the tabulated star (DD2) in the evolved spacetime, where
-    # `ENTROPYEOS_TABLE_DIR` holds the table (`test/tables.jl`).
-    include(joinpath(@__DIR__, "..", "test", "tables.jl"))
+    # `ENTROPYEOS_TABLE_DIR` holds the table (`test/helpers/tables.jl`).
+    include(joinpath(@__DIR__, "..", "test", "helpers", "tables.jl"))
     include("tabulated_tests.jl")
     # Running distributed: the coupled star on a device (the CPU standing in unless
     # `TREEGRRMHD_TEST_BACKEND` names one), and at two MPI ranks against one.

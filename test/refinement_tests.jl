@@ -17,8 +17,8 @@
 #   * a closed box refined symmetrically keeps TreeAMR's half-open
 #     asymmetry at coarse-fine faces (recorded).
 #
-# Uses `multid_runs.jl`'s `md_run` (which asserts `∇·𝔅 ≤ 1e−12` after every
-# step) and `md_conserved`, and `refinement_meshes.jl`'s meshes.
+# Uses `helpers/multid_runs.jl`'s `md_run` (which asserts `∇·𝔅 ≤ 1e−12` after every
+# step) and `md_conserved`, and `helpers/refinement_meshes.jl`'s meshes.
 
 # A stellar surface: a drop over thirteen orders of magnitude.
 rf_surface(x) = (x[1] < 0.3 ? 1.0 : 1.0e-13,)

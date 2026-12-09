@@ -9,12 +9,17 @@ SpacetimeMetrics = "77e61b41-605e-43a6-b70f-04b7dcd1f572"
 StaticArrays = "90137ffa-7385-5640-81b9-e52037218182"
 Test = "8dfed614-e22c-5e08-85e1-65c5234f0b40"
 TreeAMR = "91bc416d-811c-44c1-9bc4-b9c8bbdbbd08"
+TreeGRRMHD = "f3727fb5-afac-43cc-bb8c-9034b99ae834"
 TreeIOHDF5 = "49af10b2-b28a-4989-bafa-527ac30d3246"
 TreeMultiPatch = "7cd1219e-1b18-4d4d-a931-ceef91256e6d"
 
-# TreeMultiPatch is not in the General registry: by URL, as the package takes it (step
-# 23). The test layouts in `helpers/` are written against its `PatchLayout`.
+# The package from this checkout, so that `julia --project=test test/runtests.jl <file>`
+# runs a file alone and a SimLaunch study (`env = "test"`) resolves what `Pkg.test` does;
+# the package's own `[sources]` (IMEXRungeKutta) are read through it. TreeMultiPatch is
+# not in the General registry: by URL, as the package takes it (step 23). The test
+# layouts in `helpers/` are written against its `PatchLayout`.
 [sources]
+TreeGRRMHD = {path = ".."}
 TreeMultiPatch = {rev = "main", url = "https://github.com/eschnett/TreeMultiPatch.jl"}
 
 [compat]

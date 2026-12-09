@@ -79,5 +79,14 @@ end
 # A value computed on first use and kept for the testsets after it: the runs
 # that several testsets read. A top-level `const` would compute it while the
 # file is included, whatever the tier left out.
+#
+# `f` is called behind an inference barrier, so that it is inferred alone, at run time, for
+# the types it captured and not for their values: run alone, a test file whose
+# `get!(f, COMPUTED_ONCE, key)` handed inference a closure around a study did not finish
+# inferring in hours (Julia 1.13; `reconstruction_tests.jl`, whose study took 30 s called
+# directly; the suite of one process had inferred it before).
 const COMPUTED_ONCE = Dict{Any,Any}()
-computed_once(f, key) = get!(f, COMPUTED_ONCE, key)
+function computed_once(@nospecialize(f), key)
+    haskey(COMPUTED_ONCE, key) && return COMPUTED_ONCE[key]
+    return COMPUTED_ONCE[key] = Base.inferencebarrier(f)()
+end

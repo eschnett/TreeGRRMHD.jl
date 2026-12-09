@@ -1,17 +1,16 @@
-# The real tables (added in step 13), as a helper rather than a test:
-# `runtests.jl` includes it before its first user, and every file that gates a
-# testset on the tables includes it if it was not.
+# The real tables (added in step 13), as a helper rather than a test: every test
+# process includes it first (`TEST_HELPERS` in `test_groups.jl`), and so do
+# `device_tests.jl` when it runs by itself and the coupled suite
+# (`coupled/runtests.jl`). It uses `computed_once`.
 #
 # The stellarcollapse tables are hundreds of megabytes and are not in git, so
 # the testsets that read one run only where `ENTROPYEOS_TABLE_DIR` names a
-# directory holding it, as EntropyEOS's own real-table tests do: on Symmetry
-# (`jobs/full-suite.toml` sets it) and on a workstation that has the tables;
-# GitHub CI has none. A testset gated here is, without its table, a testset of
-# the same name holding one skipped test, counted as "Broken" and named by
-# `runtests.jl` at the end, as `tiers.jl`'s are: a green tick never claims more
-# than it ran.
-
-isdefined(@__MODULE__, :tier_testset) || include("tiers.jl")
+# directory holding it, as EntropyEOS's own real-table tests do: on a cluster
+# (the gate's and full run's specs set it) and on a workstation that has the
+# tables; GitHub CI has none. A testset gated here is, without its table, a
+# testset of the same name holding one skipped test, counted as "Broken" and
+# named by `runtests.jl` at the end, as a testset a tier leaves out is: a green
+# tick never claims more than it ran.
 
 const TABLE_DIR = get(ENV, "ENTROPYEOS_TABLE_DIR", "")
 const DD2_FILE = "Hempel_DD2EOS_rho234_temp180_ye60_version_1.1_20120817.h5"

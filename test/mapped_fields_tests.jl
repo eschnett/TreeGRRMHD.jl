@@ -6,8 +6,8 @@
 # uniform state with a uniform field is a fixed point to rounding (and is not with the
 # analytic frame's geometry, the negative control); `∇·𝔅` stays at rounding; the vacuum
 # electromagnetic wave, the Alfvén wave and the resistive tube converge as the brick's
-# runs do; the totals are conserved to rounding. Uses `recovery_states.jl`'s
-# `rec_allocations` and `mapped_cells_tests.jl`'s `mc_box`, `mc_problem` and `mc_cells`.
+# runs do; the totals are conserved to rounding. Uses `helpers/recovery_states.jl`'s
+# `rec_allocations` and `helpers/mapped_cases.jl`'s `mc_box`, `mc_problem` and `mc_cells`.
 
 using SpacetimeMetrics: boost
 using StaticArrays: SVector, SMatrix
@@ -151,18 +151,6 @@ end
     @test rec_allocations(MF.face_row_areas, g, pa, os[b], hs[b], n, Val(min(D, 2)),
                           Val(1), Val(2), b) == 0
 end
-
-# A uniform ideal state with a uniform field: the background `𝔅̄`, the flow `v`, `E = −v ×
-# B` in the case's metric.
-struct MFUniform{T}
-    ρ::T
-    v::SVector{3,T}
-    s::T
-    E::SVector{3,T}
-    B::SVector{3,T}
-end
-@inline (u::MFUniform{T})(x::SVector{3,T}, t) where {T} =
-    (u.ρ, u.v, u.s, T(1 // 2), u.E, u.B)
 
 function mf_uniform_case(D; provider, layout)
     B = SVector(0.3, -0.2, 0.25)

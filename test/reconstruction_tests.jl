@@ -3,7 +3,7 @@
 # pointwise — the properties the direction-independence claims of
 # `multid_tests.jl` rest on, and each method's order on smooth data — then the
 # circularly polarized Alfvén wave of `wave_tests.jl` under each method
-# (`wave_study.jl`'s study).
+# (`helpers/wave_study.jl`'s study).
 
 using Random: Xoshiro
 

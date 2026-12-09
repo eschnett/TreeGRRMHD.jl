@@ -3,14 +3,8 @@
 # `src/cases/tov.jl`). First the star itself, pointwise: the host solve, the tabulated
 # metric and the polytrope. The scheme's tests follow.
 
-const TV = TreeGRRMHD
-const TV_STAR = (; K=100.0, Γ=2.0, ρ_c=1.28e-3)
-# The suite's star: `[−16, 16]³` on two roots, whose one box level refines every block, so
-# `h = 1` throughout (the default box's coarse-fine faces are the studies'; step 8's tests
-# hold the faces themselves).
-const TV_CASE = tov_case(Float64; L=16, roots=2)
-
-tv3(x) = round(x; sigdigits=3)
+# The star, `tv_case()`, `tv_boxes` and `tv3` are `helpers/tov_star.jl`'s, which
+# `vertex_metric_tests.jl` and `adm_matter_tests.jl` use too.
 
 @testset "The TOV solve converges at fourth order to the standard K = 100, Γ = 2 star" begin
     # Guards `tov_solve` (`src/tov.jl`): a wrong right-hand side in the enthalpy form, a
@@ -38,7 +32,7 @@ end
     # writes `p = K ρ^Γ`, `e = ρ + p/(Γ − 1)` in closed form, and the case runs on
     # `IdealGasEOS` at `polytropic_entropy(eos, K)`; another `K`, `Γ` or `ε` would make the
     # initial data out of equilibrium by the difference.
-    c = TV_CASE
+    c = tv_case()
     eq = c.fields.w.metric.eq
     s = c.fields.w.s
     for ρ in (1e-9, 1e-6, 1e-4, 1.28e-3)
@@ -179,7 +173,7 @@ end
         i = searchsortedlast(m.r̄, r̄)
         t = (r̄ - m.r̄[i]) / (m.r̄[i + 1] - m.r̄[i])
         g = sum(a[n] / 3 * ((1 - t) * m.g[n][i] + t * m.g[n][i + 1]) for n in 1:3)
-        f, f0 = c.fields(x, 0.0), TV_CASE.fields(x, 0.0)
+        f, f0 = c.fields(x, 0.0), tv_case().fields(x, 0.0)
         @test f[2] ≈ g * x rtol = 1e-5
         @test f[[1, 3, 4, 5, 6]] == f0[[1, 3, 4, 5, 6]]
         @test f0[2] === z
@@ -203,9 +197,9 @@ end
     # `vᵈ`, a wrong `γ^{dd}`, or a mismatched speed pair per variable would make the flux
     # inconsistent (`F(U, U) ≠ F(U)`) or let a fluid signal outrun light. On the star's
     # metric and a boosted Kerr-Schild one, with velocities up to `0.9`.
-    eos = TV_CASE.eos
-    s = TV_CASE.fields.w.s
-    m_star = point_metric(TV_CASE.provider, 0.0, SVector(3.0, -2.0, 1.0))
+    eos = tv_case().eos
+    s = tv_case().fields.w.s
+    m_star = point_metric(tv_case().provider, 0.0, SVector(3.0, -2.0, 1.0))
     m_ks = point_metric(Analytic(TV.SpacetimeMetrics.KerrSchild{Float64}(1.0)), 0.0,
                         SVector(2.0, 1.5, -1.0))
     worst = 0.0
@@ -232,8 +226,6 @@ end
 
 # --- the scheme on the star ----------------------------------------------------------------
 
-tv_boxes(f) = tov_boxes!(f, TV_CASE; levels=1)
-
 module TVScript
 include(joinpath(@__DIR__, "..", "bin", "tov_cowling.jl"))
 end
@@ -248,7 +240,7 @@ end
     ρs = Float64[]
     s = TVScript.main(; N=8, levels=1, L=16, roots=2, t_end=1, chunk=1 // 2, limiter=:mc,
                       record=(t, ρ) -> push!(ρs, ρ))
-    r = evolve!(TV_CASE, Val(3); N=8, t_end=1, chunk=1 // 2, limiter=:mc, refine=tv_boxes)
+    r = evolve!(tv_case(), Val(3); N=8, t_end=1, chunk=1 // 2, limiter=:mc, refine=tv_boxes)
     @info "The step-10 script: checksum $(sum(abs, s.u)), $(r.nsteps) steps; identical to " *
           "evolve!'s: $(isequal(s.u, r.u)); ρ_c per chunk $(ρs)"
     @test isequal(s.u, r.u) && s.t == r.t == 1
@@ -268,8 +260,8 @@ end
     # 1.1 moves it to −3.935% and −2.678%, 0.063% per 1% of gravity, so 0.1% catches an
     # error of 2% in the source, where the earlier bound of 5% caught none of 20% (the
     # review of 2026-11-24).
-    r = evolve!(TV_CASE, Val(3); N=8, t_end=4, chunk=1, limiter=:mc, refine=tv_boxes)
-    ρ0 = TV.central_density(r.p, exact_state(r.p, TV_CASE, 0.0), 0.0)
+    r = evolve!(tv_case(), Val(3); N=8, t_end=4, chunk=1, limiter=:mc, refine=tv_boxes)
+    ρ0 = TV.central_density(r.p, exact_state(r.p, tv_case(), 0.0), 0.0)
     ρ1 = TV.central_density(r.p, r.u, r.t)
     M0 = r.totals0[1]
     ΔM = conserved_totals(r.p, r.u)[1] - M0

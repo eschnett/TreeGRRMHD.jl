@@ -23,10 +23,6 @@ function od_primitives!(P, ρf)
     return P
 end
 
-od_forest(::Val{D}, roots) where {D} =
-    Forest(ntuple(_ -> roots, D); N=8, periodic=ntuple(_ -> false, D),
-           extents=ntuple(_ -> (-1.0, 1.0), D))
-
 function od_setup(forest, ρf)
     D = length(forest.periodic)
     P = od_primitives!(FieldSet{Float64}(forest, OD.NP; G=3, centering=cellcentered(D)), ρf)

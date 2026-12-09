@@ -11,7 +11,7 @@
 #   * the matter's ghost fill, in primitives at width 2, takes a blast into
 #     the atmosphere across a coarse-fine face with no inadmissible ghost.
 #
-# Uses `refinement_meshes.jl`'s meshes and `multid_runs.jl`'s `md_run` and
+# Uses `helpers/refinement_meshes.jl`'s meshes and `helpers/multid_runs.jl`'s `md_run` and
 # `md_conserved`; the split from `refinement_tests.jl` keeps each file near a
 # minute at one thread.
 

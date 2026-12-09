@@ -29,10 +29,10 @@ if DEVICE_STANDALONE
     using TreeGRRMHD
     include(joinpath(@__DIR__, "tiers.jl"))
 end
-isdefined(@__MODULE__, :DD2_PRESENT) || include(joinpath(@__DIR__, "tables.jl"))
+isdefined(@__MODULE__, :DD2_PRESENT) || include(joinpath(@__DIR__, "helpers", "tables.jl"))
 # The seven-patch ball (step 27), the suite's `cube_brick_tests.jl` on a device: refused
 # since TreeAMR 0.3.5 until AMR-16.
-isdefined(@__MODULE__, :cb_problems) || include(joinpath(@__DIR__, "cube_brick.jl"))
+isdefined(@__MODULE__, :cb_problems) || include(joinpath(@__DIR__, "helpers", "cube_brick.jl"))
 using KernelAbstractions: CPU, Backend, get_backend
 
 const DEVICE_NAME = lowercase(get(ENV, "TREEGRRMHD_TEST_BACKEND", ""))
@@ -282,7 +282,7 @@ function device_testsets()
         # a glue that exchanges two axes, on every backend, before anything is launched;
         # until AMR-16 lands this asserts the refusal **(proposed)**, as
         # `cube_brick_tests.jl` does, and step 28 makes the claims on a device again with
-        # `cube_brick.jl`'s helpers. At `Float64`, so not on Metal, which has none; and not
+        # `helpers/cube_brick.jl`'s helpers. At `Float64`, so not on Metal, which has none; and not
         # under MPI: a ball over ranks is rung P5's.
         if DEVICE_MPI || DEVICE_NAME == "metal"
             @info "the seven-patch ball is not built " *

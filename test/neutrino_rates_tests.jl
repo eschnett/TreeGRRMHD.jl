@@ -1,5 +1,5 @@
 # Step 16: the neutrino rates and opacities, pointwise (rung 8a; "Neutrinos",
-# "Leakage" in `CODE.md`). Uses `recovery_states.jl`'s `rec_allocations`.
+# "Leakage" in `CODE.md`). Uses `helpers/recovery_states.jl`'s `rec_allocations`.
 #
 # The composition is `CompositionPoint`, built by hand, or from EntropyEOS's
 # composition (EOS-12) on the synthetic table; DD2's is step 20's.

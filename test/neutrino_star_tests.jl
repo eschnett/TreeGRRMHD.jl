@@ -1,7 +1,7 @@
 # Step 20: the star with neutrinos (rung 8g; "Neutrinos" in `CODE.md`). First the
 # composition's way into the kernels, on the synthetic table (no DD2): the rates a kernel
 # evaluates at a cell are the pointwise rates at the cell's state, and the refusals. Uses
-# `optical_depth_tests.jl`'s `od_forest` and `m0_tests.jl`'s `m0_ball`.
+# `helpers/m0_ball.jl`'s `od_forest` and `m0_ball`.
 
 const NS = TreeGRRMHD
 const NS_E = TreeGRRMHD.EntropyEOS
@@ -111,7 +111,7 @@ end
                                           neutrinos=nu)
 end
 
-# The ball of `m0_tests.jl` in 2D with gray rates, feedback and an optical depth, so that
+# The ball of `m0_tests.jl` (`helpers/m0_ball.jl`) in 2D with gray rates, feedback and an optical depth, so that
 # a restart that lost `Nν`, `Nτ` or the `P` the first implicit stage reads would differ.
 const NS_GRAY = GrayRates{Float64}(; κa=(4.0, 1.0, 0.0), κs=(1.0, 1.0, 2.0),
                                    η=(0.05, 0.02, 0.03), E=(1e-3, 1.2e-3, 1.5e-3))
@@ -191,7 +191,7 @@ end
 
 # DD2's 1.4 M☉ star with neutrinos (rung 8g), cold and hot (`s = 1`), on its Cowling metric
 # at `h = 1` (the suite's tabulated star, `tabulated_tov_tests.jl`), to `t = 2M` in two
-# chunks, so that a chunk boundary prepares `P`. Read only where DD2 is (`tables.jl`).
+# chunks, so that a chunk boundary prepares `P`. Read only where DD2 is (`helpers/tables.jl`).
 const NS_STAR = (; ρ_c=9.4e-4, ρ_min=1e-10, L=16, roots=2, t_end=2.0, chunk=1.0)
 
 ns_dd2() = computed_once(:ns_dd2) do
