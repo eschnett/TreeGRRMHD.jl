@@ -213,7 +213,7 @@ end
 
 const MT_R̄ = MT_CASE.fields.w.star.metric.R̄
 
-@testset "The magnetized star keeps ∇·B at round-off, E·B small inside and its rest mass" begin
+@tier :gate @testset "The magnetized star keeps ∇·B at round-off, E·B small inside and its rest mass" begin
     # Guards the case on the scheme: `B` from the curl of `A` is divergence-free on every
     # cell whatever `A` holds; inside the conductor the field is frozen into a star at rest,
     # so `E·B` is the scheme's error (zero in the continuum); the rest mass changes by
@@ -253,7 +253,7 @@ const MT_R̄ = MT_CASE.fields.w.star.metric.R̄
     @test fd.trigger_in == 0 && fd.repaired_in == 0
 end
 
-@testset "The stage solve's outcome map: the star by fixed point, fallbacks just outside it" begin
+@tier :gate @testset "The stage solve's outcome map: the star by fixed point, fallbacks just outside it" begin
     # Guards the stiff interior and records the map rung 6 asks for (`ohm_map`): inside the
     # surface every stage converges by the fixed point, with no fallback and no repair; the
     # lagged-velocity fallback (flagged, `OHM_FALLBACK`, its state repaired by the policy)
@@ -277,7 +277,7 @@ end
     @test outside.bits[9] == outside.bits[5]        # every fallback's state is repaired
 end
 
-@full_tier @testset "The exterior dipole stays the initial field, its drift converging at second order" begin
+@tier :full @testset "The exterior dipole stays the initial field, its drift converging at second order" begin
     # Guards the claim of rung 6 (the plan's step 12): the field outside the star is a static
     # vacuum solution, so it moves only by the scheme's truncation error, which converges.
     # `h = 1` and `1/2` to `t = 2M`; measured on the laptop: the drift outside `R̄` 1.21e−2,
@@ -304,7 +304,7 @@ end
     @test runs[2].divB < 1e-14
 end
 
-@full_tier @testset "Under ARS(4,4,3) the star's E is ideal inside: the default's E·B and |E|/|B| are SSP3(4,3,3)'s offset" begin
+@tier :full @testset "Under ARS(4,4,3) the star's E is ideal inside: the default's E·B and |E|/|B| are SSP3(4,3,3)'s offset" begin
     # Guards the attribution of the two inside numbers above: SSP3(4,3,3) is not stiffly
     # accurate, so each step leaves `𝔈` `−0.2844 Δt f` off the stage's equilibrium, where
     # `f` is mostly `∇ × (αB)` ("The partition" in `CODE.md`); ARS(4,4,3) is, and lands on

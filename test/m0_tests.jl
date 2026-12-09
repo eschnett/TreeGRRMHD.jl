@@ -6,7 +6,7 @@
 # `helpers/m0_ball.jl`'s, which `neutrino_coupling_tests.jl` and
 # `neutrino_star_tests.jl` use too.
 
-@testset "M0's steady state in a uniform medium against the radial solution" begin
+@tier :gate @testset "M0's steady state in a uniform medium against the radial solution" begin
     # Guards the closure's radial streaming, the emission, the closed-form
     # absorption and the upwind fluxes together: on 16³ the steady state
     # inside r ≤ 0.6 is within a stated L1 error of the radial ODE's for an
@@ -24,7 +24,7 @@
     end
 end
 
-@full_tier @testset "M0's steady state converges at second order" begin
+@tier :full @testset "M0's steady state converges at second order" begin
     # Guards the scheme's order: the L1 error inside r ≤ 0.6 from 16³ to 32³
     # (measured in step 18 with MC: 1.99, 2.18, 2.25; with minmod 1.71, 2.08,
     # 2.25, and 1.78, 1.83, 2.01 from 32³ to 64³, where minmod's clipping of
@@ -38,7 +38,7 @@ end
     end
 end
 
-@testset "The light front: the solution at t = 0.3 is the radial one with its front at r = t" begin
+@tier :gate @testset "The light front: the solution at t = 0.3 is the radial one with its front at r = t" begin
     # Guards the front's position and causality: before the steady state,
     # `r² n` of ν_x (no absorption) is `∫ η r′² dr′` over the ray's past light
     # cone, `max(0, r − t) … r`, whose kink at `r = t` is the front; and with
@@ -59,7 +59,7 @@ end
     @test plain.u == with.u[1:length(plain.u)]
 end
 
-@testset "Across the rays: the error along an axis and along a diagonal" begin
+@tier :gate @testset "Across the rays: the error along an axis and along a diagonal" begin
     # Guards (and states) the price of transport on a Cartesian mesh: radial
     # rays not aligned with the grid diffuse across one another, which would
     # make a diagonal worse than an axis. Measured in step 18 on 16³, with MC:
@@ -105,7 +105,7 @@ function m0_outflow(p, v)
     return total
 end
 
-@testset "M0's fluxes are conservative across coarse-fine faces, and so is its regrid" begin
+@tier :gate @testset "M0's fluxes are conservative across coarse-fine faces, and so is its regrid" begin
     # Guards the flux correction at coarse-fine faces and Nν's transfer at
     # `regrid!`: on a mesh with a refined octant through the middle of a
     # pulse, Σ du plus the outflow through the outer faces is zero to
@@ -252,7 +252,7 @@ function m0_cells2(r, k)
     return d
 end
 
-@testset "A ball carried by a jet: the Doppler factor on the axis" begin
+@tier :gate @testset "A ball carried by a jet: the Doppler factor on the axis" begin
     # Guards the closure's dependence on the fluid's motion, which no test
     # at rest sees: on the jet's axis every emission point along a ray moves
     # at v₀ along it, so 𝓔/N of ν_x is E √((1 + v₀)/(1 − v₀)) ahead of the
@@ -271,7 +271,7 @@ end
     @test ahead ≤ 0.01 && behind ≤ 0.01
 end
 
-@full_tier @testset "A ball carried by a jet converges at second order behind the front" begin
+@tier :full @testset "A ball carried by a jet converges at second order behind the front" begin
     # Guards the face velocities' order where the fluid moves: N's
     # self-differences inside r ≤ 0.5, behind the light front at r = t = 0.6,
     # from 32² to 64² to 128². With N, 𝓔 and uⁱ reconstructed by MC (step 18)

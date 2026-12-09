@@ -532,7 +532,7 @@ function rec_states(rng, eos, ::Type{T}, n) where {T}
     return prims, metrics, Es, Bs
 end
 
-@testset "The conversions run inside a CPU kernel, bit for bit: T=$T" for T in (Float64, Float32)
+@tier_each (T === Float64 ? :quick : :gate) @testset "The conversions run inside a CPU kernel, bit for bit: T=$T" for T in (Float64, Float32)
     # Guards the kernel-callability every later step relies on: the metric,
     # the EOS, the options and the policy are `isbits` arguments, nothing
     # throws or allocates, and a kernel computes exactly what the host does.
@@ -595,7 +595,7 @@ end
     flags[i] = (fh, fi)
 end
 
-@testset "A state the projection put on the ρ_min face is the atmosphere at rest: T=$T" for T in (Float64, Float32)
+@tier_each (T === Float64 ? :quick : :gate) @testset "A state the projection put on the ρ_min face is the atmosphere at rest: T=$T" for T in (Float64, Float32)
     # Guards this package's atmosphere rule through EntropyEOS 2.0's two
     # levels (decided by Erik 2026-10-21; amended 2026-10-24, EntropyEOS 2.0;
     # "Floors, the atmosphere and the magnetosphere" in `CODE.md`): where the

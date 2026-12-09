@@ -26,7 +26,7 @@ end
 sc_values(nvars, tag) =
     x -> ntuple(v -> tag * 100 + v + sum(x[d] * 10.0^(d - 1) for d in eachindex(x)), nvars)
 
-@testset "The field sets have the centerings of CODE.md's table: D=$D" for D in 1:3
+@tier_each (D == 1 ? :quick : :gate) @testset "The field sets have the centerings of CODE.md's table: D=$D" for D in 1:3
     # Guards "Where the fields live": `A_j` on the edges along `j`, `𝔅ᵈ` on the
     # faces normal to `d`, `Φ̃` at the vertices, the matter and `P` at the
     # cells — and, along a direction the mesh does not have, the centering
@@ -61,7 +61,7 @@ sc_values(nvars, tag) =
     @test_throws "G ≥ 2" mhd_fields(Float64, forest; G=1)
 end
 
-@testset "AMR-1 downstream: the state vector round-trips over this package's sets: D=$D" for D in 1:3
+@tier_each (D == 1 ? :quick : :gate) @testset "AMR-1 downstream: the state vector round-trips over this package's sets: D=$D" for D in 1:3
     # Guards the multi-set state vector (AMR-1, landed in TreeAMR 0.2.1; its
     # probe retired 2026-10-14, so this is now the check the request named): the
     # matter set, the three edge sets of `A` and the vertex set of `Φ̃` — every
@@ -107,7 +107,7 @@ end
     @test_throws ArgumentError statevector((f.U, other.A[1]))
 end
 
-@testset "∇·𝔅 vanishes to rounding on every stored cell, whatever A holds: D=$D" for D in 1:3
+@tier_each (D == 1 ? :quick : :gate) @testset "∇·𝔅 vanishes to rounding on every stored cell, whatever A holds: D=$D" for D in 1:3
     # Guards the claim the whole staggering is for ("Where the fields live":
     # `∇·B = 0` per cell, on every level, whatever operator moved `A`): the
     # curl on the faces of `src/curl.jl`, summed over a cell's faces, cancels
@@ -189,7 +189,7 @@ end
     end
 end
 
-@testset "The matter's ghosts come from the exchanged primitives, never from a recovery: D=$D" for D in 1:2
+@tier_each (D == 1 ? :quick : :gate) @testset "The matter's ghosts come from the exchanged primitives, never from a recovery: D=$D" for D in 1:2
     # Guards the parent-centred primitive fill (decided by Erik 2026-10-23;
     # "Refinement" in `CODE.md`): the recovery runs on the owned cells only,
     # `W` is exchanged, and every ghost's `P` is built from `W` by forward EOS

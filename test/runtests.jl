@@ -1,105 +1,140 @@
-using Test
-using TreeAMR
-using TreeGRRMHD
-
-# One suite at every thread count: `Pkg.test` does not inherit `-t`, so the
-# thread count has to be passed explicitly — see "Commands" in `CLAUDE.md`.
-# Every number the suite asserts is expected to be identical at one thread and
-# at four. The tier (added 2026-11-08): `full` by default, `quick` and
-# `threaded` on GitHub CI; see `tiers.jl`.
-#
-# With test file names as arguments it runs those alone, after the helpers:
+# The test suite (TreeAMR's TESTING.md has the rules; "Tests" in CODE.md what is in which
+# tier). With no arguments it runs the files of this run's tier, `TREEGRRMHD_TEST_TIER`
+# (`quick` unless set; `gate`, `full`), split over as many processes as the core budget
+# allows, `TREE_TEST_CORES` (3 unless set), holding the machine-wide test lock. With test
+# file names as arguments it runs those, in this process:
 #
 #     julia --project=test test/runtests.jl wave_tests multid_tests
 #
-# Every test file runs on its own after the helper files, which hold what more
-# than one file uses.
-include("tiers.jl")
-@info "Running the $TEST_TIER tier of the tests on $(Threads.nthreads()) thread(s)"
+# which is also how each process of the suite is started. `--plain` and `--subprocesses`
+# narrow the suite to the files that start no subprocess of their own, or to the two that
+# do (the thread-independence test and the MPI comparison): the halves CI runs as separate
+# jobs. `--shard=k/n` keeps the `k`th of `n` shares of the plain files, by weight, which is
+# how CI splits the plain half over jobs. `TREE_TEST_VERBOSE=1` prints every testset's
+# time.
+#
+# The suite is expected to pass, with identical numbers, at any thread count. `Pkg.test`
+# does not inherit `-t`, so the thread count has to be passed explicitly (`CLAUDE.md`).
+#
+# The shared test code, `TreeTests`, comes from the TreeAMR this suite tests against, which
+# ships its `test/` directory. Until the suite took its tiers it was one process including
+# every file in order, `full` by default, with tiers of its own (`HISTORY.md`).
 
-# The helper files, in this order: none of them computes anything when it is included.
-const TEST_HELPERS = ["helpers/common.jl", "helpers/recovery_states.jl",
-                      "helpers/wave_study.jl", "helpers/multid_runs.jl",
-                      "helpers/refinement_meshes.jl", "helpers/affine_box.jl",
-                      "helpers/linear_minkowski.jl", "helpers/wavy_box.jl",
-                      "helpers/mapped_cases.jl", "helpers/cube_brick.jl",
-                      "helpers/tov_star.jl", "helpers/tables.jl", "helpers/m0_ball.jl"]
-foreach(f -> include(joinpath(@__DIR__, f)), TEST_HELPERS)
+using Test
+using TreeAMR
 
-# Every test file, in the order the whole suite runs them.
-const TEST_FILES = ["precision_tests", "prerequisite_tests", "tensor_components_tests",
-                    "units_tests", "recovery_tests", "pointwise_tests",
-                    "stage_solve_tests", "scheme_tests", "wave_tests", "shocktube_tests",
-                    "resistive_tests", "atmosphere_tests", "step_cache_tests",
-                    "two_phase_tests", "reconstruction_tests", "multid_tests",
-                    "multid_cases_tests", "refinement_tests", "refinement_cases_tests",
-                    "unified_tests", "geometry_tests", "mapped_cells_tests",
-                    "mapped_fields_tests", "annulus_tests", "cube_brick_tests",
-                    "curved_tests", "tov_tests", "vertex_metric_tests",
-                    "adm_matter_tests", "magnetized_tov_tests", "ye_advection_tests",
-                    "tabulated_tov_tests", "neutrino_rates_tests", "optical_depth_tests",
-                    "m0_tests", "neutrino_coupling_tests", "neutrino_star_tests",
-                    "threading_tests", "device_tests", "checkpoint_tests", "mpi_tests"]
-const NAMED = [replace(basename(a), r"\.jl$" => "") for a in ARGS]
-for n in NAMED
-    n in TEST_FILES || throw(ArgumentError("$n is not a test file of this suite"))
+include(joinpath(pkgdir(TreeAMR), "test", "shared", "TreeTests.jl"))
+using .TreeTests
+
+const TIER = set_tier!("TreeGRRMHD")
+include("test_groups.jl")
+
+const VERBOSE = get(ENV, "TREE_TEST_VERBOSE", "") == "1"
+
+const START = time()
+const PASSED = Ref(false)
+
+const OPTIONS = filter(startswith("--"), ARGS)
+const NAMED = filter(!startswith("--"), ARGS)
+const SHARD = let s = filter(startswith("--shard="), OPTIONS)
+    isempty(s) ? nothing : Tuple(parse.(Int, split(chop(only(s); head=8, tail=0), '/')))
 end
-const SELECTED = TEST_TIER === :mpi ? ["mpi_tests"] : isempty(NAMED) ? TEST_FILES : NAMED
+all(o -> o in ("--plain", "--subprocesses") || startswith(o, "--shard="), OPTIONS) &&
+    (SHARD === nothing || 1 <= SHARD[1] <= SHARD[2]) ||
+    throw(ArgumentError("the options are --plain (the files that start no subprocess), " *
+                        "--subprocesses (the two that do) and --shard=k/n (the kth of " *
+                        "n shares of the plain files); got " * join(OPTIONS, " ")))
 
-# The MPI test's `mpiexec` job ("Running distributed" in `CODE.md`), started now where the
-# machine has room for it beside the suite, so that its compilation overlaps the files
-# below, and run to its end now where it has not; `mpi_tests.jl` collects it. See
-# `mpi_jobs.jl`. Only for the whole suite: a file run alone starts its own.
-include("mpi_jobs.jl")
-isempty(NAMED) && TEST_TIER !== :mpi && start_mpi_job!()
-# The thread test's subprocess likewise, where the machine has room for it (`thread_jobs.jl`).
-include("thread_jobs.jl")
-isempty(NAMED) && TEST_TIER !== :mpi && start_thread_job!()
-
-# Each file's wall time, compilation included, printed at the end: where the suite's time
-# goes, which the full suite on a cluster has to fit in its queue's hour.
-const FILE_TIMES = Pair{String,Float64}[]
-function timed_include(file)
-    t0 = time()
-    include(joinpath(@__DIR__, file))
-    push!(FILE_TIMES, file => time() - t0)
-    return nothing
-end
-
-@testset "TreeGRRMHD.jl" begin
-    # Every test file below is `include`d into this one module, so a top-level
-    # name defined in two of them is one name. Julia 1.12 and later — every
-    # version this package supports — quietly redefine a `const`, so a
-    # collision would pass every run, the later definition replacing the
-    # earlier one. (TreeHydro's `TRACKED_1D` reached its `main` that way,
-    # caught there only by CI's 1.11 cell, which refused the redefinition.)
-    # Checked from the source text, once, before anything is included; the
-    # helpers (`tiers.jl`, `helpers/`, …) are in the same module.
-    @testset "No two test files define the same top-level constant" begin
-        files = [filter(f -> endswith(f, ".jl") && f != "runtests.jl", readdir(@__DIR__));
-                 joinpath.("helpers", filter(endswith(".jl"),
-                                             readdir(joinpath(@__DIR__, "helpers"))))]
-        defined = Dict{String,Vector{String}}()
-        for f in files, line in eachline(joinpath(@__DIR__, f))
-            m = match(r"^const\s+([^\s=]+)", line)
-            m === nothing && continue
-            push!(get!(defined, m.captures[1], String[]), f)
-        end
-        duplicates = sort([name => fs for (name, fs) in defined if length(fs) > 1])
-        @test isempty(duplicates)
-        isempty(duplicates) || @info "duplicated top-level constants" duplicates
+# The `k`th of `n` shares of `files`, by weight: the heaviest first, each to the lightest
+# share so far, as `suite_plan` packs its groups.
+function shard_files(files, (k, n))
+    loads = zeros(Int, n)
+    owner = zeros(Int, length(files))
+    for i in sortperm([f.seconds for f in files]; rev=true, alg=MergeSort)
+        owner[i] = argmin(loads)
+        loads[owner[i]] += files[i].seconds
     end
-    foreach(f -> timed_include("$f.jl"), SELECTED)
+    return files[owner .== k]
 end
 
-isempty(TABLE_SKIPPED) ||
-    @info "without DD2 under ENTROPYEOS_TABLE_DIR, $(length(TABLE_SKIPPED)) testsets were " *
-          "left out:\n  " * join(first.(TABLE_SKIPPED), "\n  ")
-isempty(TIER_SKIPPED) ||
-    @info "the $TEST_TIER tier left out $(length(TIER_SKIPPED)) testsets " *
-          "(TREEGRRMHD_TEST_TIER=full runs them):\n  " *
-          join(("$name ($marker)" for (name, marker) in TIER_SKIPPED), "\n  ")
-isempty(FILE_TIMES) ||
-    @info "the files' wall times, longest first (of $(round(sum(last, FILE_TIMES); digits=1)) s):" *
-          join(("\n  " * rpad(f, 30) * string(round(t; digits=1)) * " s"
-                for (f, t) in sort(FILE_TIMES; by=last, rev=true)))
+# The top-level constants the test files and the helpers define, each with the files that
+# define it. A process includes several test files into one module, so a top-level name
+# defined in two of them is one name, and Julia 1.12 and later quietly redefine a `const`:
+# a collision would pass every run in which the two files share no process, and change a
+# result in one in which they do. (TreeHydro's `TRACKED_1D` reached its `main` that way.)
+# Checked from the source text, which needs neither the package nor the helpers.
+function duplicated_constants(dir)
+    files = [filter(f -> endswith(f, ".jl") && f != "runtests.jl", readdir(dir));
+             joinpath.("helpers", filter(endswith(".jl"), readdir(joinpath(dir, "helpers"))))]
+    defined = Dict{String,Vector{String}}()
+    for f in files, line in eachline(joinpath(dir, f))
+        m = match(r"^const\s+([^\s=]+)", line)
+        m === nothing || push!(get!(defined, m.captures[1], String[]), f)
+    end
+    return sort([name => fs for (name, fs) in defined if length(fs) > 1])
+end
+
+if isempty(NAMED)
+    # The suite: this process starts the others and waits for them.
+    const FILES = let files = filter(f -> f.spawns ? !("--plain" in OPTIONS) :
+                                          !("--subprocesses" in OPTIONS),
+                                     tier_files(TEST_FILES))
+        SHARD === nothing ? files :
+        [shard_files(filter(f -> !f.spawns, files), SHARD); filter(f -> f.spawns, files)]
+    end
+    const PLAN = suite_plan(FILES; spawning_cores=SPAWNING_CORES,
+                            group_seconds=GROUP_SECONDS)
+    const NPROCESSES = suite_processes(PLAN)
+    @info "Running the $TIER tier of the tests in $(length(PLAN.groups)) process(es) " *
+          "of $(PLAN.threads) thread(s), on a budget of $(PLAN.budget) cores"
+    try
+        with_test_lock() do
+            @testset "TreeGRRMHD.jl" begin
+                @testset "Every test file is in a tier" begin
+                    # A file that `TEST_FILES` does not name runs in no tier, and nothing
+                    # else would notice.
+                    @test isempty(unlisted_test_files(TEST_FILES, @__DIR__))
+                end
+                @testset "No two test files define the same top-level constant" begin
+                    duplicates = duplicated_constants(@__DIR__)
+                    @test isempty(duplicates)
+                    isempty(duplicates) || @info "duplicated top-level constants" duplicates
+                end
+                run_suite(PLAN, @__FILE__)
+            end
+        end
+        PASSED[] = true
+    finally
+        report_left_out(; files=left_out_files(TEST_FILES))
+        println("\nAt most $NPROCESSES test process(es) at a time.")
+        report_outcome("TreeGRRMHD", PASSED[], time() - START)
+    end
+else
+    foreach(f -> include(joinpath(@__DIR__, f)), TEST_HELPERS)
+
+    const SELECTED = selected_test_files(TEST_FILES, NAMED)
+    @info "Running $(length(SELECTED)) test file(s) in the $TIER tier on " *
+          "$(Threads.nthreads()) thread(s)"
+
+    try
+        with_test_lock() do
+            @testset verbose = VERBOSE "TreeGRRMHD.jl" begin
+                for file in SELECTED
+                    timed(file) do
+                        include(joinpath(@__DIR__, "$file.jl"))
+                    end
+                end
+            end
+        end
+        PASSED[] = true
+    finally
+        report_times()
+        report_left_out()
+        # The testsets that read a real table, left out where `ENTROPYEOS_TABLE_DIR`
+        # holds none (`helpers/tables.jl`): a green tick claims no more than it ran.
+        isempty(TABLE_SKIPPED) ||
+            println("\nWithout DD2 under ENTROPYEOS_TABLE_DIR, $(length(TABLE_SKIPPED)) ",
+                    "testset(s) were left out:\n  ", join(first.(TABLE_SKIPPED), "\n  "))
+        report_outcome("TreeGRRMHD", PASSED[], time() - START)
+    end
+end

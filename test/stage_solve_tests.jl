@@ -653,7 +653,7 @@ end
     iters[i] = n
 end
 
-@testset "The stage solve runs inside a CPU kernel, bit for bit: T=$T" for T in (Float64, Float32)
+@tier_each (T === Float64 ? :quick : :gate) @testset "The stage solve runs inside a CPU kernel, bit for bit: T=$T" for T in (Float64, Float32)
     # Guards the kernel-callability the RHS's `solve_imp!` will rely on
     # (step 5): the solve, its options and its result are `isbits`, nothing
     # throws, allocates or fails to infer, and a kernel computes what the

@@ -6,14 +6,15 @@
 #     julia --project=coupled coupled/runtests.jl
 #
 # with `-t 4` and `--check-bounds=yes` as for the package's suite (`CLAUDE.md`,
-# "Commands"); `TREEGRRMHD_TEST_TIER` chooses the tier as there (`test/tiers.jl`).
+# "Commands"). It has no tiers: every testset runs. It shares the package suite's
+# `computed_once` and the tables' gate (`test/helpers/`).
 
 using Test
 using TreeAMR
 using StaticArrays
 
-include(joinpath(@__DIR__, "..", "test", "tiers.jl"))
-@info "Running the $TEST_TIER tier of the coupled tests on $(Threads.nthreads()) thread(s)"
+include(joinpath(@__DIR__, "..", "test", "helpers", "computed_once.jl"))
+@info "Running the coupled tests on $(Threads.nthreads()) thread(s)"
 
 include(joinpath(@__DIR__, "tov_coupled.jl"))
 
@@ -33,7 +34,3 @@ end
 isempty(TABLE_SKIPPED) ||
     @info "without DD2 under ENTROPYEOS_TABLE_DIR, $(length(TABLE_SKIPPED)) testsets were " *
           "left out:\n  " * join(first.(TABLE_SKIPPED), "\n  ")
-isempty(TIER_SKIPPED) ||
-    @info "the $TEST_TIER tier left out $(length(TIER_SKIPPED)) testsets " *
-          "(TREEGRRMHD_TEST_TIER=full runs them):\n  " *
-          join(("$name ($marker)" for (name, marker) in TIER_SKIPPED), "\n  ")

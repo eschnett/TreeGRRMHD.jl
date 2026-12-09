@@ -1,53 +1,29 @@
-# The subprocess of the thread test (`threading_tests.jl`), as a helper rather than a test,
-# after `mpi_jobs.jl`: `thread_workload.jl` at another thread count, whose digests the test
-# compares with its own. It is a second Julia that compiles the three runs, and the suite
-# used to wait for it at the test (189 s of the file's 189 s at one thread on Symmetry's
-# Zen 2 nodes; step 21). Where the machine has room for it beside the suite, `runtests.jl`
-# starts it at the start of the suite and the test collects its output; elsewhere (GitHub's
-# four-core runners) the test starts it and waits, as before.
+# The subprocess of the thread test (`threading_tests.jl`), as a helper of that file alone:
+# `thread_workload.jl` at another thread count, whose digests the test compares with its
+# own. The test computes its own digests first and then waits for the subprocess, so that
+# while the subprocess runs the test process only waits. `threading_tests.jl` is a file
+# that spawns (`test/test_groups.jl`): the suite runs it in a process of its own, beside
+# the groups where the core budget has room for its subprocess and after them where it has
+# not (`suite_plan`, TreeAMR's TESTING.md). Until the suite took those tiers the subprocess
+# started at the top of a one-process suite where the machine had room for it.
 
-# The other thread count: four, or as many as the machine has (at least two), against one;
-# one against more.
-const THREAD_OTHER = Threads.nthreads() == 1 ? max(2, min(4, Sys.CPU_THREADS)) : 1
+# The other thread count, sized by the core budget and not by the machine: four, or the
+# budget if smaller (at least two), against one; one against more.
+const THREAD_OTHER = Threads.nthreads() == 1 ? clamp(core_budget(), 2, 4) : 1
 
-const THREAD_JOB = Ref{Any}(nothing)
-
-# The subprocess, started and not waited for. The *active* project, not `test/`: under
-# `Pkg.test` the tests run in a sandbox, and `test/Project.toml` has no manifest of its own.
-function launch_thread_job()
+# The subprocess's digest lines, of the quick tier's part where `quick`. The *active*
+# project, not `test/`: under `Pkg.test` the tests run in a sandbox.
+function thread_job_lines(; quick::Bool=false)
     script = joinpath(@__DIR__, "thread_workload.jl")
     project = Base.active_project()
-    cmd = `$(Base.julia_cmd()) --threads=$THREAD_OTHER --project=$project $script`
+    cmd = `$(Base.julia_cmd()) --threads=$THREAD_OTHER --project=$project $script
+           $(quick ? ["quick"] : String[])`
     out, err = IOBuffer(), IOBuffer()
     proc = run(pipeline(cmd; stdout=out, stderr=err); wait=false)
-    return (; proc, out, err)
-end
-
-# Started beside the suite only where its threads fit beside the suite's with room to spare;
-# `TREEGRRMHD_TEST_THREAD_CONCURRENT=0` or `1` decides it by hand.
-function thread_concurrent()
-    choice = get(ENV, "TREEGRRMHD_TEST_THREAD_CONCURRENT", "")
-    choice == "1" && return true
-    choice == "0" && return false
-    return Sys.CPU_THREADS >= Threads.nthreads() + THREAD_OTHER + 4
-end
-
-function start_thread_job!()
-    thread_concurrent() || return nothing
-    job = launch_thread_job()
-    THREAD_JOB[] = job
-    atexit(() -> process_running(job.proc) && kill(job.proc))
-    return nothing
-end
-
-# The subprocess's digest lines: the one started beside the suite, or one started now.
-function thread_job_lines()
-    job = THREAD_JOB[]
-    THREAD_JOB[] = nothing
-    job === nothing && (job = launch_thread_job())
-    wait(job.proc)
-    success(job.proc) ||
+    atexit(() -> process_running(proc) && kill(proc))
+    wait(proc)
+    success(proc) ||
         error("the thread workload at $THREAD_OTHER thread(s) failed; its stderr:\n" *
-              String(take!(job.err)))
-    return split(chomp(String(take!(job.out))), '\n')
+              String(take!(err)))
+    return split(chomp(String(take!(out))), '\n')
 end

@@ -77,7 +77,7 @@ end
 
 # --- the uniform field -------------------------------------------------------------------
 
-@testset "A cell's field and a face's flux of a uniform field are exact on a wavy mesh: D=$D" for D in (2, 3)
+@tier_each (D == 2 ? :quick : :gate) @testset "A cell's field and a face's flux of a uniform field are exact on a wavy mesh: D=$D" for D in (2, 3)
     # Guards the geometry the fields read (step 25): `cell_face_areas` is `face_area`,
     # face by face, bit for bit (the cell's field and the face's flux must use one area),
     # and so are the queries that map a stencil's vertices once, `cell_geometry` (the
@@ -207,7 +207,7 @@ function mf_uniform_check(D)
     return nothing
 end
 
-@testset "A uniform state with a uniform field stays uniform to rounding on a wavy mesh, and not with the analytic frame: D=2" begin
+@tier :gate @testset "A uniform state with a uniform field stays uniform to rounding on a wavy mesh, and not with the analytic frame: D=2" begin
     # Guards free-stream preservation with a field ("The scheme on a mapped patch" in
     # `CODE.md`, step 25): the background's flux `𝐒 · 𝔅̄` through each face, the cell's
     # field from the inverse of its mean face areas, the face state's normal field moved
@@ -227,7 +227,7 @@ end
     mf_uniform_check(2)
 end
 
-@full_tier @testset "A uniform state with a uniform field stays uniform to rounding on a wavy mesh, and not with the analytic frame: D=3" begin
+@tier :full @testset "A uniform state with a uniform field stays uniform to rounding on a wavy mesh, and not with the analytic frame: D=3" begin
     # Guards the same in 3D, where every edge has two transverse directions and a face's
     # area is the cross product of diagonals out of a plane; in the full tier, a 3D study
     # run twice (see the log for the numbers).
@@ -291,7 +291,7 @@ function mf_brick_through(D)
     return nothing
 end
 
-@testset "A brick taken through the mapped arithmetic is the brick to rounding, with a field: D=2" begin
+@tier :gate @testset "A brick taken through the mapped arithmetic is the brick to rounding, with a field: D=2" begin
     # Guards the fields' mapped arithmetic against the brick's (step 25): with `ε = 0` the
     # wavy box is the brick under the scale `√2/2`, taken through the non-affine branch —
     # the curl's background flux, the cell field, the face-normal field, the electromotive
@@ -304,7 +304,7 @@ end
     mf_brick_through(2)
 end
 
-@full_tier @testset "A brick taken through the mapped arithmetic is the brick to rounding, with a field: D=3" begin
+@tier :full @testset "A brick taken through the mapped arithmetic is the brick to rounding, with a field: D=3" begin
     # Guards the same in 3D; in the full tier, as it compiles the 3D kernels' mapped
     # branch for a claim the 2D testset makes of the same code.
     mf_brick_through(3)
@@ -377,7 +377,7 @@ function mf_waves(D, roots; em_t, alfven_frac)
     end
 end
 
-@full_tier @testset "The vacuum EM and Alfvén waves on a wavy mesh converge at the brick's order: D=2" begin
+@tier :full @testset "The vacuum EM and Alfvén waves on a wavy mesh converge at the brick's order: D=2" begin
     # Guards the fields' order on a mapped patch (step 25): the EMF in the edge's frame,
     # the face-normal field, the cell field and the initial potential by the chord, on two
     # exact solutions crossing the wavy mesh along the diagonal (`oblique_case`), on 16²,
@@ -393,7 +393,7 @@ end
     mf_waves(2, (2, 4, 8); em_t=1 // 4, alfven_frac=1 // 8)
 end
 
-@full_tier @testset "The vacuum EM and Alfvén waves on a wavy mesh converge at the brick's order: D=3" begin
+@tier :full @testset "The vacuum EM and Alfvén waves on a wavy mesh converge at the brick's order: D=3" begin
     # Guards the same in 3D, along `(1, 1, 1)/√3` on the periodic `[0, √3]³`, where every
     # edge's EMF has two transverse reconstructions on the mapped faces; 16³ and 32³ cells,
     # a shorter run (the EM wave to `1/8`, the Alfvén wave to a sixteenth of its period).
@@ -515,7 +515,7 @@ function mf_tube_study(D, roots; t_end)
     return nothing
 end
 
-@full_tier @testset "The resistive tube on a wavy mesh converges as the brick's does: D=2" begin
+@tier :full @testset "The resistive tube on a wavy mesh converges as the brick's does: D=2" begin
     # Guards the fields' scheme on discontinuous data through the implicit stage solve
     # (step 25): the resistive tube (`resistive_tube_case`'s states at `σ = 10`, made
     # periodic, two diaphragms) along `x` across the wavy mesh, to `t = 1/5`, on 16², 32²
@@ -530,7 +530,7 @@ end
     mf_tube_study(2, (2, 4, 8); t_end=1 // 5)
 end
 
-@full_tier @testset "The resistive tube on a wavy mesh converges as the brick's does: D=3" begin
+@tier :full @testset "The resistive tube on a wavy mesh converges as the brick's does: D=3" begin
     # Guards the same in 3D on 16³ and 32³ cells, to `t = 1/5`: the errors decreasing and
     # within half again the brick's. Measured, from 16³ to 32³: `D` 0.61 on the brick and
     # 0.39 on the wavy mesh, `S_x` 0.28 and 0.31, `τ` 0.51 and 0.66, `𝔈ᶻ` 0.77 and 0.46;

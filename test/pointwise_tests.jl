@@ -706,7 +706,7 @@ end
                           Bs[i2], qs[i])
 end
 
-@testset "The pointwise physics runs inside a CPU kernel, bit for bit: T=$T" for T in
+@tier_each (T === Float64 ? :quick : :gate) @testset "The pointwise physics runs inside a CPU kernel, bit for bit: T=$T" for T in
                                                                                  (Float64, Float32)
     # Guards the kernel-callability every right-hand side relies on: the
     # provider (a SpacetimeMetrics metric with its ForwardDiff derivatives),

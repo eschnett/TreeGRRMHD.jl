@@ -12,7 +12,7 @@ using TreeMultiPatch: SevenPatchBall, layout_forest
 using SpacetimeMetrics: KerrSchild
 using StaticArrays: SVector
 
-@testset "The mapped geometry is the mesh's: the areas close every cell, the volumes tile the box: D=$D" for D in
+@tier_each (D == 2 ? :quick : :gate) @testset "The mapped geometry is the mesh's: the areas close every cell, the volumes tile the box: D=$D" for D in
                                                                                                         (2,
                                                                                                          3)
     # Guards `src/geometry.jl`'s queries on a non-affine patch: an area or a volume
@@ -121,7 +121,7 @@ function mc_brick_through(D)
     return nothing
 end
 
-@testset "A brick taken through the mapped arithmetic is the brick to rounding: D=2" begin
+@tier :gate @testset "A brick taken through the mapped arithmetic is the brick to rounding: D=2" begin
     # Guards the cells' mapped arithmetic against the brick's (`flux_kernel!`'s covector,
     # `matter_rhs_kernel!`'s volume, `light_kernel!`'s logical light cone, the totals'
     # `V`): with `ε = 0` the wavy box is the brick under the scale `L/n`, taken through the
@@ -133,7 +133,7 @@ end
     mc_brick_through(2)
 end
 
-@full_tier @testset "A brick taken through the mapped arithmetic is the brick to rounding: D=3" begin
+@tier :full @testset "A brick taken through the mapped arithmetic is the brick to rounding: D=3" begin
     # Guards the same in 3D, where each face's area is a cross product of two diagonals
     # out of a plane; in the full tier, as it compiles the 3D kernels' mapped branch
     # (23 s on the laptop) for a claim the 2D testset makes of the same code.
@@ -172,7 +172,7 @@ function mc_uniform_check(D)
     return nothing
 end
 
-@testset "A uniform flow stays uniform to rounding on a wavy mesh, and not with the analytic frame: D=2" begin
+@tier :gate @testset "A uniform flow stays uniform to rounding on a wavy mesh, and not with the analytic frame: D=2" begin
     # Guards free-stream preservation ("The mapped patch" in `CODE.md`): the areas from
     # the mesh's vertices close every cell, so a uniform state is a fixed point of the
     # fluxes' divergence on any mesh. A flux not contracted with the face's own area, a
@@ -187,7 +187,7 @@ end
     mc_uniform_check(2)
 end
 
-@full_tier @testset "A uniform flow stays uniform to rounding on a wavy mesh, and not with the analytic frame: D=3" begin
+@tier :full @testset "A uniform flow stays uniform to rounding on a wavy mesh, and not with the analytic frame: D=3" begin
     # Guards the same in 3D, where the shift and `γ_ij` reach every term of the covector
     # flux along all three axes; in the full tier, a 3D study run twice, once per
     # geometry, each compiled for the IMEX step (48 s on the laptop).
@@ -229,7 +229,7 @@ function mc_wave_study(D, roots; t_end)
     end
 end
 
-@full_tier @testset "Sound and entropy waves on a wavy mesh converge at the brick's order: D=2" begin
+@tier :full @testset "Sound and entropy waves on a wavy mesh converge at the brick's order: D=2" begin
     # Guards the order of the mapped scheme ("The scheme on a mapped patch" in `CODE.md`):
     # the reconstruction along the logical axes, the flux through each face's own area,
     # the divergence over the cell's volume, and the initial data and the reference
@@ -250,7 +250,7 @@ end
     end
 end
 
-@full_tier @testset "Sound and entropy waves on a wavy mesh converge at the brick's order: D=3" begin
+@tier :full @testset "Sound and entropy waves on a wavy mesh converge at the brick's order: D=3" begin
     # Guards the same in 3D, where each face's area is a cross product of two diagonals
     # that are not in a plane, and a cell's volume the trilinear one; the waves along `k =
     # 2π(1, 1, 1)` to `t = 1/4` on 16³ and 32³ cells (8³ resolves the mesh's own

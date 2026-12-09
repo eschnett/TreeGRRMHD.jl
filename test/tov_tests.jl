@@ -230,7 +230,7 @@ module TVScript
 include(joinpath(@__DIR__, "..", "bin", "tov_cowling.jl"))
 end
 
-@testset "The step-10 script is the run evolve! makes, bit for bit" begin
+@tier :gate @testset "The step-10 script is the run evolve! makes, bit for bit" begin
     # Guards the verbs (`prepare!`, `rhs!`, `stage_solve!`, `stage_limit!`, `step_limit!`,
     # `max_rate`, `initial_state!`, `MHDProblem(fields, case)`) against `evolve!`, which is
     # a composition of them: a verb that drops the metric, a step count or a chunk boundary

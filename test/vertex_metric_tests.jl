@@ -61,7 +61,7 @@ vm_fmt(d; f=v -> round(v; digits=2)) =
     join(("$(k[1])$(k[2] === :all ? "" : "/$(k[2])") $(f(v))" for (k, v) in sort(collect(d))),
          ", ")
 
-@testset "The vertex metric converges at fourth order at every centering on a smooth metric" begin
+@tier :gate @testset "The vertex metric converges at fourth order at every centering on a smooth metric" begin
     # Guards `VertexMetric`'s interpolation (`src/vertex_metric.jl`): a stencil off by one
     # vertex, a weight with the wrong sign, a derivative not divided by the block's own
     # `h`, a wrong product rule in `gradient_from_adm`, or `Mv`'s prolongation too narrow
@@ -99,7 +99,7 @@ vm_fmt(d; f=v -> round(v; digits=2)) =
     @test same
 end
 
-@testset "On the star the vertex metric is fourth order off the surface, lower in its layer" begin
+@tier :gate @testset "On the star the vertex metric is fourth order off the surface, lower in its layer" begin
     # Guards the same on the Cowling star's `TOVMetric`, the metric step 11 freezes, with
     # its coarse-fine faces through the star (the first root, `[−16, 0]³`, refined): what
     # the interpolation gives where the metric is smooth, and how much the surface costs.
@@ -218,7 +218,7 @@ function vm_cowling_diff(N)
     end
 end
 
-@testset "The Cowling star through the vertex metric is its analytic run, to truncation" begin
+@tier :gate @testset "The Cowling star through the vertex metric is its analytic run, to truncation" begin
     # Guards the kernels' use of the vertex metric (the indexed calls of step 10): a kernel
     # that passes another centering's staggers or index (the vertex metric of `∂ₜA`'s
     # gradient read from an edge kernel, the edge metric of the gauge flux from a vertex
@@ -232,7 +232,7 @@ end
     @test fb == (; cells=0, faces=0, edges=0, vertices=0)
 end
 
-@full_tier @testset "The Cowling star's difference through the vertex metric converges with h" begin
+@tier :full @testset "The Cowling star's difference through the vertex metric converges with h" begin
     # Guards the same as a rate: the difference is the interpolation's, so it shrinks at
     # about its order, and a kernel reading a nearby point's metric would leave a floor.
     # `N = 10` and `20` (`h = 0.8`, `0.4`). Measured 2026-11-08: 1.2e−3 and 4.8e−5, rate

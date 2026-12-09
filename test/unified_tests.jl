@@ -85,7 +85,7 @@ uf_refine_left(x₀) = forest -> (refine!(forest, [k for k in forest.leaves
     @test c.dev[RF.SEG_Φ] ≥ 0.1
 end
 
-@testset "A potential's prescribed wall follows its hook" begin
+@tier :gate @testset "A potential's prescribed wall follows its hook" begin
     # Guards `wall_rates!`: TreeAMR leaves `du` at a prescribed wall to the application,
     # and the relative hook's rate is `du(x_r) + ∂ₜ[f(x_w) − f(x_r)]`. The current sheet on
     # `[−0.3, 0.3]`, extruded to 2D and its left half refined, has its walls inside the
@@ -106,7 +106,7 @@ end
     @test c.gap[3] ≥ 1e-6
 end
 
-@testset "A regrid's state is unified, with the hooks' walls" begin
+@tier :gate @testset "A regrid's state is unified, with the hooks' walls" begin
     # Guards `regrid_state!`'s `gather_state!`: TreeAMR's transfer leaves a coarse copy and
     # a refined block's new wall points as its operators made them, and a `unify!` runs no
     # hook, so the state is gathered through a fill with the hooks. Claim, on the narrow

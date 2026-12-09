@@ -1,0 +1,78 @@
+# The gate (TreeAMR's TESTING.md, "Gate, on a cluster"): the gate tier of the suite on one
+# CPU node, three ways side by side, on the head commit of a pull request before it is
+# merged. `ci/gate.sh` snapshots the commit, submits this spec and `jobs/gate-gpu.toml`, and
+# posts the result as the commit status `gate`; by hand:
+#
+#     simlaunch snapshot . --study <study> --rev <commit>
+#     simlaunch prepare <study> --site trillium --spec jobs/gate.toml
+#     simlaunch submit <study> jobs/gate.toml --site trillium
+#
+# The budget is ten minutes of run time; the job asks for twenty, since a short job is
+# backfilled sooner. The node's cores are shared out through `TREE_TEST_CORES`, by which
+# each run sizes itself (`test/test_groups.jl`): the numbers below are for a node of 192
+# cores (Trillium), which holds one process per test file in the first two runs, so that a
+# run takes as long as its longest file. Symmetry's nodes have 64, a third of what this asks
+# for, so the spec names no Symmetry site. Until the suite took these tiers this was
+# `jobs/full-suite.toml`'s three one-process runs of everything, an hour and more
+# (`jobs/full.toml` is that now).
+name = "gate"
+description = "TreeGRRMHD's gate tier: bounds-checked, threaded, and under the site's MPI"
+env = "test"
+mode = "parallel"
+
+# Every testset's time is printed (`TREE_TEST_VERBOSE`), which says what to move when a run
+# goes over its budget. The MPI test runs in the third run only (`TREEGRRMHD_TEST_MPI=0` in
+# the first two). Should a run start MPICH_jll's `mpiexec` inside the allocation all the
+# same, Hydra forks the ranks rather than asking Slurm for a step, which it would wait for
+# since the job already holds it, and MPICH's shared-memory gather is off, which crashes in
+# the first collective on AMD nodes (TreeAMR's `jobs/gate.toml`).
+[vars]
+TREEGRRMHD_TEST_TIER = "gate"
+TREE_TEST_VERBOSE = "1"
+HYDRA_BOOTSTRAP = "fork"
+HYDRA_LAUNCHER = "fork"
+MPIR_CVAR_CH4_SHM_POSIX_RELEASE_GATHER_ENABLE = "0"
+
+# The real tables (step 13): `ENTROPYEOS_TABLE_DIR` names a copy of DD2, so the testsets that
+# read it run (`test/helpers/tables.jl`); a site's `vars` replace the top level's, so its
+# table repeats them.
+[site.trillium]                     # one node, 192 cores
+time = "20:00"
+vars = { TREEGRRMHD_TEST_TIER = "gate", TREE_TEST_VERBOSE = "1", HYDRA_BOOTSTRAP = "fork",
+         HYDRA_LAUNCHER = "fork", MPIR_CVAR_CH4_SHM_POSIX_RELEASE_GATHER_ENABLE = "0",
+         ENTROPYEOS_TABLE_DIR = "/scratch/eschnett/claude/EOS" }
+
+# The whole tier under forced bounds checks, at one thread: every kernel of this package and
+# of TreeAMR reads `@inbounds`, and GitHub's quick run checks bounds on the quick tier only.
+# One process per test file.
+[[run]]
+label = "bounds"
+cmd = "test/runtests.jl"
+threads = 1
+julia_args = ["--check-bounds=yes"]
+vars = { TREE_TEST_CORES = "88", TREEGRRMHD_TEST_MPI = "0" }
+
+# The whole tier on four threads: TreeAMR's threaded kernels and host passes, and the thread
+# workload against one thread.
+[[run]]
+label = "threads"
+cmd = "test/runtests.jl"
+threads = 4
+vars = { TREE_TEST_CORES = "96", TREEGRRMHD_TEST_MPI = "0" }
+
+# The MPI comparison under the site's own MPI, through mpi_abi_wrapper: every case at one,
+# two and three ranks of two threads (`mpi_tests.jl`). The job is one Slurm task, so Open
+# MPI counts one slot and refuses three ranks unless it may oversubscribe (TreeAMR's job
+# 623598).
+[[run]]
+label = "mpi"
+cmd = "test/runtests.jl mpi_tests"
+mpi = "default"
+threads = 1
+vars = { TREE_TEST_CORES = "8", TREEGRRMHD_TEST_MPI_THREADS = "2",
+         OMPI_MCA_rmaps_base_oversubscribe = "1" }
+
+# One line a run, for `ci/gate.sh`: the run's last line says whether it passed and how long
+# it took.
+[after]
+cmd = "for d in $SIMLAUNCH_JOBDIRS; do echo \"gate $(basename \"$(dirname \"$d\")\"): $(grep -h '^TreeGRRMHD tests, ' \"$d\"/output.log | tail -1)\"; done"

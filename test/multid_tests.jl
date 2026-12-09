@@ -33,7 +33,7 @@
 const MD_ALFVEN = alfven_wave_case(Float64; roots=5)
 const MD_T = 1 // 20                 # seven steps at N = 10
 
-@testset "A run translation-invariant along y is the 1D run, bit for bit: $lim" for lim in (:mc, :ppm, :wenoz, :mp5)
+@tier_each (lim === :mc ? :quick : :gate) @testset "A run translation-invariant along y is the 1D run, bit for bit: $lim" for lim in (:mc, :ppm, :wenoz, :mp5)
     # Guards the 2D paths against the 1D ones (the plan's step 7): the curl, the
     # cell average of `𝔅`, the fluxes in both directions, the three EMFs with
     # their transverse reconstructions, the gauge at vertices — on a solution
@@ -54,7 +54,7 @@ const MD_T = 1 // 20                 # seven steps at N = 10
                         (; p=r2.p, u=exact_state(r2.p, c2, 0.0)))
 end
 
-@testset "A run translation-invariant along y and z is the 1D run, bit for bit, in 3D: $lim" for lim in (:mc, :wenoz)
+@tier :gate @testset "A run translation-invariant along y and z is the 1D run, bit for bit, in 3D: $lim" for lim in (:mc, :wenoz)
     # The same in three dimensions: four more EMF and flux directions, and the
     # face sets normal to `z`.
     c1 = alfven_wave_case(Float64; roots=5)
@@ -65,7 +65,7 @@ end
     @test md_same_as_1d(r1, r3)
 end
 
-@testset "A run along y is the run along x, turned, bit for bit: $lim" for lim in (:mc, :ppm, :wenoz, :mp5)
+@tier_each (lim === :mc ? :quick : :gate) @testset "A run along y is the run along x, turned, bit for bit: $lim" for lim in (:mc, :ppm, :wenoz, :mp5)
     # Guards the symmetry of the kernels under exchanging the two axes (the plan's
     # step 7): the turned case (`R(x, y, z) = (y, x, −z)`, a rotation, so that
     # `B = curl A` turns as a vector) must give the turned run exactly. A
@@ -81,7 +81,7 @@ end
     @test !isequal(rx.u, exact_state(rx.p, cx, 0.0))      # something happened
 end
 
-@testset "A shock tube with Dirichlet faces: 2D is 1D, and turned is turned, bit for bit" begin
+@tier :gate @testset "A shock tube with Dirichlet faces: 2D is 1D, and turned is turned, bit for bit" begin
     # The same two claims through the boundary hooks (`DirichletBoundary`):
     # Balsara 1, whose faces along `x` hold the far states and whose
     # potentials grow in time, in 2D with `y` periodic, and turned, with the

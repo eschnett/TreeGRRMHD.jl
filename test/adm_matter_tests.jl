@@ -20,13 +20,15 @@ function am_star(N)
 end
 
 # The star's exact `(ρ, S_i, S_ij)` at `x`: at rest with no field, `ρ = e = ρ₀ + p/(Γ − 1)`,
-# `S_i = 0`, `S_ij = p γ_ij`, on the polytrope (the atmosphere on the same isentrope).
-function am_exact(x)
-    w = tv_case().fields.w
+# `S_i = 0`, `S_ij = p γ_ij`, on the polytrope (the atmosphere on the same isentrope). The
+# star `c` is passed in, so that the per-vertex work is compiled for its type
+# (`tv_case()` is untyped).
+function am_exact(c, x)
+    w = c.fields.w
     eq = w.metric.eq
     ρ₀ = max(tov_density(w.metric, sum(abs2, x)), w.ρ_atm)
     p = eq.K * ρ₀^eq.Γ
-    γ = point_metric(tv_case().provider, 0.0, x).γ
+    γ = point_metric(c.provider, 0.0, x).γ
     return ρ₀ + p / (eq.Γ - 1), p * γ
 end
 
@@ -38,7 +40,8 @@ function am_errors(N; r_in=4.0, r_out=11.0)
     U = FieldSet{Float64}(forest, 1; G=0, centering=vertexcentered(3))
     at = ADMMatter(p)(U)
     origins, spacings = block_origins(forest, Float64), block_spacings(forest, Float64)
-    e_c, p_c = am_exact(SVector(0.0, 0.0, 0.0))
+    c = tv_case()
+    e_c, p_c = am_exact(c, SVector(0.0, 0.0, 0.0))
     p_c = p_c[1, 1]
     errs = Dict(:ρ_in => 0.0, :Sij_in => 0.0, :S => 0.0, :ρ_out => 0.0, :sym => 0.0,
                 :neg => 0.0)
@@ -47,7 +50,7 @@ function am_errors(N; r_in=4.0, r_out=11.0)
         x = AM.point_x(origins[b], spacings[b], n, Val((1, 1, 1)))
         r = sqrt(sum(abs2, x))
         v = at(n, b)
-        e, Sij = am_exact(x)
+        e, Sij = am_exact(c, x)
         errs[:S] = max(errs[:S], maximum(abs, v.S) / e_c)
         errs[:sym] = max(errs[:sym], maximum(abs, v.Sij - v.Sij'))
         errs[:neg] = min(errs[:neg], v.ρ)
@@ -98,7 +101,8 @@ function am_stored_errors(N; r_in=4.0)
     s2 = ADMMatter(p, adm_matter_set(p); order=2)(U)
     s4 = ADMMatter(p, adm_matter_set(p); order=4)(U)
     origins, spacings = block_origins(forest, Float64), block_spacings(forest, Float64)
-    e_c, p_c = am_exact(SVector(0.0, 0.0, 0.0))
+    c = tv_case()
+    e_c, p_c = am_exact(c, SVector(0.0, 0.0, 0.0))
     p_c = p_c[1, 1]
     r = (; same2=true, ρ_in=0.0, Sij_in=0.0, neg=0.0, r_fallback=Inf, sym=0.0)
     for b in 1:nblocks(U), k in 1:N, j in 1:N, i in 1:N
@@ -106,12 +110,12 @@ function am_stored_errors(N; r_in=4.0)
         x = AM.point_x(origins[b], spacings[b], n, Val((1, 1, 1)))
         rx = sqrt(sum(abs2, x))
         v2, w2, w4 = a2(n, b), s2(n, b), s4(n, b)
-        e, Sij = am_exact(x)
+        e, Sij = am_exact(c, x)
         r = merge(r, (; same2=r.same2 && v2 == w2, neg=min(r.neg, w4.ρ),
                       sym=max(r.sym, maximum(abs, w4.Sij - w4.Sij'))))
         # Order 4 falls back to the mean exactly: equal to the bit, away from the
         # atmosphere's constant state, means the fallback.
-        w4 == w2 && e > 1.01 * tv_case().fields.w.ρ_atm &&
+        w4 == w2 && e > 1.01 * c.fields.w.ρ_atm &&
             (r = merge(r, (; r_fallback=min(r.r_fallback, rx))))
         if rx ≤ r_in
             r = merge(r, (; ρ_in=max(r.ρ_in, abs(w4.ρ - e) / e_c),

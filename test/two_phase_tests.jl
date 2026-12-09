@@ -13,7 +13,7 @@ const TP = TreeGRRMHD
 tp_same_tallies(a, b) = length(a.chunks) == length(b.chunks) &&
                         all(i -> isequal(a.chunks[i].tally, b.chunks[i].tally), eachindex(a.chunks))
 
-@testset "The two-phase recovery is the fused recovery bit for bit, in every run" begin
+@tier :gate @testset "The two-phase recovery is the fused recovery bit for bit, in every run" begin
     # Guards the split into passes ("The two-phase recovery" in `CODE.md`):
     # an input the first pass computes with other arithmetic than the third,
     # a seed or a step-cache entry read differently, a hand-off read from

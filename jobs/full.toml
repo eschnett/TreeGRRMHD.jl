@@ -1,55 +1,69 @@
-# The full suite on one commit, the three ways of CLAUDE.md's "Commands"
-# side by side on one node: one thread, four threads, and with bounds checks.
-# `ci/full-suite-cluster.sh` takes the commit's snapshot, submits this spec and
-# later collects the result; see its header.
+# The full run (TreeAMR's TESTING.md, "Full, on a cluster"): every test file of the full
+# tier on one CPU node, two ways side by side — bounds-checked at one thread, and at four
+# threads — each run splitting its files over the processes its `TREE_TEST_CORES` allows
+# (`test/test_groups.jl`), and the MPI comparison under the site's MPI. Due before the pull
+# request that lands a milestone is merged, before a release that breaks the API, and once
+# in any week in which `main` changed. By hand, from the commit to be tested:
 #
-# The runs are `test/runtests.jl` in the test environment rather than
-# `Pkg.test`, which SimLaunch accepts for every suite: the environment holds
-# the package and `test/Project.toml` with its `[compat]`. Since step 26 the
-# bounds-checked run takes an hour on Trillium's nodes and more on Symmetry's
-# Zen 2 and Zen 3, so the spec asks for two hours and runs in `amdq` and
-# `compute`, not the debug partitions (Erik, 2026-12-03; `HISTORY.md`, "The
-# test suite").
+#     simlaunch snapshot . --study <study> --rev <commit> --note "<what for>"
+#     simlaunch prepare <study> --site trillium --spec jobs/full.toml
+#     simlaunch submit <study> jobs/full.toml --site trillium
+#     simlaunch after <study> jobs/full.toml --site trillium
 #
-# The real tables (step 13): on Symmetry and Trillium `ENTROPYEOS_TABLE_DIR`
-# names a copy of DD2, so the testsets that read it run (`test/tables.jl`); a
-# site's `vars` replace the top level's, so its table repeats the tier. Other
-# sites have no tables, and those testsets are skipped there, as on GitHub.
+# Until the suite took its tiers this was `jobs/full-suite.toml`, the one-process suite at
+# one thread, at four and bounds-checked, which `ci/full-suite-cluster.sh` submitted and
+# reported as the status `full-suite/<site>` (an hour and more on Trillium's nodes); the
+# gate (`jobs/gate.toml`) is now the check before a merge, and this the run of everything.
+# The device tests' full tier is `jobs/device-tests.toml` and `jobs/device-mpi.toml`.
 #
-# Julia: the floor of `[compat]`, written out. The site's own Julia is the
-# release, which is also 1.13 until 1.14 is released; then the release runs are
-# these three again without `julia`.
-name = "full-suite"
+# The real tables (step 13): `ENTROPYEOS_TABLE_DIR` names a copy of DD2, so the testsets that
+# read it run (`test/helpers/tables.jl`); a site's `vars` replace the top level's, so each
+# repeats them.
+#
+# The cores are shared out for a node of 192 (Trillium), as in the gate; Symmetry's nodes
+# have 64, a third of what this asks for, so the spec names no Symmetry site.
+name = "full"
+description = "TreeGRRMHD's full tier: bounds-checked, on threads, and under the site's MPI"
 env = "test"
 mode = "parallel"
-julia = "1.13"
-vars = { TREEGRRMHD_TEST_TIER = "full" }
 
-[site.symmetry]                     # amdq, by the profile's rule
+# `mpi_tests.jl` starts the site's `mpiexec` (the third run) or MPICH_jll's from inside the
+# job: without fork, Hydra starts its ranks with `srun`, which waits for a step the job
+# already holds; without the last, MPICH crashes in its first collective on the AMD nodes.
+[vars]
+TREEGRRMHD_TEST_TIER = "full"
+TREE_TEST_VERBOSE = "1"
+HYDRA_BOOTSTRAP = "fork"
+HYDRA_LAUNCHER = "fork"
+MPIR_CVAR_CH4_SHM_POSIX_RELEASE_GATHER_ENABLE = "0"
+
+[site.trillium]                     # one node, 192 cores; compute
 time = "2:00:00"
-vars = { TREEGRRMHD_TEST_TIER = "full", ENTROPYEOS_TABLE_DIR = "/mnt/beegfs/eschnetter/EOS" }
-
-[site.trillium]                     # compute, by the profile's rule
-time = "2:00:00"
-vars = { TREEGRRMHD_TEST_TIER = "full", ENTROPYEOS_TABLE_DIR = "/scratch/eschnett/claude/EOS" }
-
-[site.local]                        # the workstation, as `ci/full-suite.sh` runs it
-
-[[run]]
-label = "t1"
-cmd = "test/runtests.jl"
-threads = 1
-
-[[run]]
-label = "t4"
-cmd = "test/runtests.jl"
-threads = 4
+vars = { TREEGRRMHD_TEST_TIER = "full", TREE_TEST_VERBOSE = "1", HYDRA_BOOTSTRAP = "fork",
+         HYDRA_LAUNCHER = "fork", MPIR_CVAR_CH4_SHM_POSIX_RELEASE_GATHER_ENABLE = "0",
+         ENTROPYEOS_TABLE_DIR = "/scratch/eschnett/claude/EOS" }
 
 [[run]]
 label = "bounds"
 cmd = "test/runtests.jl"
 threads = 1
 julia_args = ["--check-bounds=yes"]
+vars = { TREE_TEST_CORES = "40", TREEGRRMHD_TEST_MPI = "0" }
 
+[[run]]
+label = "threads"
+cmd = "test/runtests.jl"
+threads = 4
+vars = { TREE_TEST_CORES = "60", TREEGRRMHD_TEST_MPI = "0" }
+
+[[run]]
+label = "mpi"
+cmd = "test/runtests.jl mpi_tests"
+mpi = "default"
+threads = 1
+vars = { TREE_TEST_CORES = "8", TREEGRRMHD_TEST_MPI_THREADS = "2",
+         OMPI_MCA_rmaps_base_oversubscribe = "1" }
+
+# One line a run: the run's last line says whether it passed and how long it took.
 [after]
-cmd = "bash \"$PROJECT\"/ci/suite-summary.sh $SIMLAUNCH_JOBDIRS"   # this job's runs
+cmd = "for d in $SIMLAUNCH_JOBDIRS; do echo \"full $(basename \"$(dirname \"$d\")\"): $(grep -h '^TreeGRRMHD tests, ' \"$d\"/output.log | tail -1)\"; done"

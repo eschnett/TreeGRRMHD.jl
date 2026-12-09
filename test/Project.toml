@@ -22,8 +22,12 @@ TreeMultiPatch = "7cd1219e-1b18-4d4d-a931-ceef91256e6d"
 TreeGRRMHD = {path = ".."}
 TreeMultiPatch = {rev = "main", url = "https://github.com/eschnett/TreeMultiPatch.jl"}
 
+# TreeAMR from 0.3.4: the tests include its shared test code, `test/shared/TreeTests.jl`,
+# which every release from 0.3.4 on ships; the package itself needs only the root
+# `Project.toml`'s bound.
 [compat]
 ForwardDiff = "1"
 MPI = "0.20"
 MultiFloats = "3"
+TreeAMR = "0.3.4"
 TreeMultiPatch = "0.1.2"

@@ -8,8 +8,8 @@
 # component along a logical axis, which a glue that exchanges two axes carries onto another
 # set, and TreeAMR refuses such a set across such a glue, copied or interpolated. So until
 # AMR-16 gives the staggered sets a chart basis and a group of sets, this file asserts the
-# refusal **(proposed)**, and step 28 makes the claims again, with `helpers/cube_brick.jl`'s case,
-# problems and comparison, on the CPU and on a device (`PLAN.md`).
+# refusal **(proposed)**, and step 28 makes the claims again, with `helpers/cube_brick.jl`'s
+# case, problems and comparison, on the CPU and on a device (`PLAN.md`).
 
 @testset "The seven-patch ball is refused at its first staggered set until AMR-16" begin
     # Guards the refusal TreeAMR 0.3.5 introduced: a ball whose edge sets were built across

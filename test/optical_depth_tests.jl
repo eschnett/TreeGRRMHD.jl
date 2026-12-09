@@ -75,7 +75,7 @@ function od_host_depth(κ::Array{Float64,D}, h; faces=false) where {D}
     error("od_host_depth did not converge")
 end
 
-@testset "The sweep's fixed point is Bellman–Ford's over the 3^D − 1 neighbours: D=$D" for D in
+@tier_each (D == 2 ? :quick : :gate) @testset "The sweep's fixed point is Bellman–Ford's over the 3^D − 1 neighbours: D=$D" for D in
                                                                                          (2, 3)
     # Guards the kernel's stencil, distances, half-weights, outer ghosts and
     # Jacobi update against the plain reference, bit for bit, on a uniform

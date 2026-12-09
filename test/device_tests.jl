@@ -22,17 +22,22 @@
 # rank on its own device — the one its place on its node picks — and the host runs it is
 # compared with are distributed alike: `jobs/device-mpi.toml`, two ranks of one H200 each.
 
-const DEVICE_STANDALONE = !isdefined(@__MODULE__, :TEST_TIER)
+# The file also runs under the suite's runner (`test/runtests.jl device_tests`), which is how
+# the gate's GPU job runs it on one device. Standalone, it includes what it needs itself:
+# TreeAMR's shared test code for the run's last line, `computed_once`, the tables' gate and
+# the seven-patch ball (step 27), the suite's `cube_brick_tests.jl` on a device, refused
+# since TreeAMR 0.3.5 until AMR-16. Under the runner every process has included them.
+const DEVICE_STANDALONE = !isdefined(@__MODULE__, :TEST_FILES)
 if DEVICE_STANDALONE
     using Test
     using TreeAMR
     using TreeGRRMHD
-    include(joinpath(@__DIR__, "tiers.jl"))
+    include(joinpath(pkgdir(TreeAMR), "test", "shared", "TreeTests.jl"))
+    using .TreeTests
+    set_tier!("TreeGRRMHD")
+    foreach(f -> include(joinpath(@__DIR__, "helpers", f)),
+            ("computed_once.jl", "tables.jl", "cube_brick.jl"))
 end
-isdefined(@__MODULE__, :DD2_PRESENT) || include(joinpath(@__DIR__, "helpers", "tables.jl"))
-# The seven-patch ball (step 27), the suite's `cube_brick_tests.jl` on a device: refused
-# since TreeAMR 0.3.5 until AMR-16.
-isdefined(@__MODULE__, :cb_problems) || include(joinpath(@__DIR__, "helpers", "cube_brick.jl"))
 using KernelAbstractions: CPU, Backend, get_backend
 
 const DEVICE_NAME = lowercase(get(ENV, "TREEGRRMHD_TEST_BACKEND", ""))
@@ -84,8 +89,19 @@ const DEVICE_REAL = !(DEVICE isa CPU)
 # `Float32` everywhere: the type every device runs and the only one Metal has. `Float64` as
 # well on CUDA, the type the host suite makes its claims at. Not on the CPU stand-in, where
 # a second type would double the suite's cost for a comparison that is exact by
-# construction.
-const DEVICE_TYPES = DEVICE_NAME == "cuda" && DEVICE_REAL ? (Float32, Float64) : (Float32,)
+# construction. `TREEGRRMHD_TEST_T` (`Float32` or `Float64`) runs one of them, which is
+# how the gate's GPU job runs the two side by side (`jobs/gate-gpu.toml`).
+const DEVICE_TYPES = let choice = get(ENV, "TREEGRRMHD_TEST_T", "")
+    if isempty(choice)
+        DEVICE_NAME == "cuda" && DEVICE_REAL ? (Float32, Float64) : (Float32,)
+    elseif choice == "Float32" || choice == "Float64"
+        choice == "Float64" && DEVICE_NAME == "metal" &&
+            error("TREEGRRMHD_TEST_T=Float64: Metal has no Float64")
+        (choice == "Float32" ? Float32 : Float64,)
+    else
+        error("TREEGRRMHD_TEST_T must be Float32 or Float64, got \"$choice\"")
+    end
+end
 
 # Both recoveries on a device, the two-phase one first: it is the structure a GPU needs, and
 # EntropyEOS records a CUDA fault in a kernel that called both levels ("The two-phase
@@ -93,53 +109,70 @@ const DEVICE_TYPES = DEVICE_NAME == "cuda" && DEVICE_REAL ? (Float32, Float64) :
 # holds bit for bit to the other.
 const DEVICE_RECOVERIES = DEVICE_REAL ? (true, false) : (false,)
 
-# The runs, each `(name, case, Val(D), keywords)`: the Alfvén wave (every kernel of the
-# scheme on a periodic box, against its exact solution), the magnetized atmosphere tube
-# (the reset at every stage and the magnetization cutoff's stiff stage solve, under the step
-# cache), the adaptive rotor (the adaptation, a regrid and the Dirichlet hooks on every
-# face), the magnetized TOV star (three dimensions, two static levels, the
-# `Analytic(TOVMetric)` provider, a resistive interior and an atmosphere), and where DD2 is
-# found the tabulated star on the same mesh (the table's upload to the device, `eos_on`,
-# and the Dirichlet hooks that carry it; added 2026-11-25, when the first device run of a
-# table was refused at its first kernel). The suite's own sizes, made short; the wave on
-# 40 cells, where its error is large enough for `Float32`'s rounding (below).
+# The runs, each `(name, tier, make)` with `make()` giving `(case, Val(D), keywords)`: the
+# Alfvén wave (every kernel of the scheme on a periodic box, against its exact solution),
+# the magnetized atmosphere tube (the reset at every stage and the magnetization cutoff's
+# stiff stage solve, under the step cache), the adaptive rotor (the adaptation, a regrid and
+# the Dirichlet hooks on every face), the magnetized TOV star (three dimensions, two static
+# levels, the `Analytic(TOVMetric)` provider, a resistive interior and an atmosphere), and
+# where DD2 is found the tabulated star on the same mesh (the table's upload to the device,
+# `eos_on`, and the Dirichlet hooks that carry it; added 2026-11-25, when the first device
+# run of a table was refused at its first kernel) and the hot one with neutrinos. The
+# suite's own sizes, made short; the wave on 40 cells, where its error is large enough for
+# `Float32`'s rounding (below). The quick tier keeps the wave, which reaches every kernel of
+# the scheme; the others are the gate's, the tier a device runs, but for the cold DD2 star,
+# the full tier's.
 function device_runs(::Type{T}) where {T}
-    star = magnetized_tov_case(T; σ₀=1e6, μ_max=10, L=12, roots=3)
+    star() = magnetized_tov_case(T; σ₀=1e6, μ_max=10, L=12, roots=3)
     tab = if DD2_PRESENT
-        d = dd2_table()
-        dd2 = tabulated_tov_case(T; d.table, d.eos, ρ_c=9.4e-4, ρ_min=1e-10, L=12, roots=3)
+        function dd2_run()
+            d = dd2_table()
+            dd2 = tabulated_tov_case(T; d.table, d.eos, ρ_c=9.4e-4, ρ_min=1e-10, L=12,
+                                     roots=3)
+            return (dd2, Val(3),
+                    (; N=8, t_end=1, chunk=1 // 2, limiter=:mc,
+                     refine=forest -> tov_boxes!(forest, dd2; levels=1)))
+        end
         # The hot star with neutrinos (step 20): the composition's upload with the
         # `M0Leakage` and the neutrinos' kernels, at the run's type.
-        E = TreeGRRMHD.EntropyEOS
-        cv = computed_once(() -> E.CompositionView(E.CompositionTable(d.table, d.eos)),
-                           :device_dd2_composition)
-        units = EOSUnits(E.EOSTableView(d.eos); density=MSUN_DENSITY_CGS)
-        nu = M0Leakage(RJS96Rates(T, units, d.eos, cv); composition=cv,
-                       center=(0.0, 0.0, 0.0), r_core=1.0)
-        hot = tabulated_tov_case(T; d.table, d.eos, ρ_c=9.4e-4, ρ_min=1e-10, s=1, L=12,
-                                 roots=3)
-        (("tabulated TOV star (DD2)", dd2, Val(3),
-          (; N=8, t_end=1, chunk=1 // 2, limiter=:mc,
-           refine=forest -> tov_boxes!(forest, dd2; levels=1))),
-         ("hot DD2 star with neutrinos", hot, Val(3),
-          (; N=8, t_end=1, chunk=1 // 2, limiter=:mc, neutrinos=nu,
-           refine=forest -> tov_boxes!(forest, hot; levels=1))))
+        function hot_run()
+            d = dd2_table()
+            E = TreeGRRMHD.EntropyEOS
+            cv = computed_once(() -> E.CompositionView(E.CompositionTable(d.table, d.eos)),
+                               :device_dd2_composition)
+            units = EOSUnits(E.EOSTableView(d.eos); density=MSUN_DENSITY_CGS)
+            nu = M0Leakage(RJS96Rates(T, units, d.eos, cv); composition=cv,
+                           center=(0.0, 0.0, 0.0), r_core=1.0)
+            hot = tabulated_tov_case(T; d.table, d.eos, ρ_c=9.4e-4, ρ_min=1e-10, s=1, L=12,
+                                     roots=3)
+            return (hot, Val(3),
+                    (; N=8, t_end=1, chunk=1 // 2, limiter=:mc, neutrinos=nu,
+                     refine=forest -> tov_boxes!(forest, hot; levels=1)))
+        end
+        # The cold star is the full tier's: the hot one uploads the same table, with the
+        # composition and the neutrinos' kernels besides.
+        (("tabulated TOV star (DD2)", :full, dd2_run),
+         ("hot DD2 star with neutrinos", :gate, hot_run))
     else
         ()
     end
-    return (("Alfvén wave", alfven_wave_case(T; roots=4), Val(1),
-             (; N=10, t_end=1 // 8, limiter=:mc)),
-            ("magnetized atmosphere tube",
-             atmosphere_tube_case(T; By=1e-3,
-                                  model=MagnetizationCutoff(Constant(T(1e3)), T(10)),
-                                  roots=20), Val(1),
-             (; N=10, t_end=1 // 5, chunk=1 // 10, limiter=:mc)),
-            ("adaptive rotor", magnetic_rotor_case(T; roots=4), Val(2),
-             (; N=8, t_end=1 // 20, chunk=1 // 40, limiter=:mc, maxlevel=1,
-              refine_tol=T(0.08), coarsen_tol=T(0.02), buffer=4)),
-            ("magnetized TOV star", star, Val(3),
-             (; N=8, t_end=1, chunk=1 // 2, limiter=:mc,
-              refine=forest -> tov_boxes!(forest, star; levels=1))), tab...)
+    return (("Alfvén wave", :quick,
+             () -> (alfven_wave_case(T; roots=4), Val(1),
+                    (; N=10, t_end=1 // 8, limiter=:mc))),
+            ("magnetized atmosphere tube", :gate,
+             () -> (atmosphere_tube_case(T; By=1e-3,
+                                         model=MagnetizationCutoff(Constant(T(1e3)), T(10)),
+                                         roots=20), Val(1),
+                    (; N=10, t_end=1 // 5, chunk=1 // 10, limiter=:mc))),
+            ("adaptive rotor", :gate,
+             () -> (magnetic_rotor_case(T; roots=4), Val(2),
+                    (; N=8, t_end=1 // 20, chunk=1 // 40, limiter=:mc, maxlevel=1,
+                     refine_tol=T(0.08), coarsen_tol=T(0.02), buffer=4))),
+            ("magnetized TOV star", :gate,
+             () -> (s = star();
+                    (s, Val(3),
+                     (; N=8, t_end=1, chunk=1 // 2, limiter=:mc,
+                      refine=forest -> tov_boxes!(forest, s; levels=1))))), tab...)
 end
 
 function device_run(::Type{T}, case, vD, kw, backend, two_phase) where {T}
@@ -201,6 +234,14 @@ device_same_seeds(dev, host) =
     all(s -> dev[s].cold == host[s].cold &&
              dev[s].warm + dev[s].reused == host[s].warm + host[s].reused, keys(host))
 
+# A run's tier on this device: on a real device the fused recovery is the full tier's, since
+# the two-phase one is the device's default and the gate's GPU job has ten minutes
+# (`jobs/gate-gpu.toml`); `jobs/device-tests.toml` runs both. On the CPU standing in, where
+# a run is compared with itself, every run is the gate's: the local run's device half (Metal)
+# and the gate's GPU job run the quick tier's wave on a device.
+device_tier(tier, two_phase) =
+    DEVICE_REAL ? (two_phase ? tier : :full) : (tier === :quick ? :gate : tier)
+
 function device_testsets()
     @testset "The recovery's default is the backend's: split on a device, fused on the CPU" begin
         # Guards the default resolved in the wrong place or from the wrong storage: a device
@@ -216,15 +257,15 @@ function device_testsets()
             @test (p.handoff !== nothing) == !(backend isa CPU)
         end
     end
-    @testset "A run on $DEVICE_LABEL reproduces the host run at $T, two-phase $tp" for
-            T in DEVICE_TYPES, tp in DEVICE_RECOVERIES
+    @tier_each device_tier(tier, tp) @testset "A run on $DEVICE_LABEL reproduces the host run at $T, two-phase $tp: $name" for
+            T in DEVICE_TYPES, tp in DEVICE_RECOVERIES, (name, tier, make) in device_runs(T)
         # Guards a device path that runs and answers differently: a kernel that reads a host
         # array (which the CPU forgives), a reduction that sees a different block, a hook or
         # a limiter that does not reach the device state, or a regrid that flags a different
         # cell and so builds a different mesh. Step counts, meshes, regrids and the stage
         # solve's branch counts are compared exactly; the states through their diagnostics,
         # to the tolerances above.
-        for (name, case, vD, kw) in device_runs(T)
+        let (case, vD, kw) = make()
             host = device_run(T, case, vD, kw, CPU(), tp)
             # On the CPU stand-in the device run is the host run's very call, so it runs
             # once and is compared with itself: what the stand-in exercises is the runs at
@@ -282,7 +323,7 @@ function device_testsets()
         # a glue that exchanges two axes, on every backend, before anything is launched;
         # until AMR-16 lands this asserts the refusal **(proposed)**, as
         # `cube_brick_tests.jl` does, and step 28 makes the claims on a device again with
-        # `helpers/cube_brick.jl`'s helpers. At `Float64`, so not on Metal, which has none; and not
+        # `cube_brick.jl`'s helpers. At `Float64`, so not on Metal, which has none; and not
         # under MPI: a ball over ranks is rung P5's.
         if DEVICE_MPI || DEVICE_NAME == "metal"
             @info "the seven-patch ball is not built " *
@@ -309,8 +350,17 @@ if DEVICE_STANDALONE
     ranks = DEVICE_MPI ? " on $(MPI.Comm_size(DEVICE_COMM)) MPI ranks" : ""
     @info "Device tests on $DEVICE_LABEL at $DEVICE_TYPES, $(Threads.nthreads()) " *
           "thread(s)$ranks"
-    @testset "TreeGRRMHD.jl" begin
-        device_testsets()
+    # The run's last line, the suite's (`report_outcome`), on the first rank.
+    let start = time(), passed = false
+        try
+            @testset "TreeGRRMHD.jl" begin
+                device_testsets()
+            end
+            passed = true
+        finally
+            (!DEVICE_MPI || MPI.Comm_rank(DEVICE_COMM) == 0) &&
+                report_outcome("TreeGRRMHD", passed, time() - start)
+        end
     end
 else
     device_testsets()

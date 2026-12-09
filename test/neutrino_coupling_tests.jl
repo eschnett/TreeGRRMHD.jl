@@ -62,7 +62,7 @@ function nc_state(dim)
     return p, integ.u
 end
 
-@testset "Lepton number and energy are conserved by the feedback: D=$dim" for dim in (2, 3)
+@tier_each (dim == 2 ? :quick : :gate) @testset "Lepton number and energy are conserved by the feedback: D=$dim" for dim in (2, 3)
     # Guards the matter's share of every neutrino source against the
     # neutrinos' own, across coarse-fine faces: in a right-hand side,
     # Σ du of √γ D Yₑ + N_{ν_e} − N_{ν̄_e} plus its outflow through the outer
@@ -174,7 +174,7 @@ function nc_exchange_errors(roots)
     return errs ./ scales
 end
 
-@testset "The coupled exchange against its closed form (8f)" begin
+@tier :gate @testset "The coupled exchange against its closed form (8f)" begin
     # Guards emission and absorption on both sides together, through the
     # approach to R^eff = κ^eff n: in the uniform medium the neutrinos' N and
     # the matter's changes of √γ D Yₑ and √γ τ at t = 0.4 against the closed
@@ -191,7 +191,7 @@ end
     @test 0.06 ≤ r0.tally.dYe_rate ≤ 0.062
 end
 
-@full_tier @testset "The coupled exchange converges at second order" begin
+@tier :full @testset "The coupled exchange converges at second order" begin
     # Guards the order of the coupled update from 16³ to 32³. Measured in
     # step 19: N 2.04, 2.11, 2.13, Δτ 2.38, ΔDYₑ 1.37 — the last the matter
     # scheme's, not the coupling's: the same at a quarter of the step, so

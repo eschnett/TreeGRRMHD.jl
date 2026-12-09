@@ -242,7 +242,7 @@ function prereq_metric_host(m, x::SVector{4,T}) where {T}
     return (α, β[1], γ[1, 2], dg[1, 1, 2], K[1, 3])
 end
 
-@testset "A SpacetimeMetrics metric runs as a kernel argument: T=$T" for T in
+@tier_each (T === Float64 ? :quick : :gate) @testset "A SpacetimeMetrics metric runs as a kernel argument: T=$T" for T in
                                                                           (Float64, Float32)
     # Guards the premise of the `Analytic` provider ("Metric providers" in
     # `CODE.md`): a metric is an `isbits` value handed to a kernel, and

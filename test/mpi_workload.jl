@@ -3,7 +3,8 @@
 #
 # Run under MPI —
 #
-#     mpiexec -n 3 julia --threads=2 --project=<env> test/mpi_workload.jl OUTDIR
+#     mpiexec -n 3 julia --threads=2 --project=<env> test/mpi_workload.jl OUTDIR [gate]
+#     mpiexec -n 2 julia --threads=1 --project=<env> test/mpi_workload.jl OUTDIR quick
 #
 # — it runs every case below three times in one launch, so that one compilation serves
 # three rank counts (TreeGeneralizedHarmonic's `test/mpi_workload.jl` is the pattern): over
@@ -11,7 +12,9 @@
 # cases over a communicator of itself alone and then once more with no communicator at all.
 # Each group's first rank writes the group's lines to `OUTDIR/n<k>.txt` (`n0.txt` being the
 # serial run), and `mpi_tests.jl` compares the four files. Every rank runs on the threads
-# it was started with, so the groups are ranks of threads.
+# it was started with, so the groups are ranks of threads. The quick part (the quick tier's,
+# added when the suite took TreeAMR's tiers) runs the Alfvén wave's two cases and the
+# refusal at two ranks: over both, then rank 0 alone while rank 1 runs them serially.
 #
 # Two kinds of line. A line that does not start with `~` is a claim of **bit-identity**:
 # the state gathered in curve order, the leaves, every step, chunk and regrid count, every
@@ -145,8 +148,11 @@ restarts from.
   and on an adaptive one, regridded every chunk, uninterrupted and restarted from the
   three-rank group's checkpoint after its first chunk, `Nν` and `Nτ` with it.
 - **A refusal**: a restart from a file that does not exist is refused on every rank.
+
+The quick part (`mode = :quick`) runs the wave, the wave on one block (so that at two ranks
+one rank holds none) and the refusal.
 """
-function mpi_cases(comm, dir, from)
+function mpi_cases(comm, dir, from; mode=:gate)
     lines = String[]
     # Each case's wall time, compilation included, as a line that is not compared.
     clock = Ref(time())
@@ -160,9 +166,10 @@ function mpi_cases(comm, dir, from)
                         mpi_hash(pr.B), " b2=", mpi_hash(pr.b2), " flags=",
                         mpi_hash(pr.flags)))
     tick("wave")
-    mpi_result!(lines, "few", evolve!(alfven_wave_case(Float64; roots=2), Val(1); N=10,
-                                      t_end=1 // 16, limiter=:mc, comm))
+    mpi_result!(lines, "few", evolve!(alfven_wave_case(Float64; roots=mode === :quick ? 1 : 2),
+                                      Val(1); N=10, t_end=1 // 16, limiter=:mc, comm))
     tick("few")
+    mode === :quick && (mpi_refusal!(lines, comm, dir); tick("refusal"); return lines)
     mpi_result!(lines, "tube", evolve!(mpi_tube(), Val(1); N=10, t_end=1 // 5,
                                        chunk=1 // 10, limiter=:mc, comm))
 
@@ -229,6 +236,13 @@ function mpi_cases(comm, dir, from)
     mpi_neutrinos!(lines, "ballamr restarted", r)
 
     tick("ball")
+    mpi_refusal!(lines, comm, dir)
+    tick("refusal")
+    return lines
+end
+
+# A restart from a file that does not exist, refused on every rank alike.
+function mpi_refusal!(lines, comm, dir)
     refused = try
         evolve!(mpi_wave(), Val(1); N=10, t_end=1 // 8, limiter=:mc, comm,
                 restart=joinpath(dir, "no-such-checkpoint.h5"))
@@ -237,7 +251,6 @@ function mpi_cases(comm, dir, from)
         e isa ArgumentError
     end
     push!(lines, string("refusal agreed=", rank_reduce(&, comm, refused)))
-    tick("refusal")
     return lines
 end
 
@@ -249,27 +262,40 @@ function write_lines(path, lines)
     return nothing
 end
 
-function mpi_main(out)
+function mpi_main(out, mode)
     t0 = time()
     MPI.Init()
     world = MPI.COMM_WORLD
     rank = MPI.Comm_rank(world)
-    MPI.Comm_size(world) == 3 || error("the workload runs at three ranks")
+    size = MPI.Comm_size(world)
+    mode in (:quick, :gate) || error("the workload's parts are quick and gate")
+    size == (mode === :quick ? 2 : 3) ||
+        error("the workload runs at three ranks, and its quick part at two")
     ckpt(n) = mkpath(joinpath(out, "ckpt$n"))
-    rank == 0 && foreach(ckpt, 0:3)
+    rank == 0 && foreach(ckpt, 0:size)
     MPI.Barrier(world)
 
-    lines = mpi_cases(world, ckpt(3), ckpt(3))
-    rank == 0 && write_lines(joinpath(out, "n3.txt"), lines)
+    lines = mpi_cases(world, ckpt(size), ckpt(size); mode)
+    rank == 0 && write_lines(joinpath(out, "n$size.txt"), lines)
 
-    # Ranks 0 and 1 together, and rank 2 alone; the three-rank group's checkpoints are
-    # complete, its collective calls having returned.
-    sub = MPI.Comm_split(world, rank < 2 ? 0 : 1, rank)
-    n = MPI.Comm_size(sub)
-    lines = mpi_cases(sub, ckpt(n), ckpt(3))
-    MPI.Comm_rank(sub) == 0 && write_lines(joinpath(out, "n$n.txt"), lines)
-    if rank == 2
-        write_lines(joinpath(out, "n0.txt"), mpi_cases(nothing, ckpt(0), ckpt(3)))
+    if size == 3
+        # Ranks 0 and 1 together, and rank 2 alone; the three-rank group's checkpoints are
+        # complete, its collective calls having returned.
+        sub = MPI.Comm_split(world, rank < 2 ? 0 : 1, rank)
+        n = MPI.Comm_size(sub)
+        lines = mpi_cases(sub, ckpt(n), ckpt(3); mode)
+        MPI.Comm_rank(sub) == 0 && write_lines(joinpath(out, "n$n.txt"), lines)
+        if rank == 2
+            write_lines(joinpath(out, "n0.txt"), mpi_cases(nothing, ckpt(0), ckpt(3); mode))
+        end
+    else
+        # Rank 0 alone, while rank 1 runs the cases serially.
+        sub = MPI.Comm_split(world, rank, rank)
+        if rank == 0
+            write_lines(joinpath(out, "n1.txt"), mpi_cases(sub, ckpt(1), ckpt(2); mode))
+        else
+            write_lines(joinpath(out, "n0.txt"), mpi_cases(nothing, ckpt(0), ckpt(2); mode))
+        end
     end
     MPI.Barrier(world)
     # The workload's own wall time, which `mpi_jobs.jl` reports: the suite collects it only
@@ -280,7 +306,7 @@ end
 
 if abspath(PROGRAM_FILE) == abspath(@__FILE__)
     try
-        mpi_main(only(ARGS))
+        mpi_main(ARGS[1], length(ARGS) > 1 ? Symbol(ARGS[2]) : :gate)
     catch err
         # One rank's exception would leave the others waiting in their next collective:
         # take the job down instead.

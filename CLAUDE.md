@@ -70,83 +70,133 @@ spacetime it couples to is TreeGeneralizedHarmonic's (TreeGH). See
 
 ## Commands
 
-TreeHydro's discipline (`TreeHydro/CLAUDE.md`, "Commands"): the whole
-suite at one thread, at four threads, and with `--check-bounds=yes`, at
-the floor version (1.13: `julia +1.13`) and at the current release (plain
-`julia`; until 1.14 is released, the two are the same). `Pkg.test` does
-not inherit `-t`, so the thread count has to be passed explicitly:
+The tests run in tiers, each within a budget, by the rules of TreeAMR's
+[`TESTING.md`](https://github.com/eschnett/TreeAMR.jl/blob/main/TESTING.md),
+which hold for every Tree* repository; `CODE.md`, "Tests", says what is in
+which tier here and how long each run takes. The tier variable is
+`TREEGRRMHD_TEST_TIER` (`quick` unless set; `gate`, `full`). A run sizes
+itself by its core budget (`TREE_TEST_CORES`, three unless set), never by
+the machine, and takes the machine-wide test lock
+(`~/.julia/tree-tests.lock`), waiting while another run holds it. The
+layout over processes, the tier markers (`@tier`, `@tier_each`) and the lock
+are TreeAMR's shared test code, `test/shared/TreeTests.jl`, which
+`test/runtests.jl` includes from the TreeAMR it tests against;
+`test/test_groups.jl` lists the files, their tiers and weights.
+
+**Before opening a pull request, run the local run**: the quick tier in
+processes of one thread, then the two files that spawn (budget 5 min, 3
+cores), and the device tests on Metal (below):
 
 ```bash
-julia --project=. -e 'using Pkg; Pkg.test()'
+JULIA_NUM_PRECOMPILE_TASKS=3 julia --project=. -e 'using Pkg; Pkg.test()'
+```
+
+One file or several, after the helpers (`test/helpers/`), in one process
+— what a session runs for the files it changed:
+
+```bash
+julia --project=test test/runtests.jl wave_tests multid_tests
+```
+
+`Pkg.test` does not inherit `-t`; pass `julia_args = ["--threads=4"]` for a
+threaded run. Two files start subprocesses that count against the budget
+(`SPAWNING_CORES = 4` in `test/test_groups.jl`): `threading_tests.jl`, a
+second Julia at another thread count (four, or the budget if smaller), and
+`mpi_tests.jl`, `test/mpi_workload.jl` under `MPI.mpiexec()` — two ranks of
+one thread in the quick tier, three ranks in the gate (two threads each in
+the gate's MPI run). `TREEGRRMHD_TEST_MPI=0` skips the MPI comparison, `1`
+forces it. `--plain` and `--subprocesses` narrow a run to the files that
+spawn nothing or to those two, `--shard=k/n` to a share of the former (how
+CI splits it). `TREE_TEST_VERBOSE=1` prints every testset's time.
+
+**Before a merge, the gate**: the gate tier on a cluster, on the pull
+request's head commit — `jobs/gate.toml` on one Trillium node
+(bounds-checked at one thread, on four threads, and the MPI comparison under
+the site's MPI) and `jobs/gate-gpu.toml` on one H200 (the device tests on
+CUDA in `Float64` and in `Float32`). `ci/gate.sh` finds TreeAMR's script in
+the test environment, which must be instantiated
+(`julia --project=test -e 'using Pkg; Pkg.instantiate()'`), and runs it on
+this repository: it snapshots the commit, submits both specs and collects
+them; with `--post` it sets the commit status `gate`, which a session may do
+on the head commit of a pull request it opened and nowhere else, and asks
+Erik first. `TESTING.md` is the standing answer for gate and full jobs; any
+other cluster job still needs Erik's answer:
+
+```bash
+ci/gate.sh submit --site trillium --gpu-site symmetry
 ```
 
 ```bash
-julia --project=. -e 'using Pkg; Pkg.test(; julia_args = ["--threads=4"])'
+ci/gate.sh collect --site trillium --gpu-site symmetry --post <sha>
+```
+
+The full tier is `jobs/full.toml` (a Trillium node, two hours; before a
+milestone's pull request is merged, before a breaking release, and weekly),
+and the device tests' full tier `jobs/device-tests.toml` (one H200) and
+`jobs/device-mpi.toml` (two). Every cluster job is a
+[SimLaunch](https://github.com/eschnett/SimLaunch.jl) spec in `jobs/`,
+committed (`simlaunch`, installed with
+`Pkg.Apps.develop(path = "~/src/jl/SimLaunch")`; its `CONVERTING.md` and
+`SPEC.md`); a Julia script it names is run as it is, from its own job
+directory, so it finds its files from `@__DIR__` and writes into the working
+directory. Cancel a job with `simlaunch cancel`, never `scancel`.
+
+**CI** (`.github/workflows/CI.yml`): a pull request and a push to `main`
+run the quick tier on Linux, bounds checks forced, in three jobs (the plain
+files in two shares by weight, and the two files that spawn), each within
+ten minutes; the gate tier runs on a daily schedule when `main` changed and
+every Monday (Linux at one and four threads, macOS without MPI, coverage on
+Linux without forced bounds checks) beside the coupled suite. Markdown-only
+changes run nothing. So the local run is the macOS run a pull request does
+not get, and the gate its only GPU and cluster MPI.
+
+The device tests (`test/device_tests.jl`; in the suite the CPU stands in)
+need a device package, which is never a test dependency: an environment of
+its own, once, then reuse it. On the laptop, Metal in `Float32`, the local
+run's second half:
+
+```bash
+julia --project=/tmp/grmhd-metal -e 'using Pkg; Pkg.develop(path="."); Pkg.add(["Metal", "Test", "TreeAMR", "KernelAbstractions", "StaticArrays", "ForwardDiff", "Random", "SpacetimeMetrics", "MPI", "MultiFloats", "TreeIOHDF5"]); Pkg.add(url="https://github.com/eschnett/TreeMultiPatch.jl", rev="main")'
 ```
 
 ```bash
-julia --project=. -e 'using Pkg; Pkg.test(; julia_args = ["--check-bounds=yes"])'
+TREEGRRMHD_TEST_BACKEND=metal julia --project=/tmp/grmhd-metal test/runtests.jl device_tests
 ```
 
-At 1.13 `Pkg.test()` runs with bounds checks at `auto`, so the third run
-is not the first (`CODE.md`, "Julia version"). Each full run takes roughly
-40–60 minutes on Trillium's nodes, and longer on Symmetry's AMD nodes, side
-by side as `jobs/full-suite.toml` runs them (at four threads the shortest,
-with bounds checks the longest, Zen 2 nodes the slowest; `HISTORY.md`, "The test
-suite", has the measurements). The log names every upstream ID still probed as waiting;
-grep it for `waiting:` (a landed item guaranteed by `[compat]` has no
-probe, so `landed:` should not appear).
+`TREEGRRMHD_TEST_T=Float32` or `Float64` chooses one type (CUDA runs both
+unless set); `TREEGRRMHD_TEST_DEVICE_MPI=1` runs the file by itself under
+`mpiexec`, every run distributed over the ranks (`jobs/device-mpi.toml`).
+
+The testsets that read a real table (`test/helpers/tables.jl`) run only
+where `ENTROPYEOS_TABLE_DIR` names a directory holding DD2: on the laptop
+`~/src/EntropyEOS/tables`, on Symmetry `/mnt/beegfs/eschnetter/EOS`, on
+Trillium `/scratch/eschnett/claude/EOS`, which the gate's and full specs
+set. Without it they are skipped and named at the end, as on GitHub; the
+same holds for the coupled suite:
+
+```bash
+ENTROPYEOS_TABLE_DIR=~/src/EntropyEOS/tables julia --project=test test/runtests.jl tabulated_tov_tests
+```
+
+The log names every upstream ID still probed as waiting; grep it for
+`waiting:` (a landed item guaranteed by `[compat]` has no probe, so
+`landed:` should not appear).
 
 The clean-checkout check: a tree with no `Manifest.toml` resolves TreeAMR,
 SpacetimeMetrics and EntropyEOS from the General registry and
-IMEXRungeKutta from its remote through `[sources]` — never from a
-sibling checkout. This is what CI does; run it under the floor too:
+IMEXRungeKutta and TreeMultiPatch from their remotes through `[sources]` —
+never from a sibling checkout. This is what CI does; run it under the floor
+too:
 
 ```bash
 d=$(mktemp -d) && git archive HEAD | tar -x -C "$d" && \
-  julia +1.13 --project="$d" -e 'using Pkg; Pkg.instantiate(); Pkg.test()'
-```
-
-The tiers GitHub CI runs (`test/tiers.jl`; `CODE.md`, "Julia version" and
-"Tests"): `quick` at one thread leaves out the `@full_tier` testsets, and
-`threaded` at four leaves out the `@serial_tier` ones too. `full` is the
-default, so every command above is unchanged:
-
-```bash
-TREEGRRMHD_TEST_TIER=quick julia --project=. -e 'using Pkg; Pkg.test(; julia_args = ["--check-bounds=yes"])'
-```
-
-```bash
-TREEGRRMHD_TEST_TIER=threaded julia --project=. -e 'using Pkg; Pkg.test(; julia_args = ["--threads=4", "--check-bounds=yes"])'
-```
-
-The MPI comparison (`test/mpi_tests.jl`; `CODE.md`, "Running distributed") is one
-`mpiexec -n 3` launch of two threads per rank that the suite starts itself where the
-machine has 16 GB (`TREEGRRMHD_TEST_MPI=1` or `0` decides); the `mpi` tier runs it alone,
-as CI's MPI job does:
-
-```bash
-TREEGRRMHD_TEST_TIER=mpi julia --project=. -e 'using Pkg; Pkg.test()'
-```
-
-The scripts in `bin/` and `coupled/` take `mpi=true` under `mpiexec`, in an environment
-that has MPI beside the package (`bin/mpi.jl`); `jobs/device-mpi.toml` runs the device
-tests at two ranks of one H200 each.
-
-The testsets that read a real table (`test/tables.jl`) run only
-where `ENTROPYEOS_TABLE_DIR` names a directory holding DD2: on the laptop
-`~/src/EntropyEOS/tables`, on Symmetry `/mnt/beegfs/eschnetter/EOS`, which
-`jobs/full-suite.toml` sets. Without it they are skipped and named at the
-end, as on GitHub; the same holds for the coupled suite:
-
-```bash
-ENTROPYEOS_TABLE_DIR=~/src/EntropyEOS/tables julia --project=. -e 'using Pkg; Pkg.test()'
+  JULIA_NUM_PRECOMPILE_TASKS=3 julia +1.13 --project="$d" -e 'using Pkg; Pkg.instantiate(); Pkg.test()'
 ```
 
 The coupled suite (`CODE.md`, "The coupling contract") runs in
 `coupled/`, an environment of its own that loads TreeGeneralizedHarmonic
-beside this checkout, never in the package's suite. The same three ways, the
-thread count and bounds checks passed to `julia` itself:
+beside this checkout, never in the package's suite. It has no tiers; the
+thread count and bounds checks are passed to `julia` itself:
 
 ```bash
 julia --project=coupled -e 'using Pkg; Pkg.instantiate()'
@@ -156,48 +206,13 @@ julia --project=coupled -e 'using Pkg; Pkg.instantiate()'
 julia --project=coupled -t 4 --check-bounds=yes coupled/runtests.jl
 ```
 
-On Symmetry `jobs/coupled-suite.toml` runs the three side by side (submit it into the
-full suite's study, `simlaunch prepare … --spec jobs/coupled-suite.toml`, then
+On Symmetry `jobs/coupled-suite.toml` runs it three ways side by side
+(`simlaunch prepare … --spec jobs/coupled-suite.toml`, then
 `simlaunch submit`); its row in the logs is `TreeGRRMHD coupled to
 TreeGeneralizedHarmonic`, which `ci/suite-summary.sh` does not read.
 
-The full suite as a commit status: `ci/full-suite.sh` runs the
-clean-checkout check on a commit at four threads and, with `--post`, sets
-the commit's status `full-suite/<host>` to pending and then to the result.
-Posting is public: ask Erik each time, as for a push; the commit must be
-on GitHub. On a cluster the suite runs through
-[SimLaunch](https://github.com/eschnett/SimLaunch.jl) (`simlaunch`,
-installed with `Pkg.Apps.develop(path = "~/src/jl/SimLaunch")`; its
-`CONVERTING.md` and `SPEC.md`): `jobs/full-suite.toml` runs the three ways
-side by side on one node at the floor, and `ci/full-suite-cluster.sh submit`
-snapshots the commit (`--rev`, a study `full-suite-<sha12>` per commit),
-prepares it and submits the spec; `collect` fetches the runs into
-`simlaunch-data/` and posts the result, since SimLaunch never posts. Site
-`symmetry` by default, `--site trillium` for Trillium:
-
-```bash
-ci/full-suite.sh --post
-```
-
-```bash
-ci/full-suite-cluster.sh submit --post
-```
-
-```bash
-ci/full-suite-cluster.sh collect --post
-```
-
-Every cluster job is a SimLaunch spec in `jobs/`, committed; a Julia
-script it names is run as it is, from its own job directory, so it finds
-its files from `@__DIR__` and writes into the working directory.
-
-The device tests (`test/device_tests.jl`; in the suite the CPU stands in)
-run by themselves in an environment with the device package, on an H200
-through `jobs/device-tests.toml`, or on the laptop's GPU:
-
-```bash
-simlaunch submit <study> jobs/device-tests.toml --site local
-```
+The scripts in `bin/` and `coupled/` take `mpi=true` under `mpiexec`, in an
+environment that has MPI beside the package (`bin/mpi.jl`).
 
 The per-phase table is `bin/benchmark.jl` (`key=value` arguments, its
 header), on the package environment; `jobs/benchmark-cpu.toml` and
@@ -352,23 +367,27 @@ Tests (`CODE.md`, "Tests"):
   blocks on a few roots; under about a minute a file. Studies at
   production size are scripts in `bin/` or `coupled/`, run as SimLaunch
   specs in `jobs/`.
-- **A new testset goes in a tier.** One that runs a 3D curved study, or
-  anything else long, at its finest resolution is `@full_tier`; a 1D study
-  (many steps on a few hundred cells, 4–8 times slower at four threads on
-  GitHub's runners) is `@serial_tier`, unless it is held bit for bit to a
-  2D or 3D run. A run that several testsets read is made by
-  `computed_once` inside the first of them, never by a top-level `const`,
-  which would run it at include whatever the tier left out. Helpers shared
-  between files live in their own files (`recovery_states.jl`,
-  `wave_study.jl`, `multid_runs.jl`, `refinement_meshes.jl`,
-  `cube_brick.jl`), included by `runtests.jl` before their first user.
-- **Run the full suite locally before opening a pull request.** A pull
-  request's CI runs only the two Linux cells, uninstrumented; macOS and
-  coverage run on `main`, weekly and on dispatch, and Markdown-only changes
-  run nothing (`CODE.md`, "Julia version"). GitHub runs the `quick` tier at
-  one thread and the `threaded` tier at four, and the `full` tier weekly
-  and on a dispatch with `tier = full`. So the local run is the macOS run
-  the pull request does not get.
+- **A new testset goes in a tier** (TreeAMR's `TESTING.md`, "Assigning a
+  test to a tier"). Unmarked is `quick`; the quick tier keeps every claim at
+  its cheapest instance (one dimension, one float type, one formulation),
+  and the other instances are `@tier :gate` (`@tier_each` for the
+  iterations of a `for` testset); a long evolution or a convergence study
+  at high resolution is `@tier :full`. A testset that does not fit its tier
+  moves in the pull request that adds it. A run that several testsets
+  read is made by `computed_once` inside the first of them, never by a
+  top-level `const`, which would run it at include whatever the tier left
+  out.
+- **Every test file runs on its own after the helper files**: a definition
+  that a second test file uses lives in `test/helpers/` (`TEST_HELPERS` in
+  `test/test_groups.jl`, included first by every test process), never in a
+  test file, and a new test file is listed in `TEST_FILES` with its weight
+  and tier (the suite fails on an unlisted one). Check a file with
+  `julia --project=test test/runtests.jl <file>`.
+- **Run the local run before opening a pull request, and the gate before
+  it is merged** ("Commands"). A pull request's CI runs only the quick tier
+  on Linux; macOS, coverage and the gate tier on GitHub are the daily
+  schedule's, and Markdown-only changes run nothing. So the local run is
+  the macOS and Metal run the pull request does not get.
 
 ## Repository facts
 

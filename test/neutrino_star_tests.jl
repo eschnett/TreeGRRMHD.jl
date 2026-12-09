@@ -111,13 +111,14 @@ end
                                           neutrinos=nu)
 end
 
-# The ball of `m0_tests.jl` (`helpers/m0_ball.jl`) in 2D with gray rates, feedback and an optical depth, so that
-# a restart that lost `Nν`, `Nτ` or the `P` the first implicit stage reads would differ.
+# The ball of `m0_tests.jl` (`helpers/m0_ball.jl`) in 2D with gray rates, feedback and an
+# optical depth, so that a restart that lost `Nν`, `Nτ` or the `P` the first implicit stage
+# reads would differ.
 const NS_GRAY = GrayRates{Float64}(; κa=(4.0, 1.0, 0.0), κs=(1.0, 1.0, 2.0),
                                    η=(0.05, 0.02, 0.03), E=(1e-3, 1.2e-3, 1.5e-3))
 const NS_NU = M0Leakage(NS_GRAY; center=(0.0, 0.0, 0.0), r_core=0.05)
 
-@testset "A run with neutrinos restarted from its checkpoint is the run that never stopped, bit for bit" begin
+@tier :gate @testset "A run with neutrinos restarted from its checkpoint is the run that never stopped, bit for bit" begin
     # Guards what a checkpoint with neutrinos must hold: `Nν`'s segment, and the optical
     # depth `Nτ` (τ and κ), carried from step to step outside the state vector and not
     # reconverged by the restart; and the `P` the first implicit stage reads, which the
@@ -153,7 +154,7 @@ const NS_NU = M0Leakage(NS_GRAY; center=(0.0, 0.0, 0.0), r_core=0.05)
                                      restart=path)
 end
 
-@testset "A run with neutrinos over a communicator of one rank is the serial run, bit for bit" begin
+@tier :gate @testset "A run with neutrinos over a communicator of one rank is the serial run, bit for bit" begin
     # Guards `evolve!`'s `comm` with neutrinos (step 21, which removed its refusal): over a
     # communicator the run takes the same path as without one, the optical depth's
     # convergence and every reduction included. Across ranks the same claim is
@@ -166,7 +167,7 @@ end
     @test neutrino_totals(one.p, one.u) == neutrino_totals(serial.p, serial.u)
 end
 
-@testset "The shell's luminosity of a uniform emitting medium is the radial solution's" begin
+@tier :gate @testset "The shell's luminosity of a uniform emitting medium is the radial solution's" begin
     # Guards `neutrino_luminosity`: the window's average over the shell of the radial flux,
     # in coordinates and densitized, against `∫ W(r) 4π r² n(r) dr` of the radial solution
     # in the medium's steady state (`m0_tests.jl`'s run on 32³ to t = 0.7, steady for
