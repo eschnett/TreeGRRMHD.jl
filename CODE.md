@@ -6789,8 +6789,8 @@ at owned cells only, and need neither the pass nor `W`'s fill.
   has at a kinked glue (the lowest patch's copy, the alternative this
   section once weighed, would need a rule of its own upstream) **(proposed**,
   step 28). P4 measures it: a plane wave through the five-patch disk's glues
-  and corners converges at second order in L1 and in L∞ ([Every patch: the
-  ladder](#every-patch-the-ladder)). Before the unify the two copies differ at
+  and corners, and a vortex about a corner, converge at second order in L1
+  and in L∞ ([Every patch: the ladder](#every-patch-the-ladder)). Before the unify the two copies differ at
   truncation level, falling with `h` under the unlimited slope; under MC
   the limiter's choices on the two sides keep them about `4·10⁻³` of the
   largest flux apart at every resolution measured, which the mean removes.
@@ -7068,14 +7068,19 @@ an **(open)** above.
   through every glued face to rounding; every state unified; the gauge
   pulse through a corner for many crossings, for the gauge's stability
   there ([Known risks](#known-risks)); the charge layer; the rotor and a
-  blast through a corner, for the bounded interpolation. *(Done, step 28,
-  but the vortex.)* On `FivePatchDisk(1, 5/2, (2, 1))`
+  blast through a corner, for the bounded interpolation. *(Done, step
+  28.)* On `FivePatchDisk(1, 5/2, (2, 1))`
   (`test/helpers/five_patch_disk.jl`, MP-1's workaround), every glue between
   two patches kinked, the square's four corners each a point of three patches:
   a uniform state with a uniform field is a fixed point to 6.2e−15; a plane
   wave through the glues and corners (`N = 8, 16, 32`, `:none`, `t = 1/2`)
   converges at 2.58, 2.51 in L1 and 2.42, 2.18 in L∞ (the entropy wave) and
-  2.25, 2.09 and 2.24, 2.15 (the sound wave); on a smooth magnetized state the
+  2.25, 2.09 and 2.24, 2.15 (the sound wave); a stationary relativistic vortex
+  (`ρ = 1`, `W v_φ = w₀ s e^{(1 − s²)/2}`, `s = r/r₀`, its pressure in exact
+  radial balance, `w₀ = 3/10`, `r₀ = 1/2`) about the square's corner to `t = 1`
+  at 2.16, 2.32 in L1 and 2.06, 2.43 in L∞ (on the brick 2.40, 2.74 and 2.11,
+  2.86), its entropy kept inside the gas's box `[1/2, 3/2]`, outside which
+  the recovery clamps it and no state is steady; on a smooth magnetized state the
   cells' rate is the circle's flux to 1.2e−15 of the largest flux, every
   glued face's flux and edge's EMF one number after the unify, `∇·𝔅` 1.1e−16,
   the charge's error beside a kinked glue first order and below the rest; a
@@ -7085,10 +7090,7 @@ an **(open)** above.
   circle, resets as often a step as on the brick at the square's spacing, its
   least density 7.5e−5 against the brick's 9.4e−5 (the ambient 10⁻⁴).
   `test/kinked_disk_tests.jl`; the measurements in [HISTORY.md, "Multi-patch
-  domains"](HISTORY.md#multi-patch-domains). **The vortex is not measured**
-  **(open)**: a stationary relativistic vortex (`ρ = 1`, `v_φ = v₀ s e^{(1 −
-  s²)/2}`, its pressure in exact balance) does not converge at `v₀ = 3/10` on
-  the brick either, so the case, not the glue, has to be settled first.
+  domains"](HISTORY.md#multi-patch-domains).
 - **P5, the balls.** The spherical blast through the cube's faces and the
   shells' corners; the Cowling star in the cube with its atmosphere at
   rest in the shells; the magnetized star, its dipole reaching into the
@@ -7157,6 +7159,14 @@ it names has the reasons.
     another step limiter would carry the cache across steps. Every site
     computes `B`, `E` and the undensitized variables as `· inv(√γ)`, so
     that the keys agree; a new recovery site must too.
+  - **A case's entropy stays inside `srange(eos, ρ, yₑ)`**, which for the
+    analytic gas is a fixed box (`[1/2, 3/2]` for the suite's `MC_GAS`):
+    `con2prim_safe` projects a state outside it onto the box's edge
+    ("Primitive recovery") and the reconstruction takes a face state outside
+    it for inadmissible ("Reconstruction"), both silently, so a steady state
+    whose entropy leaves the box is no longer steady and does not converge —
+    a stationary vortex with its pressure set from the outside did not,
+    until its entropy was centred in the box.
 - **TreeGH's conventions.**
   - `h_ab = g_ab − η_ab` is stored as an offset, and
     `Π_ab = √γ n^μ∂_μ g_ab` is not `∂ₜh`.
@@ -7420,7 +7430,8 @@ suite"](HISTORY.md#the-test-suite). The coupled suite shares two helpers,
   (`test/helpers/five_patch_disk.jl`, MP-1's workaround) every set and its
   groups built, the uniform state a fixed point, and the budget of a smooth
   magnetized state, the copies on the glues and the charge beside them (quick);
-  a plane wave through the glues and corners at second order (gate); a gauge
+  a plane wave through the glues and corners and a vortex about a corner at
+  second order (gate); a gauge
   pulse through a corner without dissipation, and the rotor and the explosion
   about a corner (full).
 - `test/unified_tests.jl`: every state unified after every step, the
@@ -9793,9 +9804,6 @@ One is open, in the [Neutrinos](#neutrinos) section:
 And these, in [Multi-patch domains](#multi-patch-domains):
 - **Stored or evaluated geometry**: the areas and chords from the map in
   every kernel, or kept in sets ("The mapped patch").
-- **A vortex through a patch corner** (rung P4): a stationary relativistic
-  vortex that converges on the brick, so that the corner's can be measured
-  ([Every patch: the ladder](#every-patch-the-ladder)).
 - **Width 4 for the cells' ghosts across a glue**, once it can be bounded
   (AMR-18; "Across a glue").
 - **`Mv` beyond the outer sphere** for sampled data: a cubic

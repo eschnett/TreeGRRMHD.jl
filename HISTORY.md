@@ -7381,8 +7381,28 @@ Measured on the laptop (Apple M3 Pro, Julia 1.13.5, TreeAMR 0.3.9):
   quadrature, did not converge at `v₀ = 3/10` on the five-patch disk, about the corner or
   the centre, nor on the brick `[−1, 1]²` (the L∞ error of `D` 0.013, 0.034, 0.075 at `N =
   8, 16, 32`, `:none`; the same under MC); at `v₀ = 1/20` it converged on the brick at
-  1.52, 1.92 in L1 and 0.13, 1.57 in L∞. The profile's shear, not the glue, is the likely
-  cause; P4's vortex waits for a case that converges on the brick.
+  1.52, 1.92 in L1 and 0.13, 1.57 in L∞. The profile's shear, not the glue, was thought
+  the likely cause, and P4's vortex was left open.
+- **The vortex's cause found, and the vortex measured** (the same day, on Erik's request to
+  make it work). One right-hand side of the exact state on the brick showed it: at `v₀ =
+  3/10` the tendency of `τ` doubled with each refinement (L∞ 2.13, 4.27, 8.53, in the
+  domain's corner cell), the mark of a jump in the state, not of an instability. The
+  pressure, set to 1 at the outside, put the entropy below the gas's box `[1/2, 3/2]`
+  (`srange`) in the core (`s ≈ 0.35`), and on the brick with `p = 1` at the centre above
+  it at the edge (1.65), where the recovery clamps it. With the central pressure chosen
+  so that the entropy is centred on 1 (0.66 to 1.34), the same vortex's tendency fell at
+  second order or better in every component (L∞ of `τ` at 2.28, 2.92), and it converged
+  to `t = 1` with `r₀ = 1/2`: on the brick at 2.41, 2.72 in L1 and 2.26, 3.05 in L∞, about
+  the disk's corner 2.15, 2.33 and 2.08, 2.49, centred on the disk 2.51, 2.38 and 2.25,
+  3.07. A Lamb–Oseen vortex (`v_φ ∝ (1 − e^{−s²})/s`, stable by Rayleigh's criterion)
+  converged alike (about the corner 2.13, 2.24 and 1.94, 2.11), so the shielded profile's
+  shear was not the trouble at `t = 1`. With `r₀ = 1/4` both converged in L1 but not yet
+  in L∞ (the core two cells wide at `N = 8`). The testset defines the vortex by its
+  four-velocity, `W v_φ = w₀ s e^{(1 − s²)/2}`, whose balance integrates in closed form,
+  in place of a Simpson quadrature at every point the case and the hooks sample, which
+  took the testset from 186 s to 39 s: about the corner 2.16, 2.32 in L1 and 2.06, 2.43 in
+  L∞, on the brick 2.40, 2.74 and 2.11, 2.86, no reset. The rule became a sharp edge in
+  `CODE.md`.
 - **The gate** on 5ba5f85 passed: on Trillium bounds-checked at one thread 391 s, on four
   threads 253 s, the MPI comparison 237 s; on an H200 the device tests at `Float64` 625 s
   and at `Float32` 607 s, both over the gate's ten minutes a run (the file had taken 401 s

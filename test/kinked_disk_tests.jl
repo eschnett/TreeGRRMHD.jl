@@ -244,6 +244,73 @@ end
     end
 end
 
+# A stationary relativistic vortex about `c`: `ρ = 1`, its four-velocity `W v_φ = w₀ s e^{(1 −
+# s²)/2}`, `s = r/r₀`, its pressure in the radial balance `dp/dr = ρ h W² v²/r`. With `b =
+# Γ/(Γ − 1)`, `ρ h = 1 + b p`, so `1 + b p = (1 + b p_c) exp(b ∫₀ʳ W² v²/r′ dr′)`, and the
+# integral is `(w₀² e/2)(1 − e^{−s²})`. `p_c` makes `p_c p_∞ = 1`: the entropy from the
+# centre outwards is centred on 1, `polytropic_entropy(MC_GAS, 1)`.
+struct KDVortex{T}
+    c::SVector{3,T}
+    w₀::T
+    r₀::T
+    p_c::T
+    Γ::T
+    s₀::T
+end
+function KDVortex(c::SVector{3,T}, w₀, r₀) where {T}
+    Γ = T(5 // 3)
+    b = Γ / (Γ - 1)
+    E = exp(b * w₀^2 * exp(one(T)) / 2)
+    # `b E p_c² + (E − 1) p_c − b = 0`, from `p_∞ = ((1 + b p_c) E − 1)/b = 1/p_c`.
+    p_c = (sqrt((E - 1)^2 + 4 * b^2 * E) - (E - 1)) / (2 * b * E)
+    return KDVortex(c, T(w₀), T(r₀), p_c, Γ,
+                    T(KD.EntropyEOS.polytropic_entropy(MC_GAS, 1.0)))
+end
+@inline function (w::KDVortex{T})(x::SVector{3,T}, t) where {T}
+    d = x - w.c
+    r = sqrt(d[1]^2 + d[2]^2)
+    s = r / w.r₀
+    b = w.Γ / (w.Γ - 1)
+    p = ((1 + b * w.p_c) * exp(b * w.w₀^2 * exp(one(T)) * (-expm1(-s^2)) / 2) - 1) / b
+    u = w.w₀ * s * exp((1 - s^2) / 2)
+    v = r > 0 ? u / sqrt(1 + u^2) * SVector(-d[2] / r, d[1] / r, zero(T)) :
+        zero(SVector{3,T})
+    z = zero(SVector{3,T})
+    return one(T), v, w.s₀ + log(p) / (w.Γ - 1), T(1 // 2), z, z
+end
+
+@tier :gate @testset "A stationary vortex about a patch corner converges at second order in L1 and L∞" begin
+    # Guards the order of the scheme where the flow crosses a kinked glue at every angle
+    # and turns about a point of three patches (rung P4), which a plane wave does not
+    # test: the interpolated ghosts and the averaged fluxes under a shear. The vortex
+    # (`w₀ = 3/10`, its largest speed 0.287; `r₀ = 1/2`) about the square's corner `(1, 1)`
+    # to `t = 1`, `:none`, without a reset; its entropy from 0.68 at the centre to 1.32
+    # far out, inside the gas's box `[1/2, 3/2]` (`srange`), outside which the recovery
+    # clamps it and the state is no longer steady. Measured, rates of `√γ D`: 2.16, 2.32
+    # in L1 and 2.06, 2.43 in L∞; on the brick `[−1, 1]²` about its centre 2.40, 2.74 and
+    # 2.11, 2.86, and one right-hand side of the exact state there falls as the
+    # truncation error (L∞ of `τ`'s tendency at 2.74, 2.93).
+    c = SVector(1.0, 1.0, 0.0)
+    case = MHDCase(Float64, Val(2); fields=KDVortex(c, 0.3, 0.5),
+                   potential=MCNoPotential(), eos=MC_GAS,
+                   KD.recovery_options(MC_GAS, 1e-9)..., model=Vacuum(), periodic=false,
+                   static_potential=true, extents=((-2.5, 2.5), (-2.5, 2.5)),
+                   roots=(1, 1), layout=KD_DISK)
+    e = map((8, 16, 32)) do N
+        r = evolve!(case, Val(2); N, t_end=1, chunk=1, limiter=:none)
+        @test isunified(r.u, KD.state_sets(r.p), KD.state_schedules(r.p))
+        @test sum(ch -> ch.tally.resets, r.chunks) == 0
+        ue = exact_state(r.p, case, r.t)
+        a, b = statearray(r.u, r.p.sets, 1), statearray(ue, r.p.sets, 1)
+        (l1_errors(r.p, r.u, ue).U[KD.U_D],
+         maximum(abs, view(a, :, :, KD.U_D, :) .- view(b, :, :, KD.U_D, :)))
+    end
+    r1, r∞ = mc_rates(first.(e)), mc_rates(last.(e))
+    @info "The vortex about a corner of the five-patch disk: rates of √γ D " *
+          "$(round.(r1; digits=2)) in L1, $(round.(r∞; digits=2)) in L∞"
+    @test all(≥(1.9), r1) && all(≥(1.9), r∞)
+end
+
 # A case's callbacks moved to `c` and scaled by `λ`, `f((x − c)/λ, t/λ)`: the same solution
 # `λ` times as large about `c`, for a case whose potential is static.
 struct KDShifted{F,T}

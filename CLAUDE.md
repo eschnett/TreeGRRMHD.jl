@@ -290,7 +290,8 @@ The sharp edges, each explained in `CODE.md`, "Sharp edges":
 - EntropyEOS's inputs are undensitized; its warm starts are positional;
   take `|v|` from the returned rapidity; call the two levels only through
   `two_levels`; test flag words with `& … != 0`; an EOS wrapper forwards
-  every interface method, the optional ones too.
+  every interface method, the optional ones too; a case's entropy stays
+  inside `srange`, or the recovery clamps it.
 - A table reaches a device through `eos_on`; a struct that carries it into a
   kernel needs an `Adapt` rule; a kernel's arguments stay under 32 KiB.
 - A new recovery site computes `B`, `E` and the undensitized variables as

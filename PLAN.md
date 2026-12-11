@@ -330,13 +330,13 @@ it, and its three measurements recorded: the order through a kinked glue in
 L1 and L∞, the mean of two Riemann fluxes against the lowest patch's, and
 the gauge pulse through a corner.
 
-*State (2026-12-11, branch `claude/step-28-kinked-glue`):* built, but the
-vortex. P3's claims made again under TreeAMR 0.3.9; P4 on the five-patch disk
+*State (2026-12-11, branch `claude/step-28-kinked-glue`):* built. P3's
+claims made again under TreeAMR 0.3.9; P4 on the five-patch disk
 (`test/helpers/five_patch_disk.jl`, MP-1's workaround) measured as `CODE.md`'s
 ladder records: the order, the budget, the gauge pulse, the charge, the rotor
-and the explosion. The mean of the two fluxes is the only rule TreeAMR's stage
-A has, so the lowest patch's was not measured against it; the vortex waits for
-a case that converges on the brick (`CODE.md`, "Open questions"). The local
+and the explosion, and the vortex about a corner, once its entropy was kept
+inside the gas's box. The mean of the two fluxes is the only rule TreeAMR's
+stage A has, so the lowest patch's was not measured against it. The local
 run, Metal's device tests and the clean-checkout check pass; the gate passed
 on 5ba5f85 (Trillium: bounds 391 s, threads 253 s, MPI 237 s; an H200: `Float64`
 625 s, `Float32` 607 s, over their ten minutes, so the ball's device testset
