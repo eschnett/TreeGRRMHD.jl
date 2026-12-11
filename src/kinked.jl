@@ -105,7 +105,9 @@ end
 end
 
 # Step 2, an edge set `A_a` of the chart group (`a ≤ D`): every stored edge beyond a kinked
-# glue the mean of its stored cells' `A_i` along its chord.
+# glue the mean of its stored cells' `A_i` along its chord. AMR-17's workaround: TreeAMR
+# interpolating the chart group with the maps' Jacobians would write these ghosts and
+# retire `W`'s slots of `A_i`.
 @kernel function kinked_edges_kernel!(Aa, @Const(Ww), @Const(kinked), @Const(origins),
                                       @Const(spacings), geom, patches, N, ::Val{D}, ::Val{a},
                                       ::Val{GA}, ::Val{GW}) where {D,a,GA,GW}

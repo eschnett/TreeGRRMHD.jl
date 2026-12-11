@@ -329,7 +329,10 @@ The sharp edges, each explained in `CODE.md`, "Sharp edges":
 - With neutrinos `P` carries state between steps: prepare it at chunk boundaries
   (`resume_neutrinos!`), never refresh it in a monitor.
 - A Cartesian set a schedule is built for declares `components =
-  set_components(…)`; a staggered set none until AMR-16; nothing by hand.
+  set_components(…)`, a staggered set `chart_components(…)`; nothing by hand.
+- A chart group is filled and unified as one: a state through `state_sets(p)`,
+  `state_schedules(p)`, never member by member; beyond a kinked glue the staggered
+  ghosts are the pass's (`kinked_ghosts!`), read only after it.
 - A collective call is gated by the replicated forest or an agreed value, never by the
   rank's own blocks; a host diagnostic combines its sums over the ranks before a ratio.
 

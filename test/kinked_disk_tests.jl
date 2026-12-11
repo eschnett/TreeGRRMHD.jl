@@ -268,8 +268,9 @@ kd_at_corner(c, λ; ctr=SVector(1.0, 1.0, 0.0)) =
     # square's corner, `ξ = 0`, `A = 0` and no field, reflected at the circle by its
     # static hooks, on `N = 8` to `t = 20`, eight times the disk's radius: the gauge's
     # amplitudes stay bounded and `∇·𝔅` zero, `A` a discrete gradient on every owned face.
-    # Measured: `max|Φ̃|` and `max|A|` between 0.14 and 0.34 after the first crossing, to
-    # `t = 20` at `N = 16` and to `t = 100` at `N = 8` (5300 steps); `∇·𝔅` exactly 0.
+    # Measured: `max|Φ̃|` and `max|A|` between 0.16 and 0.41 after the first crossing to
+    # `t = 20` at `N = 16`, and between 0.14 and 0.34 to `t = 100` at `N = 8` (5300
+    # steps); `∇·𝔅` exactly 0.
     case = kd_at_corner(gauge_pulse_case(Float64; w=3 // 10), 1.0)
     Φmax, Amax, divs = Float64[], Float64[], Float64[]
     function monitor(p, u, t)

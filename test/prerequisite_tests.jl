@@ -375,6 +375,32 @@ end
                   "the relative hook takes no patch; wanted by step 26 (P2)")
 end
 
+@testset "AMR-22: a group's members' hooks in regrid! (when landed)" begin
+    # Guards nothing yet (step 28 found it): `regrid!` takes a group with one schedule per
+    # member and fills it without the members' own hooks, so a layout's potentials could
+    # not be regridded with their outer condition; a brick regrids `A`'s members alone.
+    # Probed by a group of two chart edge sets, regridded with a hook per member and no
+    # flag, which TreeAMR 0.3.9 refuses as not a tuple of schedules.
+    forest = Forest{Float64}((2, 2); N=8)
+    A = TensorField(:A, 1; basis=:chart)
+    sets = ntuple(d -> FieldSet{Float64}(forest, 1; G=2, centering=edgecentered(2, d),
+                                         components=[A[d]]), 2)
+    group = SetGroup(sets...)
+    schedules = GhostSchedule(group, TreeGRRMHD.default_ops_A())
+    hook = CellBoundary(AllVariables((x, δ) -> (zero(x[1]),)))
+    landed = try
+        regrid!(forest, group => (schedules, (hook, hook));
+                flags=fill(Keep, nleaves(forest)))
+        true
+    catch e
+        e isa ArgumentError || rethrow()
+        false
+    end
+    prereq_report("AMR-22", landed,
+                  landed ? "`regrid!(forest, group => (schedules, hooks))`" :
+                  "a group's regrid takes no hooks; wanted by rung P5")
+end
+
 @testset "EOS-$n: performance only, no probe" for n in (16,)
     # Guards nothing by `hasmethod`: each is a faster EntropyEOS on the same
     # API, measured by `bin/benchmark.jl case=dd2`. Named here so that a grep
