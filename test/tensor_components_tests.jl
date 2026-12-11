@@ -1,7 +1,8 @@
 # Step 27a: the sets as tensor components; step 28, the staggered sets as chart
 # components in groups (AMR-16, TreeAMR 0.3.9; `chart_components`). Every Cartesian set a
-# schedule is built for declares its variables as components of TreeAMR's `TensorField`s (TreeAMR 0.3.6, its M24;
-# `set_components` in `src/fieldsets.jl`, "Every patch: symmetric balls" in `CODE.md`),
+# schedule is built for declares its variables as components of TreeAMR's `TensorField`s
+# (TreeAMR 0.3.6, its M24; `set_components` in `src/fieldsets.jl`, "Every patch:
+# symmetric balls" in `CODE.md`),
 # and TreeAMR derives what a mirror, a quarter turn and a half turn do to each variable.
 # Every forest of this package today is a brick without mirrors or turns, where the
 # derivation changes nothing; it is checked here on the forests that have them, against the
