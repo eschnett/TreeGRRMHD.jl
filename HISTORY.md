@@ -7410,7 +7410,9 @@ Measured on the laptop (Apple M3 Pro, Julia 1.13.5, TreeAMR 0.3.9):
   against the brick with a host run of each for the device's rounding, moved to the full
   tier; on the CPU stand-in its claims are `cube_brick_tests.jl`'s, in the quick tier.
   The GPU half of the gate on 49be245 then passed at `Float64` in 409 s and at `Float32`
-  in 380 s.
+  in 380 s. With the vortex's testset, the gate on eb07816 passed: on Trillium 340 s
+  bounds-checked, 222 s on four threads, 236 s for the MPI comparison; on an H200 339 s at
+  `Float64` and 316 s at `Float32`.
 
 ## Validation ladder
 
