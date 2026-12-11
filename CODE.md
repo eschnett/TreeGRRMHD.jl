@@ -7414,7 +7414,7 @@ suite"](HISTORY.md#the-test-suite). The coupled suite shares two helpers,
   builds every set, the staggered sets as AMR-16's groups, its cube's lattice and
   initial state the brick's, and a right-hand side of the cube against the brick
   on the blocks whose stencils reach no glue (quick); the state after one step
-  (full); in `test/device_tests.jl` on a device. Its case, problems and
+  (full); in `test/device_tests.jl` on a device, in the full tier. Its case, problems and
   comparison are `test/helpers/cube_brick.jl`'s.
 - `test/kinked_disk_tests.jl` (step 28, rung P4): on the five-patch disk
   (`test/helpers/five_patch_disk.jl`, MP-1's workaround) every set and its
@@ -7500,8 +7500,10 @@ suite"](HISTORY.md#the-test-suite). The coupled suite shares two helpers,
   ("Precision and devices"); in the suite the CPU stands in for the device, and each run is
   made once and compared with itself, the device run being the host run's very call, so on
   the CPU every run is the gate's; on a device the quick tier runs the wave, the gate the
-  tube and the rotor too, and the full tier the three stars and the fused recovery besides
-  (the gate's GPU job has ten minutes, and the stars alone took that at `Float32`).
+  tube and the rotor too, and the full tier the three stars, the fused recovery and the
+  cube of the seven-patch ball against the brick besides (the gate's GPU job has ten
+  minutes, and the stars alone took that at `Float32`; the ball took each device run to
+  607–625 s).
   `TREEGRRMHD_TEST_T` runs one type. It runs under the suite's runner
   (`test/runtests.jl device_tests`, as the gate's GPU job does), and also by
   itself, `TREEGRRMHD_TEST_BACKEND=cuda` or `metal` in an environment with the device

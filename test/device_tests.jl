@@ -319,7 +319,7 @@ function device_testsets()
                   "$(map(c -> c.tally.resets, host.r.chunks))"
         end
     end
-    @testset "The cube is the brick on $DEVICE_LABEL: a block whose stencils reach no glue has its du to the device's rounding" begin
+    @tier :full @testset "The cube is the brick on $DEVICE_LABEL: a block whose stencils reach no glue has its du to the device's rounding" begin
         # Guards rung P3 on a device ("Every patch: the ladder" in `CODE.md`): the cube of
         # the seven-patch ball and the brick, both on the device, `cube_brick.jl`'s case,
         # at `Float64` (Metal has none). Each mesh's kernels are compiled for their own
@@ -337,8 +337,10 @@ function device_testsets()
         # ghost a glue wrote into a claimed block, both far above rounding. On the CPU
         # stand-in the claims are the suite's, bit for bit, on its own right-hand side,
         # made once. Made under TreeAMR 0.3.3 (step 27), refused under 0.3.5 to 0.3.8, made
-        # again with AMR-16's chart groups (step 28). Not under MPI: a ball over ranks is
-        # rung P5's.
+        # again with AMR-16's chart groups (step 28). In the full tier: on an H200 it took
+        # the gate's device runs past their ten minutes (625 s and 607 s, step 28's gate),
+        # and on the CPU stand-in its claims are `cube_brick_tests.jl`'s, in the quick tier.
+        # Not under MPI: a ball over ranks is rung P5's.
         if DEVICE_MPI || DEVICE_NAME == "metal"
             @info "the cube against the brick is not run " *
                   (DEVICE_MPI ? "under MPI (rung P5)" : "on Metal, which has no Float64")

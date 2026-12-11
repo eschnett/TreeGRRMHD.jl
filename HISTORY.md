@@ -7383,6 +7383,12 @@ Measured on the laptop (Apple M3 Pro, Julia 1.13.5, TreeAMR 0.3.9):
   8, 16, 32`, `:none`; the same under MC); at `v₀ = 1/20` it converged on the brick at
   1.52, 1.92 in L1 and 0.13, 1.57 in L∞. The profile's shear, not the glue, is the likely
   cause; P4's vortex waits for a case that converges on the brick.
+- **The gate** on 5ba5f85 passed: on Trillium bounds-checked at one thread 391 s, on four
+  threads 253 s, the MPI comparison 237 s; on an H200 the device tests at `Float64` 625 s
+  and at `Float32` 607 s, both over the gate's ten minutes a run (the file had taken 401 s
+  in the gate before step 27a refused the ball). The ball's device testset, the cube
+  against the brick with a host run of each for the device's rounding, moved to the full
+  tier; on the CPU stand-in its claims are `cube_brick_tests.jl`'s, in the quick tier.
 
 ## Validation ladder
 
