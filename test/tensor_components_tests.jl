@@ -1,4 +1,5 @@
-# Step 27a: the sets as tensor components. Every Cartesian set a schedule is built for
+# Step 27a: the sets as tensor components; step 28, the staggered sets as chart components
+# in groups (AMR-16, TreeAMR 0.3.9; `chart_components`). Every Cartesian set a schedule is built for
 # declares its variables as components of TreeAMR's `TensorField`s (TreeAMR 0.3.6, its M24;
 # `set_components` in `src/fieldsets.jl`, "Every patch: symmetric balls" in `CODE.md`),
 # and TreeAMR derives what a mirror, a quarter turn and a half turn do to each variable.
@@ -104,17 +105,34 @@ end
     end
 end
 
-@testset "The sets the package builds carry their components; the staggered sets none" begin
+@testset "The sets the package builds carry their components; the staggered sets in the chart basis, grouped" begin
     # Guards a constructor that drops `components`: a Cartesian set built without them
-    # cannot be built on a reflecting or turning forest at all, and a staggered set built
-    # with a Cartesian declaration states what is false on a patch whose axes are not the
-    # Cartesian ones (AMR-16).
+    # cannot be built on a reflecting or turning forest at all; and the staggered sets'
+    # declarations (AMR-16, TreeAMR 0.3.9): a staggered set declared in the Cartesian basis
+    # states what is false on a patch whose axes are not the Cartesian ones, a member left
+    # out of its chart group is refused across a glue that exchanges its axes, and a
+    # component past `D` declared in the chart basis would leave its ghosts beyond a
+    # kinked glue unwritten, where as a Cartesian scalar it is interpolated.
     forest = Forest{Float64}((2, 2, 2); N=10)
     f = mhd_fields(Float64, forest)
     @test f.U.components == TC.set_components(:U)
     @test f.W.components == TC.set_components(:W)
     @test f.Φ.components == TC.set_components(:Φ)
-    @test all(s -> s.components === nothing, (f.A..., f.B..., f.F..., f.EMF..., f.P, f.X))
+    @test all(s -> s.components === nothing, (f.B..., f.P, f.X))
+    A = TensorField(:A, 1; basis=:chart)
+    @test [only(f.A[j].components) for j in 1:3] == [A[1], A[2], A[3]]
+    @test [only(f.EMF[j].components) for j in 1:3] ==
+          [TensorField(:EMF, 1; basis=:chart)[j] for j in 1:3]
+    FS = TensorField(:FS, 2; basis=(:cartesian, :chart))
+    @test all(d -> f.F[d].components[2:4] == [FS[i, d] for i in 1:3], 1:3)
+    @test all(d -> f.F[d].components[1] == TensorField(:FD, 1; basis=:chart)[d], 1:3)
+    @test f.AG.sets === f.A && f.FG.sets === f.F && f.EG.sets === f.EMF
+    # In 2D the group is the two members along the mesh's axes, and `A_z` a Cartesian
+    # component, a scalar at the vertices that no map moves.
+    f2 = mhd_fields(Float64, Forest{Float64}((2, 2); N=10))
+    @test f2.AG.sets === f2.A[1:2] && f2.EG.sets === f2.EMF[1:2]
+    @test only(f2.A[3].components) == TensorField(:A, 1)[3]
+    @test only(f2.A[3].components) != A[3]
     periodic = Forest{Float64}((2, 2, 2); N=10, periodic=(true, true, true))
     @test VertexMetricSet(Float64, periodic; boundary=nothing).M.components ==
           TC.set_components(:Mv)
@@ -125,6 +143,10 @@ end
                                optical_depth=false),
                      f, TC.default_ops_U(), CPU(), TC.case_gas(Float64, 5 // 3), Cartesian())
     @test nu.Nν.components == TC.set_components(:Nν)
-    @test all(s -> s.components === nothing, nu.Fν)
-    @test_throws "AMR-16" TC.set_components(:A)
+    @test all(d -> nu.Fν[d].components ==
+                   [TensorField(Symbol(:F, q, i), 1; basis=:chart)[d]
+                    for i in 1:3 for q in (:N, :𝓔)], 1:3)
+    @test nu.FνG.sets === nu.Fν
+    @test_throws "chart_components" TC.set_components(:A)
+    @test_throws "declares none" TC.chart_components(:B, 3, 1)
 end

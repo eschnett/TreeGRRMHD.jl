@@ -27,9 +27,11 @@ TreeMultiPatch = "7cd1219e-1b18-4d4d-a931-ceef91256e6d"
 # (EOS-15), with which the recovery skips level 1 in the atmosphere
 # ("Upstream prerequisites" in `CODE.md`). Since step 16 the neutrino rates read the
 # composition on the device (EOS-12, in 2.4.0), with O'Connor–Ott LS220's `μ̂` and `μ_ν`
-# right since 2.4.1. TreeAMR 0.3.6 is the first release whose field sets take their
-# variables as tensor components (M24), as every Cartesian set here declares them ("Every
-# patch: symmetric balls" in `CODE.md`); TreeIOHDF5 0.2.5 is the first to admit it.
+# right since 2.4.1. TreeAMR 0.3.9 is the first release whose field sets take their
+# variables as tensor components in a patch's chart basis, in a group of sets that the
+# forest's maps carry onto each other (its M25, AMR-16 here), as the staggered sets
+# declare them; the Cartesian sets' components are 0.3.6's (M24). TreeIOHDF5 0.2.9 is
+# the first to save a chart set ("Every patch: symmetric balls" in `CODE.md`).
 [sources]
 IMEXRungeKutta = {rev = "main", url = "https://github.com/eschnett/IMEXRungeKutta.jl"}
 TreeMultiPatch = {rev = "main", url = "https://github.com/eschnett/TreeMultiPatch.jl"}
@@ -41,7 +43,7 @@ IMEXRungeKutta = "1.4"
 KernelAbstractions = "0.9.42"
 SpacetimeMetrics = "1.7"
 StaticArrays = "1"
-TreeAMR = "0.3.6"
-TreeIOHDF5 = "0.2"
+TreeAMR = "0.3.9"
+TreeIOHDF5 = "0.2.9"
 TreeMultiPatch = "0.1.2"
 julia = "1.13"

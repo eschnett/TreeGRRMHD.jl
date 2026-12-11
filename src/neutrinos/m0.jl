@@ -236,11 +236,12 @@ struct NuEscape end
 
 # The neutrinos' sets on the forest, built by `MHDProblem` from an
 # `M0Leakage` and handed back by `rebuild` after a regrid.
-struct M0State{L,FN,FF,IS,OD,H,SH}
+struct M0State{L,FN,FF,FG,IS,OD,H,SH}
     config::L
     Nν::FN                       # N, 𝓔 per species: the state vector's segment SEG_NU
     Fν::FF                       # NTuple{D}: their fluxes at the faces
-    ischeds::IS                  # NTuple{D}: their UnifySchedules
+    FνG::FG                      # their chart group (AMR-16)
+    ischeds::IS                  # NTuple{D}: the group's UnifySchedules
     od::OD                       # the OpticalDepth, or nothing (τ ≡ 0)
     hook::H                      # NuEscape, as TreeAMR's CellBoundary
     shifted::SH                  # with feedback: u★'s matter plus the absorbed share
@@ -264,16 +265,19 @@ function m0_state(c0::M0Leakage, f::MHDFields{D}, ops, backend, eos, geom) where
         "not be conserved (measured in step 18)."))
     Nν = FieldSet{T}(forest, NNU; G=f.U.G, centering=cellcentered(D),
                      components=set_components(:Nν), backend=backend)
+    # The fluxes through a chart face, a group of chart components (AMR-16), as `F_d`.
     Fν = ntuple(d -> FieldSet{T}(forest, NNU; G=0, centering=face_centering(Val(D), d),
-                                 backend=backend), D)
+                                 components=chart_components(:Fν, D, d), backend=backend),
+                D)
+    FνG = chart_group(Fν, D)
     od = c.optical_depth ? OpticalDepth(T, forest; backend=backend, ops=ops) : nothing
-    return M0State(c, Nν, Fν, ntuple(d -> UnifySchedule(Fν[d]), D), od,
+    return M0State(c, Nν, Fν, FνG, UnifySchedule(FνG), od,
                    CellBoundary(AllVariables(NuEscape())), shifted_buffer(c, f, backend))
 end
 # After a regrid the sets are the same, resized; the schedules and the
 # buffer are new.
 m0_state(s::M0State, f::MHDFields{D}, ops, backend, eos, geom) where {D} =
-    M0State(s.config, s.Nν, s.Fν, ntuple(d -> UnifySchedule(s.Fν[d]), D),
+    M0State(s.config, s.Nν, s.Fν, s.FνG, UnifySchedule(s.FνG),
             s.od === nothing ? nothing : rebuild(s.od), s.hook,
             shifted_buffer(s.config, f, backend))
 
@@ -480,9 +484,9 @@ function m0_rhs!(s::M0State, du, p, t; metric=p.provider)
                     p.spacings, p.geometry, p.patches, metric, t, c.center, c.r_core,
                     Val(D), Val(d), Val(Fd.G),
                     Val(s.Nν.G), Val(f.P.G); workgroupsize=p.workgroupsize)
-        p.fixup && unify!(Fd, s.ischeds[d])
         nothing
     end
+    p.fixup && unify!(s.FνG, s.ischeds)
     duU = c.feedback ? statearray(du, p.sets, SEG_U) : nothing
     map_blocks!(m0_rhs_kernel!, s.Nν, statearray(du, p.sets, SEG_NU), duU, f.X.work, f.P.work,
                 depth_work(s), map(F -> F.work, s.Fν), p.origins, p.spacings, p.geometry,

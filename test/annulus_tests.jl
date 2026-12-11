@@ -168,7 +168,7 @@ an_block(fs, key) = findfirst(b -> blockkey(fs, b) == key, 1:nblocks(fs))
     @test p.outer == outer
     @test all(j -> p.ischeds_EMF[j] !== nothing, 1:3)
     u = exact_state(p, case, 0.0)
-    @test isunified(u, p.sets, p.schedules)
+    @test isunified(u, AN.state_sets(p), AN.state_schedules(p))
 end
 
 @tier :gate @testset "A brick under an open one-patch affine atlas, with the case's hooks, is the brick's run bit for bit" begin
@@ -209,7 +209,7 @@ end
     case = an_uniform_case(AN_RING)
     divs, unified = Float64[], Bool[]
     monitor(p, u, t) = (push!(divs, max_div_B(p, u, t));
-                        push!(unified, isunified(u, p.sets, p.schedules)))
+                        push!(unified, isunified(u, AN.state_sets(p), AN.state_schedules(p))))
     r = evolve!(case, Val(2); N=8, t_end=1 // 4, limiter=:mc, after_step=monitor)
     u0 = exact_state(r.p, case, 0.0)
     a, a0 = statearray(r.u, r.p.sets, 1), statearray(u0, r.p.sets, 1)
@@ -368,7 +368,7 @@ function an_wave_error(R, brick; sound, t_end)
     layout = brick ? nothing : PolarAnnulus(1.0, 2.0, (2R, R))
     case = an_wave_case(; sound, layout, roots=4R)
     r = evolve!(case, Val(2); N=8, t_end, chunk=t_end, limiter=:none)
-    @test isunified(r.u, r.p.sets, r.p.schedules)
+    @test isunified(r.u, AN.state_sets(r.p), AN.state_schedules(r.p))
     return l1_errors(r.p, r.u, exact_state(r.p, case, r.t)).U[AN.U_D]
 end
 
@@ -409,7 +409,7 @@ end
     # budget of the last right-hand side: the cells' rate the circles' flux to rounding.
     divs, unified = Float64[], Bool[]
     monitor(p, u, t) = (push!(divs, max_div_B(p, u, t));
-                        push!(unified, isunified(u, p.sets, p.schedules)))
+                        push!(unified, isunified(u, AN.state_sets(p), AN.state_schedules(p))))
     r = evolve!(an_rotor(), Val(2); N=16, t_end=1 // 5, limiter=:mc, after_step=monitor)
     rb = evolve!(an_rotor(; layout=nothing, extents=((-0.5, 0.5), (1.0, 2.0)), roots=(2, 2)),
                  Val(2); N=16, t_end=1 // 5, limiter=:mc)

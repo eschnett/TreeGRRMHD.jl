@@ -21,8 +21,9 @@
 # AMR-6 (TreeAMR 0.2.1), EOS-1 and EOS-2 (EntropyEOS 1.0.0), SM-1
 # (SpacetimeMetrics 1.7.0), AMR-7 to AMR-10 (TreeAMR 0.2.2, in step 8), and
 # EOS-8, EOS-9 and EOS-11 (EntropyEOS 1.1.0, 2.0.0 and 2.1.0, which had no
-# probe), EOS-4 (EntropyEOS 2.3.0, in step 13), and AMR-13 (TreeAMR 0.2.11, the
-# public communicator verbs, which had no probe);
+# probe), EOS-4 (EntropyEOS 2.3.0, in step 13), AMR-13 (TreeAMR 0.2.11, the
+# public communicator verbs, which had no probe), and AMR-16 (TreeAMR 0.3.9, its
+# M25, the chart basis and `SetGroup`, in step 28);
 # the behaviour this package relies on from them is tested where it is used
 # (`test/refinement_tests.jl` for the bounded prolongations, the relative
 # hook's fixed point and the conservative transfer of the potentials,
@@ -81,7 +82,7 @@ prereq_values(nvars, tag) =
                  :RegridFlag, :Refine, :Coarsen, :Keep, :regrid!, :adapt_to_initial_data!,
                  :total_mass, :firing_boxes, :UnifySchedule, :unify!, :isunified,
                  :unified_deviation, :root_position, :level, :blockkey,
-                 :communicator, :blockrange, :TensorField)
+                 :communicator, :blockrange, :TensorField, :SetGroup)
         @test name in names(TreeAMR)
     end
     # The communicator verbs a distributed run combines its own host values with
@@ -350,24 +351,6 @@ end
     prereq_report("AMR-14", landed,
                   landed ? "`set_leaf_weights!`" :
                   "the curve is split by leaf counts only; wanted for the tabulated star")
-end
-
-@testset "AMR-16: chart components across sets and glues (when landed)" begin
-    # Guards nothing yet (step 27 added the probe, its request's downstream check): without
-    # it no staggered set of this package builds on a ball, since TreeAMR 0.3.5 refuses an
-    # edge or a face set across a glue that exchanges its axes; P3's claims and rung P4 wait
-    # for it. TreeAMR 0.3.6 declares components in the Cartesian basis only (its M24).
-    landed = isdefined(TreeAMR, :TensorField) &&
-             try
-                 TreeAMR.TensorField(:A, 1; basis=:chart)
-                 true
-             catch e
-                 e isa ArgumentError || rethrow()
-                 false
-             end
-    prereq_report("AMR-16", landed,
-                  landed ? "`TensorField(…; basis = :chart)`" :
-                  "no chart basis for a set's components; wanted by P3's ball and step 28 (P4)")
 end
 
 @testset "AMR-21: a relative hook handed the ghost's patch (when landed)" begin
