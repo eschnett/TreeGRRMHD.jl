@@ -340,7 +340,8 @@ a case that converges on the brick (`CODE.md`, "Open questions"). The local
 run, Metal's device tests and the clean-checkout check pass; the gate passed
 on 5ba5f85 (Trillium: bounds 391 s, threads 253 s, MPI 237 s; an H200: `Float64`
 625 s, `Float32` 607 s, over their ten minutes, so the ball's device testset
-moved to the full tier). The suite three ways on Symmetry is still to run.
+moved to the full tier, after which the GPU half passed on 49be245 in 409 s and
+380 s). The suite three ways on Symmetry is still to run.
 
 ## Step 29 — The balls (P5)
 

@@ -7389,6 +7389,8 @@ Measured on the laptop (Apple M3 Pro, Julia 1.13.5, TreeAMR 0.3.9):
   in the gate before step 27a refused the ball). The ball's device testset, the cube
   against the brick with a host run of each for the device's rounding, moved to the full
   tier; on the CPU stand-in its claims are `cube_brick_tests.jl`'s, in the quick tier.
+  The GPU half of the gate on 49be245 then passed at `Float64` in 409 s and at `Float32`
+  in 380 s.
 
 ## Validation ladder
 
