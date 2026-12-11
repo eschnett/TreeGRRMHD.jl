@@ -109,7 +109,8 @@ Stated in full in `CODE.md`, "Requests still waiting":
 |---|---|---|---|
 | — | TreeMultiPatch in General (its plan's M3) | nothing | waiting; by URL in `[sources]` until then |
 | — | TreeAMR 0.3.6: a set's variables as tensor components (its M24) | step 27a | landed (registered 2026-12-06; TreeIOHDF5 0.2.5 the first to admit it) |
-| AMR-16 | chart components across a group of sets and glues, on M24 | step 28 on, and P3's ball since TreeAMR 0.3.5 | waiting; its details **(proposed)**, TreeAMR's to settle |
+| AMR-16 | chart components across a group of sets and glues, on M24 | step 28 on, and P3's ball since TreeAMR 0.3.5 | landed, TreeAMR 0.3.9 (its M25, registered 2026-12-11; TreeIOHDF5 0.2.9 the first to save a chart set) |
+| AMR-22 | a group's members' hooks in `regrid!` (found in step 28) | step 29 (P5), a ball refined | wanted; a brick regrids `A`'s members alone |
 | MP-1 | a kinked layout in 2D, `FivePatchDisk` | step 28 | wanted; workaround: the disk in `test/helpers/`, marked MP-1 |
 | AMR-18 | bounded interpolation across a glue | step 28 measures without it | wanted |
 | GH-11 | the coupling on a ball | step 30 | waiting |
@@ -122,10 +123,11 @@ Steps 23–27 waited for nothing. What TreeAMR 0.3.3 builds was checked on
 on `PolarAnnulus` under `glue = :copy`, and on `SevenPatchBall` under
 `glue = :interpolate` (`:copy` is refused at the patch corners), where the
 staggered sets' numbers at a glue that exchanges two axes are wrong until
-AMR-16. TreeAMR 0.3.5 refuses those staggered sets on the ball (checked on
-2026-12-07 under 0.3.6: `cb_problems()` is refused at the first edge set), so
-step 27's claims hold under 0.3.3 and 0.3.4 and wait for AMR-16 since; step
-27a waits for nothing.
+AMR-16. TreeAMR 0.3.5 to 0.3.8 refused those staggered sets on the ball
+(checked on 2026-12-07 under 0.3.6: `cb_problems()` was refused at the first
+edge set), so step 27's claims held under 0.3.3 and 0.3.4 and waited for
+AMR-16; step 27a waited for nothing. AMR-16 landed in TreeAMR 0.3.9, and step
+28 made step 27's claims again under it.
 
 ## Step 23 — The geometry provider changes nothing (P0)
 
@@ -327,6 +329,21 @@ Accept: rung P3's claims again, under AMR-16; rung P4 as `CODE.md` states
 it, and its three measurements recorded: the order through a kinked glue in
 L1 and L∞, the mean of two Riemann fluxes against the lowest patch's, and
 the gauge pulse through a corner.
+
+*State (2026-12-11, branch `claude/step-28-kinked-glue`):* built. P3's
+claims made again under TreeAMR 0.3.9; P4 on the five-patch disk
+(`test/helpers/five_patch_disk.jl`, MP-1's workaround) measured as `CODE.md`'s
+ladder records: the order, the budget, the gauge pulse, the charge, the rotor
+and the explosion, and the vortex about a corner, once its entropy was kept
+inside the gas's box. The mean of the two fluxes is the only rule TreeAMR's
+stage A has, so the lowest patch's was not measured against it. The local
+run, Metal's device tests and the clean-checkout check pass; the gate passed
+on 5ba5f85 (Trillium: bounds 391 s, threads 253 s, MPI 237 s; an H200: `Float64`
+625 s, `Float32` 607 s, over their ten minutes, so the ball's device testset
+moved to the full tier, after which the GPU half passed on 49be245 in 409 s and
+380 s); with the vortex, the gate passed on eb07816 (bounds 340 s, threads 222 s,
+MPI 236 s; `Float64` 339 s, `Float32` 316 s). The suite three ways on Symmetry is
+still to run.
 
 ## Step 29 — The balls (P5)
 
