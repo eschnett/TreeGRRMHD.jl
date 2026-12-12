@@ -150,20 +150,24 @@ end
     regrid_pairs(p::MHDProblem, t) -> Tuple
 
 Every field set of `p.f` as `regrid!` takes them ("Field sets" in
-`CODE.md`): the five evolved sets `=> (schedule, hook)`, each with its own
+`CODE.md`): the evolved sets `=> (schedule, hook)`, each with its own
 boundary hook at time `t` (AMR-2; `nothing` on a periodic domain), which
 applies the complete outer boundary condition in `regrid!`'s own fill before
-its transfer (the potentials' relative hook, AMR-7; amended in step 8, where
-until TreeAMR 0.2.2 the potentials went in without a hook after a complete
-fill of this package's own) — and `P`,
-`B_d`, `F_d`, `EMF_d` and `X` `=> nothing` — resized and never transferred,
-since every one of them is recomputed from the state before it is read. `B`
-in particular is never state: the regrid moves `A`, and `B` is its curl.
+its transfer (the potentials' relative hook, AMR-7) — `A`'s chart members as
+their group, `f.AG => (schedules, hooks)`, one schedule and one hook per
+member ([`grouped`](@ref); AMR-22, TreeAMR 0.3.10), so that across a kinked
+glue the group is filled as one and each member still with its own condition
+— and `P`, `B_d`, `F_d`, `EMF_d` and `X` `=> nothing` — resized and never
+transferred, since every one of them is recomputed from the state before it
+is read. `B` in particular is never state: the regrid moves `A`, and `B` is
+its curl.
 """
 function regrid_pairs(p::MHDProblem, t)
     f = p.f
     hook(i) = p.boundary === nothing ? nothing : boundary_at(p.boundary[i], t)
-    evolved = ntuple(i -> p.sets[i] => (p.schedules[i], hook(i)), length(p.sets))
+    sets, schedules = grouped(p.sets, f), grouped(p.schedules, f)
+    hooks = grouped(ntuple(hook, length(p.sets)), f)
+    evolved = ntuple(k -> sets[k] => (schedules[k], hooks[k]), length(sets))
     scratch = (f.P => nothing, f.W => nothing, map(s -> s => nothing, f.B)...,
                map(s -> s => nothing, f.F)...,
                map(s -> s => nothing, f.EMF)..., f.X => nothing)

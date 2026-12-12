@@ -432,17 +432,29 @@ function MHDProblem(f::MHDFields{D}; eos::EntropyEOS.AbstractEOS, opts, proj, po
     end
     # On a layout's forest the schedules take the atlas (TreeAMR locates a ghost across
     # a glue through it); on a brick `atlas = nothing`, today's.
-    schedules = ntuple(i -> GhostSchedule(sets[i], (i == SEG_U || i == SEG_NU) ? ops_U :
+    # `A`'s members along the axes up to `D` are one chart group (AMR-16), whose schedules
+    # are built together, one per member; `A`'s other members and every other set have
+    # their own.
+    sched_AG = GhostSchedule(f.AG, ops_A; atlas=layout)
+    schedules = ntuple(i -> SEG_A ≤ i < SEG_A + D ? sched_AG[i - SEG_A + 1] :
+                            GhostSchedule(sets[i], (i == SEG_U || i == SEG_NU) ? ops_U :
                                                    i == SEG_Φ ? ops_Φ : ops_A; atlas=layout),
                        length(sets))
     schedule_W = GhostSchedule(f.W, ops_W; atlas=layout)
+    # On a layout with a kinked glue `W`'s hook fills its slots too (step 28).
     bW = boundary === nothing ? nothing :
-         boundary_W === nothing ? primitive_boundary(boundary[SEG_U]) : boundary_W
-    ischeds_F = ntuple(d -> UnifySchedule(f.F[d]), D)
-    # An EMF set with no vertex-like dimension (in 1D, the one along x) has no
-    # shared point to unify, and TreeAMR refuses to build a schedule for it.
-    ischeds_EMF = ntuple(j -> any(==(1), staggers(f.EMF[j])) ? UnifySchedule(f.EMF[j]) :
-                              nothing, 3)
+         boundary_W === nothing ?
+         primitive_boundary(boundary[SEG_U]; kinked=f.W.nvars == NW_KINKED,
+                            potential=hook_potential(boundary[SEG_A])) : boundary_W
+    # The fluxes and the EMFs along the axes up to `D` are unified as their chart groups
+    # (AMR-16), one schedule per member. An EMF set with no vertex-like dimension (in 1D,
+    # the one along x) has no shared point to unify, and TreeAMR refuses to build a
+    # schedule for it; in 1D the EMFs are unified set by set.
+    ischeds_F = UnifySchedule(f.FG)
+    ischeds_EMF = D == 1 ?
+                  ntuple(j -> any(==(1), staggers(f.EMF[j])) ? UnifySchedule(f.EMF[j]) :
+                              nothing, 3) :
+                  (UnifySchedule(f.EG)..., ntuple(k -> UnifySchedule(f.EMF[D + k]), 3 - D)...)
     backend = get_backend(f.U.work)
     eos = eos_on(backend, eos)                       # a table's arrays where the kernels run
     provider = provider_on(backend, provider)        # and the metric's
@@ -520,13 +532,26 @@ unifies `du`, and every other writer calls this after it wrote — the initial d
 point, so only the potentials' copies move: a coarse edge of `A_j` on a coarse-fine
 face takes the mean of its fine edges, a shared vertex of `Φ̃` its primary's value.
 It runs no hook, so a prescribed wall keeps what it holds. TreeAMR's
-`isunified(u, p.sets, p.schedules)` checks it. Collective over a distributed forest.
-Public, not exported.
+`isunified(u, state_sets(p), state_schedules(p))` checks it. Collective over a distributed
+forest. Public, not exported.
 """
 function unify_state!(u, p::MHDProblem)
-    unify!(u, p.sets, p.schedules)
+    unify!(u, state_sets(p), state_schedules(p))
     return u
 end
+
+"""
+    state_sets(p::MHDProblem) -> Tuple
+    state_schedules(p::MHDProblem) -> Tuple
+
+The evolved sets and their schedules with `A`'s chart group in place of its members
+([`grouped`](@ref)): what TreeAMR's `unify!`, `isunified` and `unified_deviation` take
+of the state, `isunified(u, state_sets(p), state_schedules(p))`, since a member of a
+group is unified with the group (AMR-16). Its segments are `p.sets`'s, member for
+member. Public, not exported.
+"""
+state_sets(p::MHDProblem) = grouped(p.sets, p.f)
+state_schedules(p::MHDProblem) = grouped(p.schedules, p.f)
 
 """
     gather_state!(u, p::MHDProblem, t) -> u
@@ -572,11 +597,23 @@ boundary_at(hook, t) = hook
 # condition's fixed point (a test). *(Amended in step 8: until TreeAMR 0.2.2
 # this was the low walls, the hook, `outer_points!`, and on a multilevel
 # mesh a hookless fill and `outer_points!` again.)*
-function fill_set!(p::MHDProblem, i::Int, t)
-    fill_ghosts!(p.sets[i], p.schedules[i];
-                 boundary=p.boundary === nothing ? nothing : boundary_at(p.boundary[i], t))
+#
+# A member of `A`'s chart group is filled with the group, every member with its own hook
+# (AMR-16): its ghosts across a glue that exchanges axes are another member's data.
+function fill_set!(p::MHDProblem{T,D}, i::Int, t) where {T,D}
+    hook(i) = p.boundary === nothing ? nothing : boundary_at(p.boundary[i], t)
+    if SEG_A ≤ i < SEG_A + D
+        members = ntuple(m -> SEG_A + m - 1, Val(D))
+        fill_ghosts!(p.f.AG, map(m -> p.schedules[m], members); boundary=map(hook, members))
+    else
+        fill_ghosts!(p.sets[i], p.schedules[i]; boundary=hook(i))
+    end
     return nothing
 end
+
+# The sets a fill of the potentials fills, one call each: `A`'s chart group (by its first
+# member), `A`'s other members, `Φ̃`.
+fill_units(::MHDProblem{T,D}) where {T,D} = (SEG_A, (SEG_A + D):SEG_Φ...)
 
 # --- the kernels ------------------------------------------------------------------
 
@@ -670,8 +707,8 @@ end
 # `prim2con`, which nothing read). Owned cells are skipped: `stored = true`
 # hands every stored cell.
 @kernel function ghost_kernel!(Pw, @Const(Ww), @Const(B1), @Const(B2), @Const(B3),
-                               @Const(origins), @Const(spacings), geom, patches, provider,
-                               t, eos, N, ::Val{D}, ::Val{GP}, ::Val{GW},
+                               @Const(origins), @Const(spacings), geom, patches, kinked,
+                               provider, t, eos, N, ::Val{D}, ::Val{GP}, ::Val{GW},
                                ::Val{GB}) where {D,GP,GW,GB}
     I = @index(Global, NTuple)                       # stored: `stored = true`
     b = I[D + 1]
@@ -683,9 +720,15 @@ end
                            Val(cell_staggers(Val(D))), b)
         m = point_metric(provider, oftype(h, t), x, Val(cell_staggers(Val(D))), n, b)
         wv = read_vars(Ww, stored(n, GW), b, Val(NW))
-        # `· inv(√γ)`, the owned cells' arithmetic (amended 2026-10-24).
-        B = cell_field(geom, patches, @inbounds(origins[b]), h, n, b,
-                       cell_𝔅((B1, B2, B3), n, b, GB, Val(D))) * inv(m.sqrtγ)
+        # `· inv(√γ)`, the owned cells' arithmetic (amended 2026-10-24). Beyond a kinked
+        # glue the cell's own interpolated `𝔅ⁱ` (step 28; `kinked` is `nothing` where
+        # there is none, and the branch is not compiled).
+        𝔅 = kinked !== nothing &&
+            beyond_kinked(@inbounds(kinked[b]), n, cell_staggers(Val(D)), N) ?
+            w_field(Ww, n, GW, b) :
+            cell_field(geom, patches, @inbounds(origins[b]), h, n, b,
+                       cell_𝔅((B1, B2, B3), n, b, GB, Val(D)))
+        B = 𝔅 * inv(m.sqrtγ)
         Pc = P_from_W(eos, m, wv, B, zero(UInt32))
         @inbounds for v in 1:NP
             Pw[sP..., v, b] = Pc[v]
@@ -1388,7 +1431,9 @@ function update_fields!(p::MHDProblem, u, t)
     for j in 1:3
         i = SEG_A + j - 1
         scatter!(p.sets[i], stateview(u, p.sets, i))
-        fill_set!(p, i, t)
+    end
+    for i in fill_units(p)
+        i == SEG_Φ || fill_set!(p, i, t)
     end
     curl_A!(p.f, p.𝔅̄, p.spacings, p.geometry, p.patches; p.origins, p.workgroupsize)
     return p
@@ -1417,7 +1462,7 @@ end
 
 # The ghost fill of the potentials `A_j` and `Φ̃`, each with its own hook.
 function fill_potentials!(p::MHDProblem, t)
-    for i in SEG_A:SEG_Φ
+    for i in fill_units(p)
         fill_set!(p, i, t)
     end
     return p
@@ -1458,12 +1503,19 @@ end
 
 # `W`'s ghost fill with its own hook, `P` at every ghost cell from it, and `q` at the
 # owned cells.
+#
+# On a layout with a kinked glue `W` carries the cells' `𝔅ⁱ` and `A_i` across it, and the
+# pass after its fill writes the faces and edges beyond it from them ([`kinked_slots!`](@ref),
+# [`kinked_ghosts!`](@ref); step 28).
 function fill_primitives!(p::MHDProblem{T,D}, t; metric=p.provider) where {T,D}
     f = p.f
+    kinked_slots!(p)
     fill_ghosts!(f.W, p.schedule_W;
                  boundary=p.boundary_W === nothing ? nothing : boundary_at(p.boundary_W, t))
+    kinked_ghosts!(p)
     map_blocks!(ghost_kernel!, f.P, f.P.work, f.W.work, f.B[1].work, f.B[2].work,
-                f.B[3].work, p.origins, p.spacings, p.geometry, p.patches, metric, t,
+                f.B[3].work, p.origins, p.spacings, p.geometry, p.patches, kinked_arg(p),
+                metric, t,
                 p.eos, f.P.forest.N,
                 Val(D), Val(f.P.G), Val(f.W.G), Val(GB_of(f)); stored=true,
                 workgroupsize=p.workgroupsize)
@@ -1535,7 +1587,7 @@ function rhs!(du, p::MHDProblem, t; metric=p.provider)
     # copies of every shared point get one `du`, so that a step, a pointwise linear
     # combination of states and right-hand sides, keeps a unified state unified.
     wall_rates!(du, p, t)
-    unify!(du, p.sets, p.schedules)
+    unify!(du, state_sets(p), state_schedules(p))
     return nothing
 end
 
@@ -1591,9 +1643,11 @@ function face_fluxes!(p::MHDProblem{T,D}, t; metric=p.provider) where {T,D}
                     p.spacings, p.geometry, p.patches,
                     metric, t, p.eos, Val(D), Val(d), Val(Fd.G), Val(f.P.G), Val(GB[d]),
                     p.limiter, p.solver; workgroupsize=p.workgroupsize)
-        p.fixup && unify!(Fd, p.ischeds_F[d])
         nothing
     end
+    # The copies of a shared face, across a coarse-fine face and a glue, one number: the
+    # fluxes as their chart group (AMR-16; "Conservation across a glue" in `CODE.md`).
+    p.fixup && unify!(f.FG, p.ischeds_F)
     return p
 end
 
@@ -1608,8 +1662,26 @@ function edge_emfs!(p::MHDProblem{T,D}, t; metric=p.provider) where {T,D}
                     p.spacings, p.geometry, p.patches, metric, t, Val(D), Val(j),
                     Val(Ej.G), Val(f.P.G),
                     Val(GB[a]), Val(GB[b]), p.limiter; workgroupsize=p.workgroupsize)
-        (p.fixup && p.ischeds_EMF[j] !== nothing) && unify!(Ej, p.ischeds_EMF[j])
         nothing
+    end
+    p.fixup && unify_emfs!(p)
+    return p
+end
+
+# The EMFs' copies of a shared edge one number: along the axes up to `D` as their chart
+# group (AMR-16), the others set by set; in 1D set by set, where the one along x has no
+# shared point.
+function unify_emfs!(p::MHDProblem{T,D}) where {T,D}
+    f = p.f
+    if D == 1
+        for j in 1:3
+            p.ischeds_EMF[j] === nothing || unify!(f.EMF[j], p.ischeds_EMF[j])
+        end
+    else
+        unify!(f.EG, p.ischeds_EMF[1:D])
+        for j in (D + 1):3
+            unify!(f.EMF[j], p.ischeds_EMF[j])
+        end
     end
     return p
 end

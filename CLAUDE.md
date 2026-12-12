@@ -130,7 +130,8 @@ ci/gate.sh submit --site trillium --gpu-site symmetry
 ci/gate.sh collect --site trillium --gpu-site symmetry --post <sha>
 ```
 
-The full tier is `jobs/full.toml` (a Trillium node, two hours; before a
+The full tier is `jobs/full.toml` (a Trillium node, two hours, or on Symmetry
+a node of `amddebugq` a run, each submitted with `--run`; before a
 milestone's pull request is merged, before a breaking release, and weekly),
 and the device tests' full tier `jobs/device-tests.toml` (one H200) and
 `jobs/device-mpi.toml` (two). Every cluster job is a
@@ -290,7 +291,8 @@ The sharp edges, each explained in `CODE.md`, "Sharp edges":
 - EntropyEOS's inputs are undensitized; its warm starts are positional;
   take `|v|` from the returned rapidity; call the two levels only through
   `two_levels`; test flag words with `& … != 0`; an EOS wrapper forwards
-  every interface method, the optional ones too.
+  every interface method, the optional ones too; a case's entropy stays
+  inside `srange`, or the recovery clamps it.
 - A table reaches a device through `eos_on`; a struct that carries it into a
   kernel needs an `Adapt` rule; a kernel's arguments stay under 32 KiB.
 - A new recovery site computes `B`, `E` and the undensitized variables as
@@ -329,7 +331,10 @@ The sharp edges, each explained in `CODE.md`, "Sharp edges":
 - With neutrinos `P` carries state between steps: prepare it at chunk boundaries
   (`resume_neutrinos!`), never refresh it in a monitor.
 - A Cartesian set a schedule is built for declares `components =
-  set_components(…)`; a staggered set none until AMR-16; nothing by hand.
+  set_components(…)`, a staggered set `chart_components(…)`; nothing by hand.
+- A chart group is filled and unified as one: a state through `state_sets(p)`,
+  `state_schedules(p)`, never member by member; beyond a kinked glue the staggered
+  ghosts are the pass's (`kinked_ghosts!`), read only after it.
 - A collective call is gated by the replicated forest or an agreed value, never by the
   rank's own blocks; a host diagnostic combines its sums over the ranks before a ratio.
 

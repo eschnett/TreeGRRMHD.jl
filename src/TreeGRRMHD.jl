@@ -173,7 +173,8 @@ export save_run, load_run, restore_run!, checkpoint_recipe, check_recipe
 # have the same names, makes nothing ambiguous.
 public prepare!, rhs!, stage_solve!, stage_limit!, step_limit!, max_rate, initial_state!,
        chunk_count, default_cfl, central_density, rebuild, vertex_metric!, regrid_pairs,
-       flags, unify_state!, gather_state!, wall_rates!
+       flags, unify_state!, gather_state!, wall_rates!, state_sets, state_schedules,
+       chart_components, chart_group, grouped
 
 include("precision.jl")
 include("device.jl")
@@ -198,6 +199,7 @@ include("fieldsets.jl")
 include("curl.jl")
 include("reconstruction.jl")
 include("evolution.jl")
+include("kinked.jl")
 include("distributed.jl")
 include("driver.jl")
 include("checkpoint.jl")

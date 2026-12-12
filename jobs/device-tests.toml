@@ -9,6 +9,8 @@ env = "test+cuda"
 vars = { TREEGRRMHD_TEST_BACKEND = "cuda", TREEGRRMHD_TEST_TIER = "full" }
 
 [site.symmetry]                     # one H200 and its 8 cores; h200q, by the profile's rule
+julia = "1.13"                      # the project's floor, as the gate's: Symmetry's own Julia is
+                                    # 1.14 since 2026-12
 resources = { gpus = 1 }
 time = "2:00:00"
 # the real tables, for the tabulated stars' runs (`test/helpers/tables.jl`); a site's `vars`

@@ -415,6 +415,19 @@ end
     return case_prims(h.fields, h.provider, point3(x), T(d.t))
 end
 
+# On a layout with a kinked glue (step 28) `W` has six slots more, the case's `𝔅ⁱ = √γ Bⁱ`
+# and `A_i` at the ghost: what the pass beyond a kinked glue reads ([`kinked_ghosts!`](@ref)).
+@inline function (d::DirichletAt{<:DirichletBoundary{:WK}})(x::NTuple{D,T}, δ) where {D,T}
+    h = d.hook
+    xs, t = point3(x), T(d.t)
+    m = point_metric(h.provider, t, xs)
+    B = SVector{3,T}(last(h.fields(xs, t)))
+    A = SVector{3,T}(first(h.potential(xs, t)))
+    𝔅 = w_pair(m.sqrtγ * B)
+    return (case_prims(h.fields, h.provider, xs, t)..., 𝔅[1], 𝔅[2], 𝔅[3], A[1], A[2],
+            A[3])
+end
+
 @inline function case_prims(fields, provider, x::SVector{3,T}, t::T) where {T}
     m = point_metric(provider, t, x)
     ρ, v, s, Yₑ, E, B = fields(x, t)
@@ -433,10 +446,17 @@ The boundary hook of the primitive set `W` that goes with the matter's hook
 cell's center (added in step 8). Any other matter hook has no primitive
 counterpart this package can derive; pass `boundary_W` to `MHDProblem`.
 """
-primitive_boundary(hook::DirichletBoundary{:U}) =
-    DirichletBoundary{:W}(hook.fields, hook.potential, hook.eos, hook.provider;
-                          absolute=hook.absolute)
-primitive_boundary(hook) = throw(ArgumentError(
+function primitive_boundary(hook::DirichletBoundary{:U}; kinked::Bool=false,
+                            potential=nothing)
+    kinked || return DirichletBoundary{:W}(hook.fields, hook.potential, hook.eos,
+                                           hook.provider; absolute=hook.absolute)
+    potential === nothing && throw(ArgumentError(
+        "on a layout with a kinked glue `W`'s hook fills its slots of `A_i` from the case's " *
+        "potential, and the potentials' hooks carry none (CODE.md, \"Across a glue\")"))
+    return DirichletBoundary{:WK}(hook.fields, potential, hook.eos, hook.provider;
+                                  absolute=hook.absolute)
+end
+primitive_boundary(hook; kinked::Bool=false, potential=nothing) = throw(ArgumentError(
     "the matter's boundary hook $(typeof(hook)) has no primitive counterpart: since step 8 " *
     "the matter's ghost fill prolongates the primitives (CODE.md, \"Refinement\"), so a " *
     "non-periodic problem needs a hook for the primitive set `W` too — pass `boundary_W`."))
@@ -465,6 +485,7 @@ Adapt.@adapt_structure AbsolutePotentialAt
 
 boundary_at(hook::DirichletBoundary{:U}, t) = CellBoundary(AllVariables(DirichletAt(hook, t)))
 boundary_at(hook::DirichletBoundary{:W}, t) = CellBoundary(AllVariables(DirichletAt(hook, t)))
+boundary_at(hook::DirichletBoundary{:WK}, t) = CellBoundary(AllVariables(DirichletAt(hook, t)))
 # A potential's wall plane at an outer face is an own point of its blocks
 # (TreeAMR 0.3, closed blocks); `wall = :prescribed` has every fill write it
 # from the hook too, a Dirichlet condition, as AMR-8's symmetric walls did.
@@ -517,6 +538,8 @@ boundary_at(m::MappedBoundary{<:DirichletBoundary{:U}}, t) =
     CellBoundary(WithPatch(AllVariables(MappedAt(DirichletAt(m.hook, t), m.layout))))
 boundary_at(m::MappedBoundary{<:DirichletBoundary{:W}}, t) =
     CellBoundary(WithPatch(AllVariables(MappedAt(DirichletAt(m.hook, t), m.layout))))
+boundary_at(m::MappedBoundary{<:DirichletBoundary{:WK}}, t) =
+    CellBoundary(WithPatch(AllVariables(MappedAt(DirichletAt(m.hook, t), m.layout))))
 function boundary_at(m::MappedBoundary{<:DirichletBoundary}, t)
     m.hook.absolute || throw(ArgumentError(
         "a potential's relative hook on a forest of patches needs the ghost's patch to " *
@@ -527,7 +550,14 @@ function boundary_at(m::MappedBoundary{<:DirichletBoundary}, t)
                             DirichletAt(m.hook, t)), m.layout))); wall=:prescribed)
 end
 
-primitive_boundary(m::MappedBoundary) = MappedBoundary(primitive_boundary(m.hook), m.layout)
+primitive_boundary(m::MappedBoundary; kinked::Bool=false, potential=nothing) =
+    MappedBoundary(primitive_boundary(m.hook; kinked, potential), m.layout)
+
+# The case's potential a potential's hook carries, which `W`'s hook on a layout with a
+# kinked glue reads (step 28).
+hook_potential(h::DirichletBoundary) = h.potential
+hook_potential(m::MappedBoundary) = hook_potential(m.hook)
+hook_potential(_) = nothing
 
 # The walls' positions are the kernel's own, physical through the geometry provider.
 wall_rate!(dui, p, s, m::MappedBoundary, t, δ) = wall_rate!(dui, p, s, m.hook, t, δ)

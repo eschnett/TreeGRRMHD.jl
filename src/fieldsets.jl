@@ -126,6 +126,25 @@ const W_S = 2
 const W_YE = 3
 const W_U = 4
 const W_E = 7
+# *(Added in step 28, rung P4:)* on a layout with a kinked glue, six slots more, which no
+# kernel reads as primitives: the cell's Cartesian densitized field (the curl's, from its
+# owned faces) as the pair `(𝔅_{yz}, 𝔅_{xz}, 𝔅_{xy}) = (𝔅ˣ, −𝔅ʸ, 𝔅ᶻ)` (`w_pair`), and its
+# Cartesian `A_i` (the mean of its edges through `K`). `W` is
+# interpolated across a kinked glue, and the pass after its fill writes the faces' `𝔅`
+# and the edges' `A` beyond the glue from them ("Across a glue" in `CODE.md`):
+# [`kinked_ghosts!`](@ref).
+const W_B = 10
+const W_A = 13
+const NW_KINKED = 15
+
+"""
+    w_pair(𝔅) -> SVector{3}
+
+The axial vector `𝔅ⁱ` as the antisymmetric pair `W`'s slots `W_B` hold, `(𝔅_{yz}, 𝔅_{xz},
+𝔅_{xy}) = (𝔅ˣ, −𝔅ʸ, 𝔅ᶻ)`, the indices of each increasing as TreeAMR declares them; its own
+inverse.
+"""
+@inline w_pair(𝔅) = SVector(𝔅[1], -𝔅[2], 𝔅[3])
 
 # --- The sets' variables as tensor components ----------------------------------
 #
@@ -138,12 +157,20 @@ const W_E = 7
 # `γ_ij` and `K_ij` symmetric. A vector has its three components on every mesh: TreeAMR
 # leaves an index past `D` alone.
 #
-# The staggered sets declare nothing — `A_d`, the fluxes `F_d` and `Fν_d` and the
-# `EMF_d`: their numbers are components along a patch's chart axes, which a Cartesian
-# declaration would misstate on a patch whose axes are not the Cartesian ones. They wait
-# for AMR-16's chart basis (`CODE.md`, "Requests still waiting"); `𝔅ᵈ`, derived from `A`,
-# with them. Nor do the scratch sets no schedule is built for (`P`, `X`, the step cache,
-# the work sets), which a forest with a mirror would need declared.
+# The staggered sets' numbers are integrals over mesh elements — `A_d` and `EMF_d` the
+# circulations along an edge, the fluxes `F_d` and `Fν_d` through a face — and so
+# components in a patch's **chart basis** (TreeAMR 0.3.9, its M25; AMR-16 here): `A_d`
+# and `EMF_d` of a chart one-form, a flux of a scalar a chart vector, of `S_i` or `𝔈ⁱ` a
+# tensor Cartesian in its first index and chart in its face index. Each holds one chart
+# component a set, so a field's components with an index up to `D` lie in a **group**
+# of sets that a glue's signed permutation carries onto each other ([`chart_groups`](@ref)).
+# A component past `D` (`A_z` and `EMF_z` in 2D, `A_y`, `A_z` in 1D) is Cartesian: no map
+# moves an axis past the mesh's `D`, and on a mapped patch that axis is the Cartesian one
+# (`x₃ = ζ₃`), so it is a scalar at its points, interpolated across a kinked glue like
+# `Φ̃` ("Points and mesh elements" in `CODE.md`). On a brick the chart basis is the
+# Cartesian one, and a chart set fills, unifies and regrids as before. `𝔅ᵈ`, derived from
+# `A`, declares nothing, and neither do the scratch sets no schedule is built for (`P`,
+# `X`, the step cache, the work sets), which a forest with a mirror would need declared.
 
 scalar_component(name::Symbol) = TensorField(name, 0)[]
 vector_components(name::Symbol) = (v = TensorField(name, 1); [v[1], v[2], v[3]])
@@ -176,8 +203,81 @@ function set_components(set::Symbol)
                            for q in (:τ, :κ) for i in 1:3 for α in 0:1]
     throw(ArgumentError(
         "set_components knows the Cartesian sets :U, :W, :Φ, :Mv, :Nν and :Nτ, got " *
-        ":$set; the staggered sets declare no components until AMR-16, whose chart " *
-        "basis they need"))
+        ":$set; a staggered set's components are in a patch's chart basis and depend on " *
+        "the dimension and the set's axis: `chart_components(:$set, D, d)` (AMR-16)"))
+end
+
+# The flux through chart face `a` of a scalar, a chart vector, and of a Cartesian vector,
+# a tensor Cartesian in the vector's index and chart in the face's (`TensorField(…; basis
+# = (:cartesian, :chart))`), each named by `F` before the field's own name.
+scalar_flux(name::Symbol, a) = TensorField(Symbol(:F, name), 1; basis=:chart)[a]
+vector_flux(name::Symbol, a) =
+    (t = TensorField(Symbol(:F, name), 2; basis=(:cartesian, :chart)); [t[i, a] for i in 1:3])
+
+"""
+    chart_components(set::Symbol, D, d) -> Vector
+
+The variables of the staggered set `set` along axis `d` on a `D`-dimensional forest as
+components of TreeAMR's `TensorField`s, for `FieldSet`'s `components` (AMR-16, TreeAMR
+0.3.9): `:A` and `:EMF`, the edge set along `d`, hold the chart one-form's component
+`d`, and `:F` and `:Fν`, the face set normal to `d`, the flux through chart face `d` of
+every variable of `U` and `Nν`, in their slots' order. A component with `d > D` is
+Cartesian, a scalar under every map. "Points and mesh elements" in `CODE.md`.
+"""
+function chart_components(set::Symbol, D::Integer, d::Integer)
+    if set === :A || set === :EMF
+        return [d ≤ D ? TensorField(set, 1; basis=:chart)[d] : TensorField(set, 1)[d]]
+    end
+    # In the order of `set_components(:U)` and `(:Nν)`, slot for slot.
+    set === :F && return [scalar_flux(:D, d); vector_flux(:S, d); scalar_flux(:τ, d);
+                          scalar_flux(:DYₑ, d); scalar_flux(:Ds, d); vector_flux(:𝔈, d)]
+    set === :Fν && return [scalar_flux(Symbol(q, i), d) for i in 1:3 for q in (:N, :𝓔)]
+    throw(ArgumentError(
+        "chart_components knows the staggered sets :A, :EMF, :F and :Fν, got :$set; " *
+        "the Cartesian sets' are `set_components(:$set)`, and `𝔅ᵈ`, derived from `A`, " *
+        "declares none"))
+end
+
+"""
+    chart_group(sets, D) -> SetGroup
+
+The members of the staggered sets `sets` (one per axis, in order) whose axis is up to
+`D`, as one TreeAMR `SetGroup`: the sets a glue's signed permutation carries onto each
+other (AMR-16). Its fill and its `unify!` read each member's ghosts and copies across a
+glue that exchanges axes from the member that holds them; on a brick each member is
+its own image and the group's fill is the members' bit for bit.
+"""
+chart_group(sets, D::Integer) = SetGroup(sets[1:D]...)
+
+"""
+    has_kinked_glue(layout) -> Bool
+
+Whether `layout` glues two patches whose grids do not continue node on node into each
+other, TreeAMR's `chart_aligned` not `true` along every dimension (a layout without the
+method aligned only with itself, TreeAMR's rule): the balls and the five-patch disk, not
+the annulus or a self-glued box ([`kinked_faces`](@ref)). `false` for a brick.
+"""
+has_kinked_glue(::Nothing) = false
+function has_kinked_glue(layout)
+    aligned(p, q) = p == q ||
+                    (hasmethod(TreeAMR.chart_aligned, Tuple{typeof(layout),Int,Int}) &&
+                     all(TreeAMR.chart_aligned(layout, p, q)))
+    return any(g -> !aligned(g.from[1], g.to[1]), TreeMultiPatch.layout_glue(layout))
+end
+
+"""
+    kinked_components(:W) -> Vector
+
+`W`'s components on a layout with a kinked glue: [`set_components`](@ref)`(:W)`, then
+the cell's field as the antisymmetric pair `𝔅_{jk}`, an axial vector (TreeAMR's rule), its
+indices increasing: the slots hold `𝔅_{yz} = 𝔅ˣ`, `𝔅_{xz} = −𝔅ʸ` and `𝔅_{xy} = 𝔅ᶻ`
+([`w_pair`](@ref)); and the Cartesian covector `A_i`.
+"""
+function kinked_components(set::Symbol)
+    set === :W || throw(ArgumentError(
+        "only `W` carries the slots of a kinked glue, got :$set"))
+    𝔅 = TensorField(:𝔅, 2; antisymmetric=(1, 2))
+    return [set_components(:W); 𝔅[2, 3]; 𝔅[1, 3]; 𝔅[1, 2]; vector_components(:A)]
 end
 
 """
@@ -200,8 +300,13 @@ Every field set the scheme uses on one forest ("Field sets" in `CODE.md`):
 The state vector is over [`evolved_sets`](@ref)`(f) = (U, A[1], A[2], A[3],
 Φ)`, in that order (AMR-1, TreeAMR 0.2.1). Build it with
 [`mhd_fields`](@ref).
+
+`AG`, `FG` and `EG` are the chart groups of `A`, `F` and `EMF` (AMR-16, TreeAMR 0.3.9):
+TreeAMR `SetGroup`s of their members along the axes up to `D`, which a glue's signed
+permutation carries onto each other ([`chart_group`](@ref)). They are filled, unified
+and regridded as one ("Across a glue" in `CODE.md`).
 """
-struct MHDFields{D,FU,FA,FΦ,FP,FB,FF,FE,FX}
+struct MHDFields{D,FU,FA,FΦ,FP,FB,FF,FE,FX,GA,GF,GE}
     U::FU
     A::FA          # NTuple{3,FieldSet}
     Φ::FΦ
@@ -211,11 +316,14 @@ struct MHDFields{D,FU,FA,FΦ,FP,FB,FF,FE,FX}
     F::FF          # NTuple{D,FieldSet}
     EMF::FE        # NTuple{3,FieldSet}
     X::FX
+    AG::GA         # SetGroup of A[1:D]
+    FG::GF         # SetGroup of F[1:D]
+    EG::GE         # SetGroup of EMF[1:D]
     valD::Val{D}
 end
 
 """
-    mhd_fields(T, forest; G=3, backend=CPU(), layout=nothing, glue=:copy) -> MHDFields
+    mhd_fields(T, forest; G=3, backend=CPU(), layout=nothing, glue) -> MHDFields
 
 The field sets of the scheme over `forest`, in the element type `T` and on
 `backend`, with ghost width `G` for every ghosted set (see
@@ -224,15 +332,19 @@ vertex-like dimension), which a staggered set imposes in every dimension.
 
 `layout` *(step 23)*: `nothing` for a brick, or the TreeMultiPatch layout whose forest
 `forest` is, which is checked (`check_layout`); `glue` is how every set takes its
-ghosts across the layout's glues, TreeAMR's `:copy` (the default) or `:interpolate`
-("Across a glue" in `CODE.md`). Pass the same `layout` to [`MHDProblem`](@ref).
+ghosts across the layout's glues, TreeAMR's `:copy` or `:interpolate` ("Across a glue" in
+`CODE.md`): by default `:interpolate` on a layout with a kinked glue
+([`has_kinked_glue`](@ref)), where TreeAMR refuses `:copy` at the patch corners, and
+`:copy` on any other. Pass the same `layout` to [`MHDProblem`](@ref).
 
 `U`, `W` and `Φ̃` declare their variables as Cartesian tensor components
-([`set_components`](@ref)); the staggered sets declare none until AMR-16 ("Every patch:
-symmetric balls" in `CODE.md`).
+([`set_components`](@ref)), and `A`, `F` and `EMF` as components in a patch's chart basis
+([`chart_components`](@ref)), each kind's members along the axes up to `D` one group
+(AMR-16; "Points and mesh elements" in `CODE.md`). `B` declares none.
 """
 function mhd_fields(::Type{T}, forest::Forest{D}; G::Integer=3,
-                    backend=CPU(), layout=nothing, glue::Symbol=:copy) where {T,D}
+                    backend=CPU(), layout=nothing,
+                    glue::Symbol=has_kinked_glue(layout) ? :interpolate : :copy) where {T,D}
     layout === nothing || TreeMultiPatch.check_layout(layout, forest)
     G ≥ 2 || throw(ArgumentError(
         "the ghosted sets need G ≥ 2: the piecewise-linear reconstruction reads " *
@@ -246,16 +358,24 @@ function mhd_fields(::Type{T}, forest::Forest{D}; G::Integer=3,
     # The potentials. A block owns both face planes of a vertex-like
     # dimension (TreeAMR 0.3, closed blocks), so a closed box is
     # mirror-symmetric without AMR-8's symmetric walls.
-    A = ntuple(j -> fs(1, G, edge_centering(vD, j)), 3)
+    A = ntuple(j -> fs(1, G, edge_centering(vD, j); components=chart_components(:A, D, j)),
+               3)
     Φ = fs(1, G, vertexcentered(D); components=set_components(:Φ))
     P = fs(NP, G, cellcentered(D))
-    W = fs(NW, G, cellcentered(D); components=set_components(:W))
+    # On a layout with a kinked glue `W` carries `𝔅ⁱ` and `A_i` for the pass beyond it.
+    kinked = has_kinked_glue(layout)
+    W = fs(kinked ? NW_KINKED : NW, G, cellcentered(D);
+           components=kinked ? kinked_components(:W) : set_components(:W))
     B = ntuple(d -> fs(1, G, face_centering(vD, d)), 3)
-    F = ntuple(d -> fs(NU, 0, face_centering(vD, d)), D)
-    EMF = ntuple(j -> fs(1, 0, edge_centering(vD, j)), 3)
+    F = ntuple(d -> fs(NU, 0, face_centering(vD, d); components=chart_components(:F, D, d)),
+               D)
+    EMF = ntuple(j -> fs(1, 0, edge_centering(vD, j);
+                         components=chart_components(:EMF, D, j)), 3)
     X = fs(NX, 0, cellcentered(D))
+    AG, FG, EG = chart_group(A, D), chart_group(F, D), chart_group(EMF, D)
     return MHDFields{D,typeof(U),typeof(A),typeof(Φ),typeof(P),typeof(B),typeof(F),
-                     typeof(EMF),typeof(X)}(U, A, Φ, P, W, B, F, EMF, X, vD)
+                     typeof(EMF),typeof(X),typeof(AG),typeof(FG),typeof(EG)}(
+        U, A, Φ, P, W, B, F, EMF, X, AG, FG, EG, vD)
 end
 
 """
@@ -268,6 +388,22 @@ recomputed from `A` in every right-hand side and is never state ("Sharp
 edges" in `CODE.md`).
 """
 evolved_sets(f::MHDFields) = (f.U, f.A[1], f.A[2], f.A[3], f.Φ)
+
+"""
+    grouped(sets, f::MHDFields) -> Tuple
+
+`sets`, a tuple of the evolved sets in [`evolved_sets`](@ref)' order (with neutrinos, `Nν`
+after them), with `A`'s chart group `f.AG` in place of its members: the form TreeAMR's
+`unify!`, `isunified` and `unified_deviation` take, whose members stand in the state's
+segments in order, so that `stateview(u, grouped(sets, f), i)` is
+`stateview(u, sets, i)` (AMR-16, TreeAMR 0.3.9). `grouped(schedules, f)` of the
+schedules the same way gives the group's tuple of member schedules.
+"""
+grouped(sets::Tuple{Vararg{FieldSet}}, f::MHDFields{D}) where {D} =
+    (sets[1:(SEG_A - 1)]..., f.AG, sets[(SEG_A + D):end]...)
+grouped(schedules::Tuple, f::MHDFields{D}) where {D} =
+    (schedules[1:(SEG_A - 1)]..., schedules[SEG_A:(SEG_A + D - 1)],
+     schedules[(SEG_A + D):end]...)
 
 # The segment of each evolved set in `evolved_sets`.
 const SEG_U = 1

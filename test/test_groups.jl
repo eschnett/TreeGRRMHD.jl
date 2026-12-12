@@ -11,7 +11,7 @@ const TEST_HELPERS = ["helpers/computed_once.jl", "helpers/common.jl",
                       "helpers/multid_runs.jl", "helpers/refinement_meshes.jl",
                       "helpers/affine_box.jl", "helpers/linear_minkowski.jl",
                       "helpers/wavy_box.jl", "helpers/mapped_cases.jl",
-                      "helpers/cube_brick.jl", "helpers/tov_star.jl", "helpers/tables.jl",
+                      "helpers/cube_brick.jl", "helpers/five_patch_disk.jl", "helpers/tov_star.jl", "helpers/tables.jl",
                       "helpers/m0_ball.jl"]
 
 # Every test file in the order a single process runs them, each a `testfile`: its seconds
@@ -49,7 +49,8 @@ const TEST_FILES = [testfile("precision_tests", seconds(1, 1)),
                     testfile("mapped_cells_tests", seconds(9, 115)),
                     testfile("mapped_fields_tests", seconds(8, 123)),
                     testfile("annulus_tests", seconds(9, 116)),
-                    testfile("cube_brick_tests", seconds(6, 20)),
+                    testfile("cube_brick_tests", seconds(54, 20)),
+                    testfile("kinked_disk_tests", seconds(30, 80)),
                     testfile("curved_tests", seconds(11, 114)),
                     testfile("tov_tests", seconds(28, 76)),
                     testfile("vertex_metric_tests", seconds(4, 197)),
