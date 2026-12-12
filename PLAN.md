@@ -369,8 +369,9 @@ brick's where they should be; the magnetized star found the potentials' hook at 
 outer face writing the Cartesian `A_d` (fixed, guarded on the annulus), and the device run
 found the light speed's kernel refused by Metal (fixed). The ball runs over one, two and
 three ranks and from a checkpoint bit for bit, and on Metal as on the host. The geometry
-stays recomputed **(proposed)**: about 8% of a ball's step. Not run: the cluster gate and
-full tier (Trillium, Symmetry, CUDA), which wait for Erik.
+stays recomputed **(proposed)**: about 8% of a ball's step. The gate passed on a20478a
+(Trillium: bounds 412 s, threads 263 s, MPI 291 s; an H200: `Float64` 550 s, `Float32`
+518 s); the full tier has not run.
 
 ## Step 30 — The coupled star on a ball (P6)
 

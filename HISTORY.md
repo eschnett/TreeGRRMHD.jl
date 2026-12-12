@@ -9391,4 +9391,8 @@ gate tier, the ball's blast among its runs, in 360 s (78 passed). Alone, one thr
 convergence at `N = 16` and the gauge pulse to `t = 12` the most of it); the MPI
 comparison's gate part 265 s at three ranks of one thread (442 passed), the ball adding
 54 s to its workload. The clean-checkout check found `geometry_tests.jl` still asserting
-the refusal of a layout's checkpoint, which step 29 lifted; fixed, the clean checkout (64a959f) passed in 404 s, the same counts.
+the refusal of a layout's checkpoint, which step 29 lifted; fixed, the clean checkout (64a959f) passed in 404 s, the same counts. The gate on
+a20478a (study `treegrrmhd-gate-a20478a723`) passed: on Trillium (job 3103111)
+bounds-checked 412 s, four threads 263 s, MPI 291 s; on one H200 (Symmetry job 636591)
+`Float64` 550 s and `Float32` 518 s, against step 28's 339 s and 316 s: the ball's blast
+among the device runs, within the gate's ten minutes with 50 s to spare at `Float64`.
