@@ -25,7 +25,8 @@
 # The file also runs under the suite's runner (`test/runtests.jl device_tests`), which is how
 # the gate's GPU job runs it on one device. Standalone, it includes what it needs itself:
 # TreeAMR's shared test code for the run's last line, `computed_once`, the tables' gate and
-# the seven-patch ball (step 27), the suite's `cube_brick_tests.jl` on a device. Under the
+# the seven-patch ball (step 27), the suite's `cube_brick_tests.jl` on a device, and the
+# blast on a ball (step 29). Under the
 # runner every process has included them.
 const DEVICE_STANDALONE = !isdefined(@__MODULE__, :TEST_FILES)
 if DEVICE_STANDALONE
@@ -36,7 +37,7 @@ if DEVICE_STANDALONE
     using .TreeTests
     set_tier!("TreeGRRMHD")
     foreach(f -> include(joinpath(@__DIR__, "helpers", f)),
-            ("computed_once.jl", "tables.jl", "cube_brick.jl"))
+            ("computed_once.jl", "tables.jl", "cube_brick.jl", "balls.jl"))
 end
 using KernelAbstractions: CPU, Backend, get_backend
 
@@ -114,7 +115,8 @@ const DEVICE_RECOVERIES = DEVICE_REAL ? (true, false) : (false,)
 # Alfvén wave (every kernel of the scheme on a periodic box, against its exact solution),
 # the magnetized atmosphere tube (the reset at every stage and the magnetization cutoff's
 # stiff stage solve, under the step cache), the adaptive rotor (the adaptation, a regrid and
-# the Dirichlet hooks on every face), the magnetized TOV star (three dimensions, two static
+# the Dirichlet hooks on every face), the spherical blast on the seven-patch ball (every
+# patch, step 29), the magnetized TOV star (three dimensions, two static
 # levels, the `Analytic(TOVMetric)` provider, a resistive interior and an atmosphere), and
 # where DD2 is found the tabulated star on the same mesh (the table's upload to the device,
 # `eos_on`, and the Dirichlet hooks that carry it; added 2026-11-25, when the first device
@@ -122,8 +124,8 @@ const DEVICE_RECOVERIES = DEVICE_REAL ? (true, false) : (false,)
 # suite's own sizes, made short; the wave on 40 cells, where its error is large enough for
 # `Float32`'s rounding (below). The quick tier keeps the wave, which reaches every kernel of
 # the scheme; on the CPU the others are the gate's but for the cold DD2 star, the full
-# tier's; on a device the tube and the rotor are the gate's and the three stars the full
-# tier's.
+# tier's; on a device the tube, the rotor and the ball are the gate's and the three stars the
+# full tier's.
 function device_runs(::Type{T}) where {T}
     star() = magnetized_tov_case(T; σ₀=1e6, μ_max=10, L=12, roots=3)
     tab = if DD2_PRESENT
@@ -170,6 +172,13 @@ function device_runs(::Type{T}) where {T}
              () -> (magnetic_rotor_case(T; roots=4), Val(2),
                     (; N=8, t_end=1 // 20, chunk=1 // 40, limiter=:mc, maxlevel=1,
                      refine_tol=T(0.08), coarsen_tol=T(0.02), buffer=4))),
+            # The spherical blast on the seven-patch ball (step 29, rung P5): the geometry
+            # provider in every kernel, the glues' interpolation and the pass beyond a
+            # kinked glue, `A`'s chart group, the hooks at the sphere; under MPI, a ball
+            # over the ranks.
+            ("spherical blast on the seven-patch ball", :gate, :gate,
+             () -> (bl_blast_case(T; layout=BL_BLAST_BALL), Val(3),
+                    (; N=8, t_end=1 // 4, chunk=1 // 8, limiter=:mc))),
             ("magnetized TOV star", :gate, :full,
              () -> (s = star();
                     (s, Val(3),
@@ -340,10 +349,11 @@ function device_testsets()
         # again with AMR-16's chart groups (step 28). In the full tier: on an H200 it took
         # the gate's device runs past their ten minutes (625 s and 607 s, step 28's gate),
         # and on the CPU stand-in its claims are `cube_brick_tests.jl`'s, in the quick tier.
-        # Not under MPI: a ball over ranks is rung P5's.
+        # Not under MPI: the comparison reads every block of both forests on one rank; the
+        # ball over ranks on a device is `device_runs`' blast (rung P5).
         if DEVICE_MPI || DEVICE_NAME == "metal"
             @info "the cube against the brick is not run " *
-                  (DEVICE_MPI ? "under MPI (rung P5)" : "on Metal, which has no Float64")
+                  (DEVICE_MPI ? "under MPI" : "on Metal, which has no Float64")
             @test_skip "the cube against the brick"
         else
             key = DEVICE_REAL ? :cb_problems_device : :cb_problems

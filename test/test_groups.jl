@@ -11,7 +11,8 @@ const TEST_HELPERS = ["helpers/computed_once.jl", "helpers/common.jl",
                       "helpers/multid_runs.jl", "helpers/refinement_meshes.jl",
                       "helpers/affine_box.jl", "helpers/linear_minkowski.jl",
                       "helpers/wavy_box.jl", "helpers/mapped_cases.jl",
-                      "helpers/cube_brick.jl", "helpers/five_patch_disk.jl", "helpers/tov_star.jl", "helpers/tables.jl",
+                      "helpers/cube_brick.jl", "helpers/five_patch_disk.jl", "helpers/balls.jl",
+                      "helpers/tov_star.jl", "helpers/tables.jl",
                       "helpers/m0_ball.jl"]
 
 # Every test file in the order a single process runs them, each a `testfile`: its seconds
@@ -51,6 +52,7 @@ const TEST_FILES = [testfile("precision_tests", seconds(1, 1)),
                     testfile("annulus_tests", seconds(9, 116)),
                     testfile("cube_brick_tests", seconds(54, 20)),
                     testfile("kinked_disk_tests", seconds(30, 80)),
+                    testfile("ball_tests", seconds(10, 300)),
                     testfile("curved_tests", seconds(11, 114)),
                     testfile("tov_tests", seconds(28, 76)),
                     testfile("vertex_metric_tests", seconds(4, 197)),
@@ -64,9 +66,9 @@ const TEST_FILES = [testfile("precision_tests", seconds(1, 1)),
                     testfile("neutrino_coupling_tests", seconds(22, 109)),
                     testfile("neutrino_star_tests", seconds(1, 287)),
                     testfile("device_tests", seconds(12, 401)),
-                    testfile("checkpoint_tests", seconds(38, 98)),
+                    testfile("checkpoint_tests", seconds(38, 150)),
                     testfile("threading_tests", seconds(55, 229); spawns=true),
-                    testfile("mpi_tests", seconds(42, 219); spawns=true)]
+                    testfile("mpi_tests", seconds(42, 270); spawns=true)]
 
 # The cores set aside for the process that runs the two spawning files, where it runs
 # beside the groups: the thread-independence test's subprocess of up to four threads, or

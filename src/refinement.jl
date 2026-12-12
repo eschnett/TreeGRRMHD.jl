@@ -98,12 +98,27 @@ ghosts), since the stencil reads one cell past each face. TreeHydro's four marks
     otherwise                                ->  Keep
 
 with the box of the cells above `coarsen_tol`, which `regrid!` dilates by
-its `buffer`. **None of the tolerances and not `maxlevel` has a default**:
+its `buffer`. On a layout (`mhd_flags(p)`) a block off an affine patch is
+`Keep` whatever its cells ask: only affine patches refine ("Refinement on a
+ball" in `CODE.md`; step 29). **None of the tolerances and not `maxlevel` has a default**:
 each is the case's. `coarsen_tol < refine_tol` is required — the dead band
 between them is what keeps a block at the threshold from flipping on every
 regrid.
 """
-mhd_flags(p::MHDProblem; kwargs...) = mhd_flags(p.f.P; kwargs...)
+mhd_flags(p::MHDProblem; kwargs...) =
+    affine_flags(p.geometry, p.f.P, mhd_flags(p.f.P; kwargs...))
+
+# On a layout only affine patches refine ("Refinement on a ball" in `CODE.md`; step 29): a
+# block on any other patch is `Keep`, whatever its cells ask, so that a script combines the
+# matter's flags with TreeGH's by `refine_wins` as on a brick. TreeAMR itself drops the
+# flags of the blocks within reach of a glue.
+affine_flags(::Cartesian, P, flags) = flags
+function affine_flags(g::Mapped, P::FieldSet, flags)
+    forest = P.forest
+    return map(eachindex(flags)) do b
+        TreeMultiPatch.affine_patch(g.layout, patch(forest, blockkey(P, b))) ? flags[b] : Keep
+    end
+end
 
 function mhd_flags(P::FieldSet{T,D}; refine_tol, coarsen_tol, maxlevel::Integer,
                    ε=T(1 // 100), ε_g=T(1 // 1000), scales=indicator_scales(P)) where {T,D}

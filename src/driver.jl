@@ -514,11 +514,46 @@ outer faces, the annulus's circles: a ghost beyond a curved face, below `r₀` o
 `r₁`, is the case's at the point the patch's own map names there, and the potentials'
 walls are prescribed there as on a brick, their rates ([`wall_rates!`](@ref)) at the
 walls' physical positions through the geometry provider.
+
+A potential's `A_j` on a non-affine patch is the circulation along the edge's chord
+(`case_potential`), and its hook writes the same at a ghost or wall edge: the edge's
+vertices are its logical midpoint `± h/2` along `j`, and `h`, the logical spacing of the
+patch's leaves (one level a patch, [`check_geometry`](@ref)), is handed to the hook by
+the problem built on the forest, `spacings` ([`patch_spacings`](@ref); step 29, where
+the magnetized star's dipole at the ball's sphere showed the Cartesian component the
+hook had written there until then). On an affine patch the chord is the axis and the
+circulation the Cartesian component, the brick's.
 """
-struct MappedBoundary{H,L}
+struct MappedBoundary{H,L,S}
     hook::H
     layout::L
+    spacings::S                  # `nothing`, or `(s₀, h)`: `h` per patch (patch_spacings)
 end
+MappedBoundary(hook, layout) = MappedBoundary(hook, layout, nothing)
+
+"""
+    patch_spacings(g, forest, T) -> (s₀, h) or nothing
+
+What a potential's hook on a layout needs to write an edge's circulation
+([`MappedBoundary`](@ref)): the layout's scale `s₀` and, per patch, the logical spacing of
+its leaves where the patch is not affine (zero where it is, or holds none), from the
+replicated forest. `nothing` on a brick.
+"""
+patch_spacings(::Cartesian, forest, ::Type{T}) where {T} = nothing
+function patch_spacings(g::Mapped, forest::Forest{D}, ::Type{T}) where {D,T}
+    np = length(TreeMultiPatch.layout_patches(g.layout))
+    h = zeros(T, np)
+    for k in forest.leaves
+        q = patch(forest, k)
+        TreeMultiPatch.affine_patch(g.layout, q) || (h[q] = spacing(T, forest, k))
+    end
+    return (T(g.s₀), ntuple(q -> h[q], np))
+end
+
+# A hook with the spacings of the forest it fills (`MHDProblem` sets them); any other hook
+# is itself.
+with_spacings(m::MappedBoundary, s) = MappedBoundary(m.hook, m.layout, s)
+with_spacings(hook, s) = hook
 
 # A position callback of logical `ξ` on patch `p`: `f` at the mapped point.
 struct MappedAt{F,L}
@@ -530,9 +565,37 @@ end
     return m.f(ntuple(e -> T(x[e]), Val(D)), δ)
 end
 
+# A potential's hook on a layout: `A_j` (`j ≤ D`) on a non-affine patch the circulation per
+# logical length along the edge through the logical point `ξ` of patch `p`, as
+# `case_potential` writes it in the interior — the case's potential at the midpoint of the
+# straight edge between the mapped vertices `ξ ∓ (h/2) e_j`, contracted with the chord over
+# `s₀ h`; anywhere else (`Φ̃`, `A_z` in 2D, an affine patch) the case's value at the mapped
+# point, the Cartesian component (`AbsolutePotentialAt`'s).
+struct MappedPotentialAt{F,L,S}
+    f::F                         # DirichletAt of a potential's DirichletBoundary
+    layout::L
+    spacings::S                  # (s₀, h per patch)
+end
+@inline function (m::MappedPotentialAt{<:DirichletAt{<:DirichletBoundary{R}}})(
+        ξ::NTuple{D,T}, p, δ) where {R,D,T}
+    hook, t = m.f.hook, T(m.f.t)
+    if R > D || TreeMultiPatch.affine_patch(m.layout, p)
+        x = TreeAMR.chart_map(m.layout, ξ, p)
+        return (case_potential(hook, ntuple(e -> T(x[e]), Val(D)), t),)
+    end
+    s₀, hs = m.spacings
+    h = T(hs[p])
+    x0 = TreeAMR.chart_map(m.layout, ntuple(e -> e == R ? ξ[e] - h / 2 : ξ[e], Val(D)), p)
+    x1 = TreeAMR.chart_map(m.layout, ntuple(e -> e == R ? ξ[e] + h / 2 : ξ[e], Val(D)), p)
+    A, _ = hook.potential(point3(ntuple(e -> (T(x0[e]) + T(x1[e])) / 2, Val(D))), t)
+    hζ = T(s₀) * h
+    return (sum(ntuple(e -> (T(x1[e]) - T(x0[e])) / hζ * A[e], Val(D))),)
+end
+
 Adapt.adapt_structure(to, m::MappedBoundary) =
-    MappedBoundary(Adapt.adapt(to, m.hook), m.layout)
+    MappedBoundary(Adapt.adapt(to, m.hook), m.layout, m.spacings)
 Adapt.@adapt_structure MappedAt
+Adapt.@adapt_structure MappedPotentialAt
 
 boundary_at(m::MappedBoundary{<:DirichletBoundary{:U}}, t) =
     CellBoundary(WithPatch(AllVariables(MappedAt(DirichletAt(m.hook, t), m.layout))))
@@ -546,12 +609,23 @@ function boundary_at(m::MappedBoundary{<:DirichletBoundary}, t)
         "map its position, and TreeAMR's relative form takes a position alone (waiting: " *
         "AMR-21); a static potential's absolute hook takes it (CODE.md, \"Requests " *
         "still waiting\")"))
-    return CellBoundary(WithPatch(AllVariables(MappedAt(AbsolutePotentialAt(
-                            DirichletAt(m.hook, t)), m.layout))); wall=:prescribed)
+    m.spacings === nothing && chart_member(m) && throw(ArgumentError(
+        "a potential's hook on a forest of patches writes an edge's circulation, which " *
+        "needs the logical spacing of each patch's leaves: build the problem on the forest " *
+        "(`MHDProblem`), which hands it to the hook (`patch_spacings`)"))
+    return CellBoundary(WithPatch(AllVariables(MappedPotentialAt(DirichletAt(m.hook, t),
+                                                                m.layout, m.spacings)));
+                        wall=:prescribed)
 end
 
+# Whether a potential's hook is a chart member's, `A_j` with `j ≤ D`, whose edges are
+# circulations on a non-affine patch; `Φ̃` and `A_z` in 2D are Cartesian.
+chart_member(::MappedBoundary{<:DirichletBoundary{R},
+                             <:TreeMultiPatch.PatchLayout{D}}) where {R,D} =
+    R isa Integer && R ≤ D
+
 primitive_boundary(m::MappedBoundary; kinked::Bool=false, potential=nothing) =
-    MappedBoundary(primitive_boundary(m.hook; kinked, potential), m.layout)
+    MappedBoundary(primitive_boundary(m.hook; kinked, potential), m.layout, m.spacings)
 
 # The case's potential a potential's hook carries, which `W`'s hook on a layout with a
 # kinked glue reads (step 28).
@@ -832,6 +906,11 @@ MP5 ([`default_cfl`](@ref), step 7).
   `coarsen_tol` have no default; `buffer` is the margin in cells `regrid!`
   dilates the firing cells by, the case's (feature speed × `chunk`), and
   `ε`, `ε_g` the indicator's floors.
+- On a layout (`case.layout`; step 29, rung P5) `refine` refines the layout's forest, its
+  affine patches only ([`tov_boxes!`](@ref) takes the layout), a checkpoint holds the
+  forest of patches and the layout in its recipe, and a restart builds its sets on the
+  case's layout; `maxlevel > 0` is refused until AMR-23, since the initial adaptation
+  cannot take `A`'s chart group ("Refinement on a ball" in `CODE.md`).
 - `ops_U`, `ops_A`, `ops_Φ` are the operators of the matter, of `A_j` and of
   `Φ̃`, and `ops_W` those of the primitives' ghost fill ([`MHDProblem`](@ref)),
   `fixup = false` skips the fluxes' and the EMFs' `unify!` (the
@@ -869,12 +948,12 @@ function evolve!(::Type{T}, case::MHDCase{T,D}, ::Val{D}; N::Integer, t_end, chu
     checkpoint_every ≥ 1 || throw(ArgumentError(
         "checkpoint_every must be at least 1, got $checkpoint_every."))
     layout = case.layout
-    layout === nothing || (refine === nothing && maxlevel == 0 && checkpoint === nothing &&
-                           restart === nothing) || throw(ArgumentError(
-        "a case on a layout runs on its unrefined forest without checkpoints until rung " *
-        "P5 (PLAN.md, step 29): only affine patches refine, and a checkpoint holds the " *
-        "layout in its recipe (CODE.md, \"Refinement on a ball\", \"Every patch: ranks, " *
-        "devices and checkpoints\")"))
+    layout === nothing || maxlevel == 0 || throw(ArgumentError(
+        "a case on a layout refines statically (`refine`) or by a script's regrid " *
+        "(`regrid_state!`), and not adaptively under `evolve!` until AMR-23: TreeAMR's " *
+        "several-set `adapt_to_initial_data!`, the initial adaptation, takes no group of " *
+        "sets, which `A` is on a layout (CODE.md, \"Refinement on a ball\", \"Requests " *
+        "still waiting\")"))
     ξ = resolve_ξ(T, ξ, case)
     rs = roots isa Tuple ? ntuple(d -> Int(roots[d]), D) : ntuple(_ -> Int(roots), D)
     # What decides the numbers, which a restart must not change ("Checkpoints" in
@@ -888,6 +967,10 @@ function evolve!(::Type{T}, case::MHDCase{T,D}, ::Val{D}; N::Integer, t_end, chu
     # without them keeps its recipe.
     neutrinos === nothing ||
         (recipe = merge(recipe, checkpoint_recipe(; neutrinos=neutrino_recipe(neutrinos))))
+    # The layout likewise, by value (`repr`: its type and every parameter), so that a
+    # restart on another layout is refused by name before `check_layout` would refuse the
+    # forest; a brick's recipe is unchanged (step 29).
+    layout === nothing || (recipe = merge(recipe, checkpoint_recipe(; layout)))
     build(f) = MHDProblem(f, case; ξ=ξ, stage=stage, limiter=limiter, riemann=riemann,
                           ops_U=ops_U, ops_A=ops_A, ops_Φ=ops_Φ, ops_W=ops_W, fixup=fixup,
                           two_phase=two_phase, interior=interior,
@@ -921,7 +1004,10 @@ function evolve!(::Type{T}, case::MHDCase{T,D}, ::Val{D}; N::Integer, t_end, chu
         # a step, so the restarted run is the uninterrupted one bit for bit.
         ck = load_run(restart; backend, comm, types=(T,))
         check_recipe(ck.recipe, recipe)
-        p = build(mhd_fields(T, ck.forest; G=G, backend=backend))
+        # On a layout the forest is a forest of patches (TreeIOHDF5 keeps its patches and
+        # glues), and the sets are built on the case's layout, which `mhd_fields` checks
+        # it against (`check_layout`).
+        p = build(mhd_fields(T, ck.forest; G=G, backend=backend, layout=layout))
         u = restore_run!(statevector(p.sets), p, ck)
         run = ck.run
         c0, t, total, nregrids, passes = run.chunk, T(run.t), run.nsteps, run.nregrids,

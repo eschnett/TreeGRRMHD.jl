@@ -147,14 +147,54 @@ radius) and is coarser than the level being made is refined, and the forest
 rebalanced, so that the whole star and its surface lie on the finest level. The case is
 [`tov_case`](@ref)'s or [`magnetized_tov_case`](@ref)'s.
 For `evolve!`'s `refine`: `refine = f -> tov_boxes!(f, case; levels = 2)`.
+
+On a forest of patches (`layout`, the case's by default; step 29, "Refinement on a ball"
+in `CODE.md`) the cube is in physical coordinates through the affine patch's map, and
+only the blocks of an affine patch refine. A block that would refine and lies on its
+patch's face is refused, saying why: every such face of a ball is glued, and TreeAMR keeps
+every block within reach of a glue at one level, so the mesh would not be the one asked
+for. The margin a box keeps from the cube's faces is TreeAMR's reach from the shells too,
+`G` times their radial spacing at the cube, which TreeAMR checks when the schedules are
+built.
 """
 function tov_boxes!(forest::Forest{3,T}, case::MHDCase; levels::Integer=1,
-                    half_width=5 * star_metric(case.fields.w).R̄ / 4) where {T}
+                    half_width=5 * star_metric(case.fields.w).R̄ / 4,
+                    layout=case.layout) where {T}
     a = T(half_width)
-    meets(k) = all(e -> e[1] < a && e[2] > -a, block_extent(T, forest, k))
     for ℓ in 1:levels
-        refine!(forest, [k for k in forest.leaves if level(k) < ℓ && meets(k)])
+        ks = [k for k in forest.leaves if level(k) < ℓ && box_meets(T, forest, layout, k, a)]
+        layout === nothing || foreach(k -> check_box_block(forest, k, a), ks)
+        refine!(forest, ks)
         balance!(forest)
     end
     return forest
+end
+
+# Whether leaf `k` meets the cube `[−a, a]³`: on a brick by its extent; on a layout only on
+# an affine patch, its logical extent mapped by `affine_map`.
+box_meets(::Type{T}, forest, ::Nothing, k, a) where {T} =
+    all(e -> e[1] < a && e[2] > -a, block_extent(T, forest, k))
+function box_meets(::Type{T}, forest, layout, k, a) where {T}
+    q = patch(forest, k)
+    TreeMultiPatch.affine_patch(layout, q) || return false
+    o, s = TreeMultiPatch.affine_map(layout, q)
+    ext = block_extent(T, forest, k)
+    return all(d -> T(o[d]) + T(s) * ext[d][1] < a && T(o[d]) + T(s) * ext[d][2] > -a, 1:3)
+end
+
+# Refuse a box that would refine a leaf on its patch's face: a face with no leaf across it
+# in the same patch, glued or outer.
+function check_box_block(forest::Forest{D}, k, a) where {D}
+    q = patch(forest, k)
+    for d in 1:D, σ in (-1, 1)
+        nbs = neighbor_keys(forest, k, ntuple(e -> e == d ? σ : 0, Val(D)))
+        (isempty(nbs) || any(nb -> patch(forest, nb) != q, nbs)) || continue
+        throw(ArgumentError(
+            "the box [−$a, $a]³ reaches leaf $k of patch $q, which lies on its patch's " *
+            "$(σ < 0 ? "low" : "high") face along dimension $d: TreeAMR keeps every block " *
+            "within reach of a glue at one level, so it would drop the flag or refuse the " *
+            "change, and the mesh would not be the one asked for; keep the box inside the " *
+            "cube's margin (CODE.md, \"Refinement on a ball\")"))
+    end
+    return nothing
 end

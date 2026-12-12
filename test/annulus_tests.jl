@@ -296,6 +296,63 @@ end
           collect(AN.MetricBoundaryAt(ks, 0.0)(Float64.(x3), (0, 0, 1)))
 end
 
+# The linear potential `A = ½ B₀ ẑ × x` of a uniform `Bᶻ = B₀`, `Φ̃ = 0`.
+struct ANLinearPotential{T}
+    B₀::T
+end
+@inline (q::ANLinearPotential{T})(x::SVector{3,T}, t) where {T} =
+    SVector(-q.B₀ * x[2] / 2, q.B₀ * x[1] / 2, zero(T)), zero(T)
+
+@testset "A potential's hook on a curved face writes the edge's circulation, so a linear potential's field is uniform there" begin
+    # Guards the potentials' hook at an outer face of a non-affine patch (`MappedBoundary`,
+    # fixed in step 29): on a curved patch the evolved `A_j` is the circulation along the
+    # edge's chord (`case_potential`), and the hook writes a ghost or wall edge the same
+    # way. It wrote the Cartesian component there until the magnetized star on a ball
+    # showed it (its dipole drifted 33% in the last cells under the sphere): the faces
+    # beside a circle then held fluxes the field did not have. The annulus's earlier tests
+    # all had a zero potential. A uniform state at rest in a uniform `Bᶻ` of the linear
+    # potential `½ B₀ ẑ × x`, which `A_1`, `A_2`, chart components, carry: a fixed point to
+    # rounding on any mesh ("The scheme on a mapped patch"), so one right-hand side
+    # leaves every cell, the walls' cells included, and every owned face's `𝔅` is the
+    # uniform field's. Measured: the cells' largest rate 4.8e−13 of the field's pressure,
+    # rounding through two differences over `h` (the curl, then the divergence), and every
+    # face's `𝔅` the field's to 1.9e−15 of `B₀`; with the Cartesian component at the walls
+    # 2.1e4 and 14.
+    B₀ = 0.5
+    s = AN.EntropyEOS.polytropic_entropy(MC_GAS, 1.0)
+    z = SVector(0.0, 0.0, 0.0)
+    case = MHDCase(Float64, Val(2); fields=MFUniform(1.0, z, s, z, SVector(0.0, 0.0, B₀)),
+                   potential=ANLinearPotential(B₀), eos=MC_GAS,
+                   AN.recovery_options(MC_GAS, 1e-9)..., model=IdealConductor(),
+                   periodic=false, static_potential=true,
+                   extents=((-2.0, 2.0), (-2.0, 2.0)), roots=(1, 1), layout=AN_RING)
+    p = an_problem(case, AN_RING)
+    u = exact_state(p, case, 0.0)
+    du = similar(u)
+    AN.mhd_rhs!(du, u, p, 0.0)
+    rate = maximum(abs, statearray(du, p.sets, 1)) / (B₀^2 / 2)
+    # Every owned face's `𝔅^d` against `𝐒_d · B₀ ẑ`, `B₀` times its area's `z` component
+    # (`𝔅` holds the densitized flux, `√γ = 1`).
+    AN.update_fields!(p, u, 0.0)
+    o, h, pa = Array(p.origins), Array(p.spacings), Array(p.patches)
+    N = p.f.U.forest.N
+    worst = 0.0
+    for b in eachindex(o), d in 1:3
+        fd = p.f.B[d]
+        for I in CartesianIndices(ntuple(e -> N + (e == d), 2))
+            n = Tuple(I)
+            S = AN.face_area(p.geometry, pa, o[b], h[b], n, Val(d), b)
+            𝔅 = fd.work[(n .+ fd.G)..., 1, b]
+            worst = max(worst, abs(𝔅 - B₀ * S[3]) / B₀)
+        end
+    end
+    @info "A linear potential's uniform field on the annulus, through both circles: the " *
+          "cells' largest rate $rate of the field's pressure, the faces' 𝔅 within $worst " *
+          "of B₀"
+    @test rate ≤ 1e-11
+    @test worst ≤ 1e-14
+end
+
 # The cells' total rate against the flux through the circles, after one right-hand side
 # of `p` at `u`: `Σ V hᴰ du` of the conserved variables `D, S_i, τ, DYₑ, Ds` (flat space,
 # no source), and `−Σ ±F̂ hᴰ⁻¹` over the outer faces, relative to the largest `|F̂| hᴰ⁻¹`

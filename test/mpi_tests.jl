@@ -57,6 +57,8 @@ function mpi_compare(files, mode)
         amr = only(filter(startswith("ballamr nsteps="), serial))
         @test !occursin("passes=0", amr) && !occursin("nregrids=0", amr)
         @test count(l -> occursin(r"^ball(amr)?( restarted)? sweeps=[1-9]", l), serial) == 3
+        # The blast on the seven-patch ball ran, its state unified (step 29).
+        @test any(startswith("seven nsteps="), serial)
     end
     # Every run's final state is unified (`mpi_workload.jl`'s `unified=`; "Every state is
     # unified" in `CODE.md`); the other groups' lines are the serial ones.
@@ -66,7 +68,7 @@ function mpi_compare(files, mode)
     # mesh, steps and counts bit for bit (the ball's `Nν` and `Nτ` too), and their sums to
     # rounding — `totals0` comes from the three-rank group's checkpoint, summed at three
     # ranks.
-    for n in 0:n_ranks, tag in (mode === :quick ? () : ("rotor", "ballamr"))
+    for n in 0:n_ranks, tag in (mode === :quick ? () : ("rotor", "ballamr", "seven"))
         lines = files[n]
         rest = [replace(l, "$tag restarted" => tag; count=1) for l in lines
                 if startswith(l, "$tag restarted") || startswith(l, "~$tag restarted")]
