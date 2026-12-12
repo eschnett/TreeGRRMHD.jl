@@ -111,6 +111,7 @@ Stated in full in `CODE.md`, "Requests still waiting":
 | — | TreeAMR 0.3.6: a set's variables as tensor components (its M24) | step 27a | landed (registered 2026-12-06; TreeIOHDF5 0.2.5 the first to admit it) |
 | AMR-16 | chart components across a group of sets and glues, on M24 | step 28 on, and P3's ball since TreeAMR 0.3.5 | landed, TreeAMR 0.3.9 (its M25, registered 2026-12-11; TreeIOHDF5 0.2.9 the first to save a chart set) |
 | AMR-22 | a group's members' hooks in `regrid!` (found in step 28) | step 29 (P5), a ball refined | landed, TreeAMR 0.3.10 (registered 2026-12-12; TreeIOHDF5 0.2.10 the first to admit it); `regrid_pairs` hands `A`'s group |
+| AMR-23 | a group of sets in the several-set initial adaptation (found in step 29) | an adaptive `evolve!` on a layout | wanted; `evolve!` refuses `maxlevel > 0` on a layout, naming it; a static mesh and a script's regrid refine a ball |
 | MP-1 | a kinked layout in 2D, `FivePatchDisk` | step 28 | wanted; workaround: the disk in `test/helpers/`, marked MP-1 |
 | AMR-18 | bounded interpolation across a glue | step 28 measures without it | wanted |
 | GH-11 | the coupling on a ball | step 30 | waiting |
@@ -357,6 +358,19 @@ ball". Waits: AMR-16.
 Accept: rung P5 as `CODE.md` states it, over one, two and three ranks, from
 a checkpoint, and on a device against the host. Stored against recomputed
 geometry measured, which decides that **(open)**.
+
+*State (2026-12-12, branch `claude/step-29-balls`):* built and measured on the laptop;
+`CODE.md`'s ladder has the numbers, `HISTORY.md` ("Multi-patch domains") the record.
+`evolve!` takes a static mesh, checkpoints and restarts on a layout; an adaptive run
+there waits for AMR-23 (found here: TreeAMR's several-set initial adaptation takes no
+group), refused naming it, while a static mesh and a script's regrid refine a ball's cube.
+The blast, the Cowling star and the magnetized star on the seven-patch ball are the
+brick's where they should be; the magnetized star found the potentials' hook at a curved
+outer face writing the Cartesian `A_d` (fixed, guarded on the annulus), and the device run
+found the light speed's kernel refused by Metal (fixed). The ball runs over one, two and
+three ranks and from a checkpoint bit for bit, and on Metal as on the host. The geometry
+stays recomputed **(proposed)**: about 8% of a ball's step. Not run: the cluster gate and
+full tier (Trillium, Symmetry, CUDA), which wait for Erik.
 
 ## Step 30 — The coupled star on a ball (P6)
 

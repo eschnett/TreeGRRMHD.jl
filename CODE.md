@@ -62,8 +62,10 @@ with a workaround; EntropyEOS's fixed-entropy inversion) are under
 patches, TreeGH's ball, is designed with every set on every patch and is
 being built by `PLAN.md` ([Multi-patch domains](#multi-patch-domains)); its
 first rungs are built ([Every patch: the ladder](#every-patch-the-ladder)):
-the geometry provider (P0), the whole scheme on one mapped patch (P1), and the
-annulus, its glue and its curved outer faces (P2). The
+the geometry provider (P0), the whole scheme on one mapped patch (P1), the
+annulus, its glue and its curved outer faces (P2), the cube of the seven-patch
+ball against the brick (P3), a kinked glue in 2D (P4), and whole cases on the
+seven-patch ball, over ranks, from a checkpoint and on a device (P5). The
 numbers
 below about the scheme are measured where they say so and unmeasured
 otherwise.*
@@ -461,7 +463,16 @@ their record: [HISTORY.md, "TreeAMR"](HISTORY.md#treeamr)):
   potentials with their outer condition before the transfer.
 
 Waiting, for [multi-patch domains](#multi-patch-domains): AMR-17 to AMR-19
-improve on what AMR-16 gave.
+improve on what AMR-16 gave, and AMR-23 extends AMR-22's group to the initial
+adaptation.
+
+- **AMR-23 (wanted, multi-patch) A group in the several-set initial
+  adaptation.** `evolve!`'s adaptive run adapts every set to the case's data
+  through TreeAMR's several-set `adapt_to_initial_data!`, which takes
+  `FieldSet` elements only, and on a ball `A`'s members are refused one by
+  one across a glue that exchanges two axes (step 29). Until it lands an
+  adaptive run on a layout is refused; a static mesh and a script's regrid
+  are not ([AMR-23](#amr-23--a-group-in-the-several-set-initial-adaptation-wanted)).
 
 - **AMR-17 (later, multi-patch) Chart components beyond a kinked glue.**
   Beyond a kinked glue `A_d`'s ghosts are read by the gauge only, and this
@@ -975,6 +986,50 @@ waves across the ring.
 **Workaround:** none. A static potential's absolute hook takes the patch today,
 and since P2 (step 26) a case on a layout with an outer face either declares its
 potential static or is refused at its first fill, naming AMR-21.
+
+#### AMR-23 — A group in the several-set initial adaptation (wanted)
+
+**Why.** Step 29 found it (rung P5). `evolve!` with `maxlevel > 0` adapts the
+mesh to the case's data before it writes the initial state (`adapt_case!`), every
+set of the problem in one cycle of TreeAMR's several-set
+`adapt_to_initial_data!(pairs; initial, flags, …)`, each element `fs =>
+operators` or `fs => (operators, hook)` with a `FieldSet`. On a forest of patches
+whose glue exchanges two axes — every ball — `A`'s members are a chart group
+(AMR-16), and a member alone is refused there (`ArgumentError: face (2, 2, 1) is
+glued to face (4, 1, 1) with axis 2 of patch 2 onto axis 1 of patch 4, and this set
+is vertex-centered along the one and cell-centered along the other …`); the group
+itself is refused as an element (`the several-set form takes fs => …`). The one-set
+form takes a group (`adapt_to_initial_data!(group, operators; initial, …)`), and
+`regrid!` takes one with its members' hooks since AMR-22, so the cycle has
+everything but the element.
+
+**API.** In `adapt_to_initial_data!(pairs::Tuple; initial, flag, flags, buffer,
+maxpasses, boundary, atlas)` an element `group::SetGroup => operators` or `group
+=> (operators, hooks)`, `hooks` one per member as `regrid!` takes them, with its
+`initial` entry a tuple of one callback per member (`WithPatch` among the forms,
+as `fill_by_coordinates!` takes it); the returned schedules hold the group's
+tuple in its place.
+
+**Semantics.** The group is filled with its callbacks, member by member, and its
+ghosts as `fill_ghosts!(group, schedules; boundary = hooks)` fills them (its schedules
+`GhostSchedule(group, operators; atlas)`), and regridded with the other elements in
+one `regrid!` per pass, as an element `group => (schedules, hooks)` is; a forest
+without a kinked glue gives each member what the member alone would get, bit for bit.
+
+**Upstream acceptance.** On the seven-patch ball an edge group beside a cell set,
+adapted to data that fires in the cube's interior: the converged mesh and every
+member's data the one-set group form's and the cell set's alone, bit for bit; on a
+brick the group element bit for bit its members as elements.
+
+**Downstream check.** `test/prerequisite_tests.jl`'s testset "AMR-23" adapts `A`'s
+group on the ball and logs `waiting: AMR-23` while TreeAMR refuses it. When it lands,
+`adapt_case!` hands `A`'s group with its hooks and maps the initial data's positions
+through the atlas (`WithPatch`), `evolve!` lifts its refusal of `maxlevel > 0` on a
+layout, and `test/ball_tests.jl` gains an adaptive blast on a ball whose cube refines.
+
+**Workaround:** none: an adaptive run on a layout is refused, naming AMR-23. A
+static mesh (`refine`, `tov_boxes!` with its layout) and a script's regrid
+(`regrid_state!`, the coupled script's) refine a ball's cube today.
 
 #### EOS-3 — Public fixed-entropy inversion and entropy from energy (wanted)
 
@@ -6035,8 +6090,9 @@ the geometry provider and the `layout` keyword, is built, rung P1, the whole
 scheme on a mapped patch, its cells (step 24) and its fields (step 25), rung
 P2, the annulus with its glue and its outer faces (step 26), rung P3, the
 cube of the seven-patch ball against the brick (step 27, and again on AMR-16's
-groups in step 28), and rung P4, a kinked glue in 2D on the five-patch disk
-(step 28).
+groups in step 28), rung P4, a kinked glue in 2D on the five-patch disk
+(step 28), and rung P5, the balls: a blast and two stars on the seven-patch
+ball, a refined cube, over ranks, from a checkpoint and on a device (step 29).
 
 ### On a forest of patches
 
@@ -6057,9 +6113,12 @@ groups in step 28), and rung P4, a kinked glue in 2D on the five-patch disk
 - **A case on a layout** **(proposed)**: `evolve!` builds the layout's
   forest (`layout_forest`); the case's `roots` and `extents` do not make the
   mesh (the extents still set `default_ξ`), and `periodic = true` says only
-  that the case has no Dirichlet hooks. Until rung P5 such a run is
-  unrefined and without checkpoints, and `evolve!` refuses `refine`,
-  `maxlevel > 0`, `checkpoint` and `restart` with a layout, saying why.
+  that the case has no Dirichlet hooks. Since rung P5 (step 29) such a run
+  takes a static mesh (`refine`, the affine patches only), checkpoints and
+  restarts; `evolve!` refuses `maxlevel > 0` with a layout, naming AMR-23,
+  since its initial adaptation cannot take `A`'s chart group **(proposed**,
+  step 29, rather than a cycle of this package's own around TreeAMR's
+  `regrid!`).
 - **Coordinates.** TreeAMR's coordinates on a forest of patches are
   logical: a root is the unit cube. The cube's map is affine, `x = o + s ξ`
   (`affine_map(layout, 1)`, `s = 2Lc/n`), and on it the problem's per-block
@@ -6091,9 +6150,12 @@ groups in step 28), and rung P4, a kinked glue in 2D on the five-patch disk
   times, are the remedy, and the first run on a ball measures what the
   split loses without them.
 - **Checkpoints** hold the forest of patches (TreeAMR's `patch_keywords`,
-  through TreeIOHDF5) and the layout in the recipe; a restart rebuilds the
-  layout in the script, and `check_layout` refuses a forest that is not
-  its own.
+  through TreeIOHDF5) and the layout in the recipe, by value (its `repr`, the
+  type and every parameter) **(proposed**, step 29); a restart builds its sets
+  on the case's layout, a restart on another layout is refused by the recipe,
+  and `check_layout` refuses a forest that is not its own. *Built* (step 29):
+  a run on the seven-patch ball restarts bit for bit, at one rank count and
+  at another.
 - **A coupled run is `D = 3`**, as every coupled run is. The scheme also
   runs in `D = 2`, for its tests.
 
@@ -6162,12 +6224,24 @@ cube; a graded or finer shell shrinks it.
   local block of the forest, `Keep` outside the affine patches, so that the
   script combines them with TreeGH's by `refine_wins` as it does today.
   TreeGH's flags already keep the shells and the cube's blocks within one
-  block of its faces.
+  block of its faces, and TreeAMR drops the flags of every block within
+  reach of a glue. *Built* (step 29, `affine_flags`).
 - **A case's static boxes lie inside that margin.** `tov_boxes!` and its
   kind take the layout, place their boxes in physical coordinates, and
   refuse one that reaches a block on the cube's faces, saying why: TreeAMR
   would drop the flag or refuse the change, and the mesh would not be the
-  one asked for.
+  one asked for. *Built* (step 29): on `SevenPatchBall(16, 40, (4, 2))`
+  (radial cells of 1 over a face's centre, the shells' ghosts reaching 3
+  into the cube) a box of half-width 8 refines the cube's inner `2³` roots;
+  the default box of the star (`5R̄/4`) reaches the face blocks and is
+  refused.
+- **A regrid on a ball** (the coupled script's, `regrid_state!`) moves every
+  set with `A` as its chart group and each member's hook (AMR-22). *Built*
+  (step 29): on `SevenPatchBall(1, 3, (4, 2))` the cube's inner `2³` roots
+  refine, and the refined blocks are the refined brick's, state and `du`, bit
+  for bit; on `SevenPatchBall(1, 4, (4, 1))` TreeAMR drops their flags, the
+  shells' ghosts reaching them. `evolve!`'s adaptive run, whose initial
+  adaptation is TreeAMR's several-set form, waits for AMR-23.
 - **The face level is TreeGH's choice.** It sets the cube's spacing at its
   faces and the shells' spacing along a sphere of radius `r`, about `(π/2)
   r/(n N 2^ℓ)`, with the radial spacing free (`m`, `m′`, the grading): the
@@ -6248,8 +6322,16 @@ fluxes kept, the only rule TreeAMR's stage A has, and the gauge without a
 dissipation of its own ("Conservation across a glue", [Known
 risks](#known-risks)).
 
-Open: the measurements under [Open questions](#open-questions): stored or
-recomputed geometry, width 4 across a glue, `Mv` beyond the sphere.
+Proposed by step 29 (rung P5), each marked where it is stated: an adaptive
+`evolve!` on a layout refused until AMR-23, rather than an initial adaptation
+of this package's own around `regrid!` ("On a forest of patches"); the layout
+in a checkpoint's recipe by value (the same); a potential's hook on a curved
+patch handed its patches' spacings by the problem, rather than a request that
+TreeAMR hand a hook its block's spacing ("The outer boundary"); and
+the geometry recomputed where a kernel asks, not stored ("The mapped patch").
+
+Open: the measurements under [Open questions](#open-questions): width 4 across
+a glue, `Mv` beyond the sphere.
 
 ## Multi-patch: every patch
 
@@ -6268,8 +6350,8 @@ which landed in TreeAMR 0.3.9, AMR-22 (from P5), which landed in 0.3.10, and GH-
 waiting](#requests-still-waiting)).
 Rungs P0–P2 need nothing upstream. P0 is built (step 23), P1 (steps 24 and 25:
 the cells, then the fields), P2, the annulus (step 26), P3, the cube is the
-brick (step 27, made again on AMR-16's groups in step 28), and P4, a kinked glue
-in 2D (step 28).
+brick (step 27, made again on AMR-16's groups in step 28), P4, a kinked glue
+in 2D (step 28), and P5, the balls (step 29).
 
 ### Points and mesh elements
 
@@ -6448,12 +6530,16 @@ vertices, each time one of its two cells takes a flux — and stores nothing,
 as `Analytic` metrics do ("Metric providers"). The other way is to compute
 them once after each regrid and keep them in field sets, some twenty
 numbers a cell (three areas and three chords, each a vector, and a volume).
-Which is faster is **(open)**: a measurement and not a choice of design, as
-it was for the analytic metric. Recomputed, a 3D right-hand side on a
-non-affine patch took 1.7 times the brick's on the laptop with no field and 2.9
-times with one, most of the difference the electromotive force's stencil of
-faces (a smoke measurement on the wavy box, [HISTORY.md, "Multi-patch
-domains"](HISTORY.md#multi-patch-domains)); P5 measures it on the balls.
+**Recomputed** **(proposed**, step 29, by measurement, as the analytic metric's
+question was decided): on the seven-patch ball (`bin/geometry_cost.jl`, P3's ball
+and case, one thread on the laptop) a shell cell's right-hand side costs 1.71 times a
+cube cell's, and of the ball's right-hand side 17.9% of the profiler's samples lie in
+the geometry's queries and the maps (24.8% of a shell's), its right-hand sides 44% of
+its step: storing could save at most about 8% of a step, less the loads that replace
+the queries, at the price of twenty numbers a cell in memory, on a device too, rebuilt
+at every regrid. A ball's map costs 4 ns a point. On the wavy box, whose map is three
+sines a point, a 3D right-hand side took 1.7 times the brick's with no field and 2.9
+times with one ([HISTORY.md, "Multi-patch domains"](HISTORY.md#multi-patch-domains)).
 
 **What a layout's forest runs on.** Any face a layout does not glue is an
 **outer face** (step 26, P2; until then refused): `outer_faces` on a forest of
@@ -6788,7 +6874,16 @@ beyond a curved face is TreeAMR's logical position on the block's own patch,
 past the wall, where the patch's map continues (TreeMultiPatch defines every map
 past its box; on the annulus `r = r₀ + r′ ξ₂` below `r₀` while `r > 0`); the hook
 maps it there and calls the case. A prescribed wall's rate is the case's at the
-wall's physical position through the geometry provider. The vertex metric's
+wall's physical position through the geometry provider. A potential's ghost or wall
+edge on a curved patch is the edge's circulation, as the evolved `A_d` is there: the
+case's potential at the midpoint of the straight edge between the mapped vertices,
+contracted with the chord (`MappedPotentialAt`, from the logical spacing of the patch's
+leaves, which the problem hands the hook, `patch_spacings`; step 29) **(proposed)**: the
+Cartesian component there would hand the faces beside the wall fluxes the field does not
+have (14 `B₀` off for a uniform field on the annulus, 33% of the magnetized star's dipole
+in the last cells under the ball's sphere; HISTORY.md). A prescribed wall's rate is the
+Cartesian component's, zero for the static potentials a layout admits until AMR-21. The
+vertex metric's
 `boundary` provider is called at the mapped position too (`metric_boundary`).
 On an open affine patch all of it is the brick's bit for bit (a test).
 
@@ -6899,6 +6994,13 @@ each mirror and turn does; no set declares a `parity`, `rotation` or
   is uploaded with `outer_faces`. Nothing else is new.
 - **Checkpoints** are those of [On a forest of
   patches](#on-a-forest-of-patches): every set on every block.
+- *Built* (step 29, rung P5): the blast on the seven-patch ball over one, two
+  and three ranks is the serial run bit for bit (`test/mpi_workload.jl`), and
+  restarted at each from the three-rank checkpoint the uninterrupted run; on a
+  device against the host (`test/device_tests.jl`, in its gate tier: measured on
+  Metal at `Float32`; on CUDA it is the gate's GPU job's, and over two devices
+  `jobs/device-mpi.toml`'s). A potential's hook carries the patches' spacings,
+  a tuple of one number a patch (`patch_spacings`), into its kernel.
 
 ### Every patch: what it costs
 
@@ -7068,7 +7170,37 @@ an **(open)** above.
   shells' corners; the Cowling star in the cube with its atmosphere at
   rest in the shells; the magnetized star, its dipole reaching into the
   shells, against the brick's at the same `h`; over one, two and three
-  ranks, from a checkpoint, and on a device against the host.
+  ranks, from a checkpoint, and on a device against the host. *(Done, step
+  29.)* The spherical blast (Komissarov's weak-field explosion at half its
+  size) on `SevenPatchBall(1, 3, (2, 1))` at the cube's `h = 1/8`, against the
+  brick `[−2, 2]³` at that `h`, MC, to `t = 1`: the dense shell's peak along the
+  six axes, the cube's edges and its eight corners (through one, two and three
+  shells) at the brick's radius and within 0.9% of its height, the ball's
+  mirrors kept to rounding (and `y ↔ z`, which its ties do not keep, to
+  1.1e−8), every state unified, `∇·𝔅` 3.0e−16, its entropy
+  floored 14048 times in the shells' first layer beside the cube (80 on the
+  brick; [Known risks](#known-risks), AMR-18). The Cowling star on
+  `SevenPatchBall(16, 40, (4, 1))`, the cube `[−16, 16]³` at `h = 1`, to `t =
+  4M`: `ρ_c` −3.32930% against the brick's −3.32931%, the rest mass the reset's
+  injection to 1.4e−15 of it, every shell cell exactly at rest. The magnetized
+  star there to `t = 2M`: the drift inside 1.68378e−2 against the brick's
+  1.68382e−2, between the surface and the cube's faces 1.08e−2 (1.07e−2), in
+  the shells 3.0e−3 falling to 6.7e−4 at the sphere and converging at 1.7–2.3,
+  `∇·𝔅` 9.7e−17, `E·B` inside the brick's times the ratio of their steps (the
+  tableau's offset); the dipole at the sphere is the potentials' hook's at a
+  curved face ("The outer boundary"). A regrid refines the cube's inner
+  `2³` roots on `SevenPatchBall(1, 3, (4, 2))`, its 64 refined blocks the
+  refined brick's state and `du` bit for bit. Over one, two and three ranks the
+  blast is the serial run bit for bit, and restarted from the three-rank
+  checkpoint the uninterrupted run; a ball restarts from its checkpoint bit for
+  bit; on Metal at `Float32` it takes the host's steps, `Δt` and resets, its densest
+  cell the host's to 2e−7. A gauge pulse through a corner of
+  the cube stays bounded without dissipation ([Known risks](#known-risks)).
+  Stored against recomputed geometry, measured on the ball: the queries are 18% of
+  its right-hand side and about 8% of its step, so they stay recomputed **(proposed**;
+  "The mapped patch"). An adaptive `evolve!` on
+  a layout waits for AMR-23. `test/ball_tests.jl`, `test/helpers/balls.jl`;
+  the measurements in [HISTORY.md, "Multi-patch domains"](HISTORY.md#multi-patch-domains).
 - **P6, the coupled star on a ball.** Rung 5's star at the centre of the
   cube: the constraints at `t = 0` and the modes are the brick's at the
   same `h`; the constraints inside and outside the star to 1000 M against
@@ -7199,6 +7331,10 @@ it names has the reasons.
   the atlas on the ghost's patch; a layout's forest with such a face and no hooks is
   refused. A potential that moves has no hook on a layout until AMR-21 (refused at the
   first fill), so a case there declares its potential static ("The outer boundary").
+  A potential's hook on a curved patch writes an edge's circulation, which needs the
+  logical spacing of the patch's leaves: the problem hands it (`patch_spacings`), so a
+  hook taken from `case_boundary` alone fills `Φ̃` but refuses `A_d` ("The outer
+  boundary").
 - **An adapter is a snapshot of its producer's prepared state.** The
   `(ρ, S_i, S_ij)` that TreeGH's RHS and ADM monitor read, and the metric
   this package's recovery, RHS and stage solve read, come from a `prepare!`
@@ -7407,6 +7543,18 @@ suite"](HISTORY.md#the-test-suite). The coupled suite shares two helpers,
   second order (gate); a gauge
   pulse through a corner without dissipation, and the rotor and the explosion
   about a corner (full).
+- `test/ball_tests.jl` (step 29, rung P5): on the seven-patch ball, the flags and
+  the static boxes that keep refinement in the cube and the refusal of an adaptive
+  run (AMR-23) (quick); a regrid that refines the cube's interior, its refined
+  blocks the refined brick's bit for bit, the spherical blast through the cube's
+  faces, edges and corners against the brick, the Cowling star with its atmosphere
+  at rest in the shells and the magnetized star with its dipole to the sphere, both
+  against the brick at `h = 1` (gate); the dipole's drift in the shells converging,
+  and a gauge pulse through a corner of the cube without dissipation (full). Its
+  cases and readings are `test/helpers/balls.jl`'s, which `checkpoint_tests.jl` (a
+  ball restarted, quick) and `device_tests.jl` (the blast on a device) share; the
+  MPI workload writes the blast again in its own terms. `annulus_tests.jl` holds the
+  potentials' hook on a curved face (quick).
 - `test/unified_tests.jl`: every state unified after every step, the
   prescribed walls following their hook, a regrid's state the fill's, each
   against the right-hand side without the rule ([Every state is
@@ -9775,8 +9923,6 @@ One is open, in the [Neutrinos](#neutrinos) section:
 - **A moving centre** for M0's closure, for when a binary is built.
 
 And these, in [Multi-patch domains](#multi-patch-domains):
-- **Stored or evaluated geometry**: the areas and chords from the map in
-  every kernel, or kept in sets ("The mapped patch").
 - **Width 4 for the cells' ghosts across a glue**, once it can be bounded
   (AMR-18; "Across a glue").
 - **`Mv` beyond the outer sphere** for sampled data: a cubic
@@ -9818,8 +9964,10 @@ short is under [Known risks](#known-risks), and what is not built under
   choice of gauge, so `Φ̃` can take the dissipation it needs with no effect
   on the fields. Rung P4 measured none needed in 2D: a pulse through a
   corner of the five-patch disk stays bounded with `ξ = 0` to `t = 100`
-  (5300 steps at `N = 8`); the balls' corners of three and four patches are
-  rung P5's.
+  (5300 steps at `N = 8`), and P5 none in 3D: a pulse through a corner of the
+  seven-patch ball's cube, where it and three shells meet, stays between 0.05
+  and 0.30 of its height to `t = 12` (948 steps), `A` a gradient but for
+  `1.9·10⁻⁸` of `max|A|/h` that the glues' mean of a point's copies leaves.
 - Distributed runs are tested at test size only (three ranks of two
   threads on one machine; two H200s by `jobs/device-mpi.toml`); no study has
   run on more than one node, the coupled run has not run on a device, and
@@ -9923,4 +10071,8 @@ short is under [Known risks](#known-risks), and what is not built under
   the cylindrical explosion's front (the reset writes them; minmod, GRaM-X's
   choice there, writes none), and MP5 is unstable above `cfl = 1/5`. A
   strong blast into a light medium is where the reconstruction's
-  overshoots reach the recovery.
+  overshoots reach the recovery. On the seven-patch ball the spherical blast
+  floors far more cells under MC than on the brick, 14048 against 80 to `t =
+  1`, all in the shells' first layer beside the cube, where the cells' ghosts
+  are the glue's unbounded interpolation (AMR-18); its density is the brick's
+  to 0.9% (P5).
