@@ -130,7 +130,8 @@ ci/gate.sh submit --site trillium --gpu-site symmetry
 ci/gate.sh collect --site trillium --gpu-site symmetry --post <sha>
 ```
 
-The full tier is `jobs/full.toml` (a Trillium node, two hours; before a
+The full tier is `jobs/full.toml` (a Trillium node, two hours, or on Symmetry
+a node of `amddebugq` a run, each submitted with `--run`; before a
 milestone's pull request is merged, before a breaking release, and weekly),
 and the device tests' full tier `jobs/device-tests.toml` (one H200) and
 `jobs/device-mpi.toml` (two). Every cluster job is a

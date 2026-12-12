@@ -2443,6 +2443,52 @@ step 27); then the ball's problem builds again, P3's claims are made again
 builds a schedule on a ball. The annulus (rung P2) does not need it: its
 glue is the identity.
 
+**2026-12-12, AMR-22 landed (step 28).** TreeAMR 0.3.10 (TreeAMR's PR 81, released with
+TreeIOHDF5 0.2.10, the first to admit it) delivered AMR-22 as asked, for a pair as for a group:
+`regrid!(forest, group => (schedules, hooks); …)` fills the group before its transfers as
+`fill_ghosts!(group, schedules; boundary = hooks)` does, `hooks` one hook for every member or
+a tuple of one per member, a member's `nothing` taking the call's `boundary`; it refuses
+`group => (nothing, hooks)`, a hooks tuple of the wrong length and a tuple as the call's
+`boundary`. `regrid_pairs` then handed `A`'s group with its members' schedules and hooks
+(`grouped`) in place of the members alone: the adaptive rotor (`N = 8`, `maxlevel = 1`, to
+`t = 1/10`, 32 steps and 3 regrids to 64 blocks) is the members' run bit for bit.
+`[compat]` became `TreeAMR = "0.3.10"` (TreeIOHDF5 0.2.10 follows, 0.2.9 admitting
+TreeAMR only to 0.3.9); the probe was retired. A layout still refuses refinement until
+rung P5. The request as it stood:
+
+*AMR-22 — A group's members' hooks in `regrid!` (wanted).*
+
+**Why.** Step 28 found it. Every fill applies the complete outer boundary
+condition ("Sharp edges"): `regrid!` fills each set before its transfer with
+the set's own hook, `fs => (schedule, hook)`, so that a prolongation beside
+an outer face reads the condition's ghosts. TreeAMR 0.3.9 takes a
+`SetGroup` as `group => schedules`, one schedule per member, and fills the
+group before its transfers with the call's single `boundary` alone. `A`'s
+chart members each have their own hook (the potentials' Dirichlet data, the
+prescribed walls), so a group's regrid would fill them without it. A brick
+regrids `A`'s members as sets alone, which TreeAMR allows there (a member's
+schedule refuses a fill alone only where the group has a stage A, at a
+kinked glue); a layout does not regrid until rung P5, whose balls refine the
+cube and need the group form, their sphere an outer face.
+
+**API.** `regrid!(forest, group => (schedules, hooks); …)`, `hooks` a tuple of
+one hook per member (or one for all), as `fill_ghosts!(group, schedules;
+boundary = hooks)` takes them.
+
+**Semantics.** The group's fill before its transfers is `fill_ghosts!(group,
+schedules; boundary = hooks)`; everything else as `group => schedules`.
+
+**Upstream acceptance.** A group of two edge sets with different Dirichlet
+hooks on a brick with an outer face, regridded as a group with its hooks
+and member by member with theirs: every stored point equal to the bit.
+
+**Downstream check.** `test/prerequisite_tests.jl` probes the form (refused,
+`waiting: AMR-22`); then `regrid_pairs` hands `A`'s group with its members'
+hooks, and rung P5 refines a ball.
+
+**Workaround:** on a brick, `A`'s members regridded alone with their hooks
+(`regrid_pairs`); none on a layout, which refuses refinement until P5.
+
 ### TreeGeneralizedHarmonic
 
 **Undated.** GH-4's verbs were `gh_*` names, and "the coupled driver lives
@@ -7413,6 +7459,16 @@ Measured on the laptop (Apple M3 Pro, Julia 1.13.5, TreeAMR 0.3.9):
   in 380 s. With the vortex's testset, the gate on eb07816 passed: on Trillium 340 s
   bounds-checked, 222 s on four threads, 236 s for the MPI comparison; on an H200 339 s at
   `Float64` and 316 s at `Float32`.
+- **The full tier** on 2e6234b ran on Symmetry, at Erik's word that `amddebugq` had free
+  nodes while Trillium's `compute` held the job for priority (its start estimated ten hours
+  out): `jobs/full.toml` gained a Symmetry site, its three runs submitted as a job each,
+  since together they ask for 108 cores and a node there has 64. All passed at Julia 1.13
+  (TreeAMR 0.3.10, which 2e6234b's compat admits): bounds-checked at one thread 1742 s,
+  four threads 1299 s, the MPI comparison 620 s. The device full tier on an H200 passed 476
+  of 476 in 46m27s. Its first run that day (59m36s, the same count) had run under Julia
+  1.14.0-beta2, Symmetry's juliaup default since 2026-12, because `jobs/device-tests.toml`
+  named no Julia where the gate's spec names 1.13; both specs now name the floor at
+  Symmetry.
 
 ## Validation ladder
 

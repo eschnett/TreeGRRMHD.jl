@@ -20,8 +20,11 @@
 # read it run (`test/helpers/tables.jl`); a site's `vars` replace the top level's, so each
 # repeats them.
 #
-# The cores are shared out for a node of 192 (Trillium), as in the gate; Symmetry's nodes
-# have 64, a third of what this asks for, so the spec names no Symmetry site.
+# The cores are shared out for a node of 192 (Trillium), as in the gate. Symmetry's nodes
+# have 64, a third of what the three runs ask for together, but each run alone fits one:
+# there each is submitted as a job of its own (`simlaunch submit … --site symmetry --run
+# bounds`, then `threads` and `mpi`), each on a node of `amddebugq`, whose hour it must fit
+# (on 2e6234b: 1742, 1299 and 620 s).
 name = "full"
 description = "TreeGRRMHD's full tier: bounds-checked, on threads, and under the site's MPI"
 env = "test"
@@ -42,6 +45,14 @@ time = "2:00:00"
 vars = { TREEGRRMHD_TEST_TIER = "full", TREE_TEST_VERBOSE = "1", HYDRA_BOOTSTRAP = "fork",
          HYDRA_LAUNCHER = "fork", MPIR_CVAR_CH4_SHM_POSIX_RELEASE_GATHER_ENABLE = "0",
          ENTROPYEOS_TABLE_DIR = "/scratch/eschnett/claude/EOS" }
+
+[site.symmetry]                     # one run a node, 64 cores; amddebugq, by the profile's rule
+julia = "1.13"                      # the project's floor: Symmetry's own Julia is 1.14 since
+                                    # 2026-12; an Alliance site's recipe names its own
+time = "1:00:00"
+vars = { TREEGRRMHD_TEST_TIER = "full", TREE_TEST_VERBOSE = "1", HYDRA_BOOTSTRAP = "fork",
+         HYDRA_LAUNCHER = "fork", MPIR_CVAR_CH4_SHM_POSIX_RELEASE_GATHER_ENABLE = "0",
+         ENTROPYEOS_TABLE_DIR = "/mnt/beegfs/eschnetter/EOS" }
 
 [[run]]
 label = "bounds"

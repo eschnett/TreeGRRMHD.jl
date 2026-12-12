@@ -110,7 +110,7 @@ Stated in full in `CODE.md`, "Requests still waiting":
 | — | TreeMultiPatch in General (its plan's M3) | nothing | waiting; by URL in `[sources]` until then |
 | — | TreeAMR 0.3.6: a set's variables as tensor components (its M24) | step 27a | landed (registered 2026-12-06; TreeIOHDF5 0.2.5 the first to admit it) |
 | AMR-16 | chart components across a group of sets and glues, on M24 | step 28 on, and P3's ball since TreeAMR 0.3.5 | landed, TreeAMR 0.3.9 (its M25, registered 2026-12-11; TreeIOHDF5 0.2.9 the first to save a chart set) |
-| AMR-22 | a group's members' hooks in `regrid!` (found in step 28) | step 29 (P5), a ball refined | wanted; a brick regrids `A`'s members alone |
+| AMR-22 | a group's members' hooks in `regrid!` (found in step 28) | step 29 (P5), a ball refined | landed, TreeAMR 0.3.10 (registered 2026-12-12; TreeIOHDF5 0.2.10 the first to admit it); `regrid_pairs` hands `A`'s group |
 | MP-1 | a kinked layout in 2D, `FivePatchDisk` | step 28 | wanted; workaround: the disk in `test/helpers/`, marked MP-1 |
 | AMR-18 | bounded interpolation across a glue | step 28 measures without it | wanted |
 | GH-11 | the coupling on a ball | step 30 | waiting |
@@ -336,14 +336,18 @@ claims made again under TreeAMR 0.3.9; P4 on the five-patch disk
 ladder records: the order, the budget, the gauge pulse, the charge, the rotor
 and the explosion, and the vortex about a corner, once its entropy was kept
 inside the gas's box. The mean of the two fluxes is the only rule TreeAMR's
-stage A has, so the lowest patch's was not measured against it. The local
+stage A has, so the lowest patch's was not measured against it. AMR-22 landed
+in TreeAMR 0.3.10 (2026-12-12): `regrid_pairs` hands `A`'s group with its
+members' hooks, bit for bit the members' regrid on the brick, so step 29 finds
+the regrid it needs. The local
 run, Metal's device tests and the clean-checkout check pass; the gate passed
 on 5ba5f85 (Trillium: bounds 391 s, threads 253 s, MPI 237 s; an H200: `Float64`
 625 s, `Float32` 607 s, over their ten minutes, so the ball's device testset
 moved to the full tier, after which the GPU half passed on 49be245 in 409 s and
 380 s); with the vortex, the gate passed on eb07816 (bounds 340 s, threads 222 s,
-MPI 236 s; `Float64` 339 s, `Float32` 316 s). The suite three ways on Symmetry is
-still to run.
+MPI 236 s; `Float64` 339 s, `Float32` 316 s). The full tier passed on 2e6234b on
+Symmetry at Julia 1.13, each run on a node of `amddebugq` (bounds-checked 1742 s, four
+threads 1299 s, MPI 620 s), and the device full tier on an H200 (476 of 476, 46m27s).
 
 ## Step 29 — The balls (P5)
 

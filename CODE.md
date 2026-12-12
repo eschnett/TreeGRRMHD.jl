@@ -381,15 +381,16 @@ This is a **physics package** in TreeAMR's sense (its `CODE.md`,
 "Companion interface"): it uses TreeAMR's exports and its `public`
 communicator verbs, with one exception — `tov_boxes!` reads `Forest`'s
 field `leaves` —, and bounds TreeAMR from below within a minor series,
-`TreeAMR = "0.3.9"`: 0.3 is the release of closed blocks (M22), 0.3.3 the
+`TreeAMR = "0.3.10"`: 0.3 is the release of closed blocks (M22), 0.3.3 the
 first with `isunified` and `unified_deviation`, which check that every
 stored state is unified ([Every state is unified](#every-state-is-unified)),
 0.3.6 the first whose field sets take their variables as tensor
 components (M24), as every Cartesian set of this package declares them
 ([Every patch: symmetric balls](#every-patch-symmetric-balls)), and 0.3.9 the
 first with a patch's chart basis and groups of sets (M25, AMR-16), as the
-staggered sets declare theirs. Beside it `[compat]` takes TreeIOHDF5 0.2.9
-or later, the first to save a chart set. The prerequisite tests check the
+staggered sets declare theirs, and 0.3.10 the first to regrid a group with its
+members' own hooks (AMR-22). Beside it `[compat]` takes TreeIOHDF5 0.2.9 or later,
+the first to save a chart set (0.2.10 the first to admit TreeAMR 0.3.10). The prerequisite tests check the
 names it calls against the exports and the public names, and `src/device.jl` uploads its own metadata with
 `KernelAbstractions.allocate` rather than reaching for TreeAMR's internal
 `todevice`.
@@ -424,13 +425,18 @@ their record: [HISTORY.md, "TreeAMR"](HISTORY.md#treeamr)):
   `rotation` and `halfturn` `nothing`; a group's members share the forest, the element type,
   the backend and the `glue`, hold as many variables, and each component once. A member's
   schedule fills and unifies with its group only where the group has a stage A (a kinked
-  glue); on a brick and across a glue that copies, a member alone fills as a set, which is
-  how `regrid_pairs` moves `A`'s members (AMR-22). `GhostSchedule(group, ops)` and
-  `UnifySchedule(group)` give one schedule per member; a chart set's needs no atlas, and
-  its ghosts beyond a kinked entry are not written (AMR-17). In a tuple of sets a group
-  stands for its members, a set index counting members (`state_sets`). The downstream
-  checks: `test/tensor_components_tests.jl` (the declarations and the groups),
-  `test/cube_brick_tests.jl` (P3 on the ball), `test/kinked_disk_tests.jl` (P4).
+  glue); on a brick and across a glue that copies, a member alone fills as a set.
+  `GhostSchedule(group, ops)` and `UnifySchedule(group)` give one schedule per member; a
+  chart set's needs no atlas, and its ghosts beyond a kinked entry are not written
+  (AMR-17). In a tuple of sets a group stands for its members, a set index counting
+  members (`state_sets`). The downstream checks: `test/tensor_components_tests.jl` (the
+  declarations and the groups), `test/cube_brick_tests.jl` (P3 on the ball),
+  `test/kinked_disk_tests.jl` (P4).
+- **AMR-22.** `regrid!(forest, group => (schedules, hooks))` fills the group before its
+  transfers as `fill_ghosts!(group, schedules; boundary = hooks)` does, one hook per member,
+  and on a brick moves every member as the member alone with its hook would, bit for bit;
+  `regrid_pairs` hands `A`'s group so (`grouped`). The downstream checks are every adaptive
+  run of the suite (`test/refinement_tests.jl`, `test/checkpoint_tests.jl`).
 - **AMR-10.** `Operators(; prolongation=w, restriction=r, family=PointValue, bounded=true)` at
   every even `w`, on every centering, in the fill (prolongation, interpolating restriction, a
   reflecting wall's derived row) and the regrid: the order-`w` value clamped to the range of its
@@ -447,9 +453,15 @@ their record: [HISTORY.md, "TreeAMR"](HISTORY.md#treeamr)):
   groups, so that the copies on a glued face are one number through the
   glue's map, which keeps the matter conserved and `∇·𝔅 = 0` across a glue
   ("Across a glue", "Conservation across a glue").
+- **AMR-22 (wanted, multi-patch) A group's members' hooks in `regrid!`.**
+  Every fill applies the complete outer boundary condition, and `A`'s chart
+  members each have their own hook. *Landed in TreeAMR 0.3.10* as
+  `regrid!(forest, group => (schedules, hooks))`, the form `regrid_pairs`
+  hands `A`'s group in, so that a ball's refinement (rung P5) fills the
+  potentials with their outer condition before the transfer.
 
-Waiting, for [multi-patch domains](#multi-patch-domains): AMR-17 to AMR-19 and
-AMR-22 improve on what AMR-16 gave.
+Waiting, for [multi-patch domains](#multi-patch-domains): AMR-17 to AMR-19
+improve on what AMR-16 gave.
 
 - **AMR-17 (later, multi-patch) Chart components beyond a kinked glue.**
   Beyond a kinked glue `A_d`'s ghosts are read by the gauge only, and this
@@ -465,14 +477,6 @@ AMR-22 improve on what AMR-16 gave.
   outflow through a ball's outer sphere while TreeGH's set keeps its own
   condition there ("The outer boundary";
   [AMR-19](#amr-19--a-face-kind-per-set-later)).
-- **AMR-22 (wanted, multi-patch, rung P5) A group's members' hooks in
-  `regrid!`.** `regrid!` takes a group with one schedule per member and fills
-  it without the members' own hooks, where a set alone takes `(schedule,
-  hook)`: the potentials' fill before the transfer would leave their walls
-  and outer ghosts without the condition ("Sharp edges", the outer boundary
-  after every fill). A brick regrids `A`'s members alone, which it allows; a
-  layout regrids from rung P5
-  ([AMR-22](#amr-22--a-groups-members-hooks-in-regrid-wanted)).
 
 ### TreeGeneralizedHarmonic
 
@@ -971,39 +975,6 @@ waves across the ring.
 **Workaround:** none. A static potential's absolute hook takes the patch today,
 and since P2 (step 26) a case on a layout with an outer face either declares its
 potential static or is refused at its first fill, naming AMR-21.
-
-#### AMR-22 — A group's members' hooks in `regrid!` (wanted)
-
-**Why.** Step 28 found it. Every fill applies the complete outer boundary
-condition ("Sharp edges"): `regrid!` fills each set before its transfer with
-the set's own hook, `fs => (schedule, hook)`, so that a prolongation beside
-an outer face reads the condition's ghosts. TreeAMR 0.3.9 takes a
-`SetGroup` as `group => schedules`, one schedule per member, and fills the
-group before its transfers with the call's single `boundary` alone. `A`'s
-chart members each have their own hook (the potentials' Dirichlet data, the
-prescribed walls), so a group's regrid would fill them without it. A brick
-regrids `A`'s members as sets alone, which TreeAMR allows there (a member's
-schedule refuses a fill alone only where the group has a stage A, at a
-kinked glue); a layout does not regrid until rung P5, whose balls refine the
-cube and need the group form, their sphere an outer face.
-
-**API.** `regrid!(forest, group => (schedules, hooks); …)`, `hooks` a tuple of
-one hook per member (or one for all), as `fill_ghosts!(group, schedules;
-boundary = hooks)` takes them.
-
-**Semantics.** The group's fill before its transfers is `fill_ghosts!(group,
-schedules; boundary = hooks)`; everything else as `group => schedules`.
-
-**Upstream acceptance.** A group of two edge sets with different Dirichlet
-hooks on a brick with an outer face, regridded as a group with its hooks
-and member by member with theirs: every stored point equal to the bit.
-
-**Downstream check.** `test/prerequisite_tests.jl` probes the form (refused,
-`waiting: AMR-22`); then `regrid_pairs` hands `A`'s group with its members'
-hooks, and rung P5 refines a ball.
-
-**Workaround:** on a brick, `A`'s members regridded alone with their hooks
-(`regrid_pairs`); none on a layout, which refuses refinement until P5.
 
 #### EOS-3 — Public fixed-entropy inversion and entropy from energy (wanted)
 
@@ -5022,7 +4993,8 @@ regrid below follow that split.
 - **The regrid** (`regrid_state!`, at the start of every chunk after the
   first): `regrid!` over every field set (`regrid_pairs`) —
   `U`, `A_j`, `Φ̃` with their schedules and each with its own hook at the
-  regrid's time (AMR-2), so that `regrid!`'s own fill before its transfer
+  regrid's time (AMR-2), `A`'s chart members as their group with one hook a
+  member (AMR-22), so that `regrid!`'s own fill before its transfer
   applies the complete outer boundary condition (the potentials' relative
   or absolute hook, "Boundaries"); `P`, `W`, `B_d`, `F_d`, `EMF_d` and `X`
   `=> nothing`, resized and never transferred (`B` is never state: the
@@ -6270,8 +6242,8 @@ Proposed by step 28 (rung P4), each marked where it is stated: `A_z` and
 kinked glue like `Φ̃` ("Points and mesh elements"); `W`'s slots of a kinked glue
 only on a layout that has one, the field held as the pair `𝔅_{jk}`, and a ghost
 cell's field beyond the glue its own interpolated one ("Across a glue"); the
-glue `:interpolate` by default on such a layout ("On a forest of patches"); `A`'s
-members regridded alone on a brick until AMR-22; the mean of a glued face's two
+glue `:interpolate` by default on such a layout ("On a forest of patches"); the
+mean of a glued face's two
 fluxes kept, the only rule TreeAMR's stage A has, and the gauge without a
 dissipation of its own ("Conservation across a glue", [Known
 risks](#known-risks)).
@@ -6291,8 +6263,9 @@ outer boundary, is what surrounds a star: a magnetosphere, ejecta and the
 neutrinos' luminosity reach far beyond any cube of blocks a run can afford.
 
 Upstream it needs AMR-16 (from rung P4, and for P3 since TreeAMR 0.3.5),
-which landed in TreeAMR 0.3.9, and GH-11 (from P6); AMR-17, AMR-18, AMR-19,
-AMR-22 and MP-1 improve on it ([Requests still waiting](#requests-still-waiting)).
+which landed in TreeAMR 0.3.9, AMR-22 (from P5), which landed in 0.3.10, and GH-11
+(from P6); AMR-17, AMR-18, AMR-19 and MP-1 improve on it ([Requests still
+waiting](#requests-still-waiting)).
 Rungs P0–P2 need nothing upstream. P0 is built (step 23), P1 (steps 24 and 25:
 the cells, then the fields), P2, the annulus (step 26), P3, the cube is the
 brick (step 27, made again on AMR-16's groups in step 28), and P4, a kinked glue
