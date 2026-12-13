@@ -373,7 +373,8 @@ stays recomputed **(proposed)**: about 8% of a ball's step. The gate passed on a
 (Trillium: bounds 412 s, threads 263 s, MPI 291 s; an H200: `Float64` 550 s, `Float32`
 518 s), and the full tier on c9d948c on Symmetry (bounds-checked 2849 s, of the
 `amddebugq` hour; four threads 1287 s; MPI 745 s; the device full tier on an H200, 556 of
-556 in 44m22s).
+556 in 44m22s; under MPI on two H200s, 550 of 551 in 50m09s, the one broken the cube
+against the brick, not run under MPI).
 
 ## Step 30 — The coupled star on a ball (P6)
 

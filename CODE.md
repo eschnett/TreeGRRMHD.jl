@@ -6999,7 +6999,7 @@ each mirror and turn does; no set declares a `parity`, `rotation` or
   restarted at each from the three-rank checkpoint the uninterrupted run; on a
   device against the host (`test/device_tests.jl`, in its gate tier: on Metal at
   `Float32` and on an H200 at both types the host's steps and resets; over two
-  devices `jobs/device-mpi.toml`'s, not yet run). A potential's hook carries the patches' spacings,
+  ranks of one H200 each, `jobs/device-mpi.toml`, the single device's numbers). A potential's hook carries the patches' spacings,
   a tuple of one number a patch (`patch_spacings`), into its kernel.
 
 ### Every patch: what it costs

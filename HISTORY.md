@@ -9402,4 +9402,10 @@ each run on a node of `amddebugq`: bounds-checked at one thread 2849 s (job 6368
 four threads 1287 s (636808), MPI 745 s (636809); the device full tier on an H200 (job
 636890) 556 of 556 in 44m22s, the ball's blast on CUDA at `Float32` and `Float64` with
 both recoveries taking the host's 20 steps and resets, its densest cell the host's to
-1 ulp at `Float64`.
+1 ulp at `Float64`. The device tests under MPI (`jobs/device-mpi.toml`, study
+`treegrrmhd-devmpi-dc77151`, job 637465: two ranks of one H200 and four threads each) passed
+550 of 551 in 50m09s, the one broken the cube against the brick, which is not run under
+MPI; the ball's blast distributed over both devices has the single device's steps, resets,
+densest cell and `∇·𝔅` to every digit the log prints. That spec named no Julia for
+Symmetry, whose default is the 1.14 beta since 2026-12; it names the floor now (dc77151),
+as the gate's and the device tests' have since step 28.
