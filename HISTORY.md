@@ -9414,4 +9414,18 @@ on Trillium (job 3111858) bounds-checked 411 s, four threads 267 s, MPI 288 s; o
 H200 (Symmetry job 637544) `Float64` 634 s and `Float32` 598 s, the first past the gate's
 ten minutes, with the code a20478a's 550 s had run. So the ball's blast moved to the
 device tests' full tier on a device, as step 28 moved the cube against the brick; on the
-CPU standing in it stays in the gate.
+CPU standing in it stays in the gate. The gate on 2bbc529 (study `treegrrmhd-gate-2bbc529cbc`, posted
+as the status `gate`) passed: Trillium (job 3112194) bounds-checked 412 s, four threads
+267 s, MPI 290 s; one H200 (Symmetry job 637608) `Float64` 370 s, `Float32` 340 s.
+
+AMR-23's request was amended on 2026-12-13 after a review against TreeAMR's source on
+`main` (0.3.11), which confirmed it small upstream (`adapt_members!`, the group's schedule
+with an atlas and `regrid!`'s group element exist; `adapt_entries` takes no group). The
+amendments: the bit-for-bit condition is "glues that exchange no axes", not "no kinked
+glue", since across a turned glue that copies a member reads from the member the glue
+carries it onto; the refusal is a kinked glue's; the criterion receives the `SetGroup` in
+its slot, not the members spread; a member's `nothing` hook falls back to `boundary`, as in
+AMR-22; one callback for every member or a tuple of one each, and `group => nothing`
+resizes; the hooks act only in the cycle's own fills, since its `regrid!` has no transfer;
+the acceptance flags alike in all three runs and tests the hooks with a negative control;
+and optionally the same for a `RotationPair`.

@@ -470,7 +470,7 @@ adaptation.
   adaptation.** `evolve!`'s adaptive run adapts every set to the case's data
   through TreeAMR's several-set `adapt_to_initial_data!`, which takes
   `FieldSet` elements only, and on a ball `A`'s members are refused one by
-  one across a glue that exchanges two axes (step 29). Until it lands an
+  one across a kinked glue that exchanges axes (step 29). Until it lands an
   adaptive run on a layout is refused; a static mesh and a script's regrid
   are not ([AMR-23](#amr-23--a-group-in-the-several-set-initial-adaptation-wanted)).
 
@@ -994,7 +994,7 @@ mesh to the case's data before it writes the initial state (`adapt_case!`), ever
 set of the problem in one cycle of TreeAMR's several-set
 `adapt_to_initial_data!(pairs; initial, flags, …)`, each element `fs =>
 operators` or `fs => (operators, hook)` with a `FieldSet`. On a forest of patches
-whose glue exchanges two axes — every ball — `A`'s members are a chart group
+with a kinked glue that exchanges axes — every ball — `A`'s members are a chart group
 (AMR-16), and a member alone is refused there (`ArgumentError: face (2, 2, 1) is
 glued to face (4, 1, 1) with axis 2 of patch 2 onto axis 1 of patch 4, and this set
 is vertex-centered along the one and cell-centered along the other …`); the group
@@ -1005,21 +1005,42 @@ everything but the element.
 
 **API.** In `adapt_to_initial_data!(pairs::Tuple; initial, flag, flags, buffer,
 maxpasses, boundary, atlas)` an element `group::SetGroup => operators` or `group
-=> (operators, hooks)`, `hooks` one per member as `regrid!` takes them, with its
-`initial` entry a tuple of one callback per member (`WithPatch` among the forms,
-as `fill_by_coordinates!` takes it); the returned schedules hold the group's
-tuple in its place.
+=> (operators, hooks)`, `hooks` one per member as `regrid!` takes them, or `group =>
+nothing`. Its `initial` entry is one callback for every member or a tuple of one per
+member, as the one-set group form takes it (`WithPatch` among the forms, as
+`fill_by_coordinates!` takes it), and `nothing` for `group => nothing`. The returned
+schedules hold the group's tuple in its place. Optional, for the same cost: a
+`RotationPair` element alike (`pair => operators`), which the several-set form refuses
+as it refuses a group while `adapt_members!` and `regrid!` already treat the two alike,
+so that a ball with a rotating seam could later run adaptively without a request.
 
 **Semantics.** The group is filled with its callbacks, member by member, and its
 ghosts as `fill_ghosts!(group, schedules; boundary = hooks)` fills them (its schedules
 `GhostSchedule(group, operators; atlas)`), and regridded with the other elements in
-one `regrid!` per pass, as an element `group => (schedules, hooks)` is; a forest
-without a kinked glue gives each member what the member alone would get, bit for bit.
+one `regrid!` per pass, as an element `group => (schedules, hooks)` is. A member whose
+hook is `nothing` takes the call's `boundary`, as AMR-22 settled for `regrid!`, so that
+no member reaches `fill_ghosts!(group, …)` without one. `group => nothing`, with
+`nothing` as its `initial`, resizes the members only, as `fs => nothing` does. The
+criterion (`flags = sets -> …`) receives the `SetGroup` itself in the group's slot,
+not its members spread (as TreeAMR's tuple forms of the state functions spread them,
+`member_sets`): slot `i` is element `i`, in the order of `initial` and of the returned
+schedules, and the group's slot is what the one-set group form's `flags` receives. The
+cycle's `regrid!` runs without transfer, so a group's hooks never run inside it: they
+act in the cycle's own fills, the one before the criterion and the final one. On a
+forest whose glues exchange no axes (a brick) each member gets what the member alone
+as an element would, bit for bit; across a turned glue that copies they differ, a
+member's ghost read from the member the glue carries it onto where a set alone reads
+from itself.
 
 **Upstream acceptance.** On the seven-patch ball an edge group beside a cell set,
-adapted to data that fires in the cube's interior: the converged mesh and every
-member's data the one-set group form's and the cell set's alone, bit for bit; on a
-brick the group element bit for bit its members as elements.
+adapted with a criterion of the block's position alone (or of the cell set's data,
+the group runs given the same flags): the converged mesh and every member's data the
+one-set group form's and the cell set's alone, bit for bit; on a brick the group
+element bit for bit its members as elements. The hooks, as AMR-22's acceptance had
+them: a criterion that reads a ghost beyond the outer sphere that the members' hooks
+write, with one member's hook `nothing` to cover the fallback to `boundary`; and the
+negative control, without the hooks, in which the `NaN` those ghosts hold reaches the
+criterion.
 
 **Downstream check.** `test/prerequisite_tests.jl`'s testset "AMR-23" adapts `A`'s
 group on the ball and logs `waiting: AMR-23` while TreeAMR refuses it. When it lands,
