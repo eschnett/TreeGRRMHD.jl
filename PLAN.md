@@ -371,7 +371,9 @@ found the light speed's kernel refused by Metal (fixed). The ball runs over one,
 three ranks and from a checkpoint bit for bit, and on Metal as on the host. The geometry
 stays recomputed **(proposed)**: about 8% of a ball's step. The gate passed on a20478a
 (Trillium: bounds 412 s, threads 263 s, MPI 291 s; an H200: `Float64` 550 s, `Float32`
-518 s); the full tier has not run.
+518 s), and the full tier on c9d948c on Symmetry (bounds-checked 2849 s, of the
+`amddebugq` hour; four threads 1287 s; MPI 745 s; the device full tier on an H200, 556 of
+556 in 44m22s).
 
 ## Step 30 — The coupled star on a ball (P6)
 

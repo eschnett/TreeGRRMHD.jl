@@ -9395,4 +9395,11 @@ the refusal of a layout's checkpoint, which step 29 lifted; fixed, the clean che
 a20478a (study `treegrrmhd-gate-a20478a723`) passed: on Trillium (job 3103111)
 bounds-checked 412 s, four threads 263 s, MPI 291 s; on one H200 (Symmetry job 636591)
 `Float64` 550 s and `Float32` 518 s, against step 28's 339 s and 316 s: the ball's blast
-among the device runs, within the gate's ten minutes with 50 s to spare at `Float64`.
+among the device runs, within the gate's ten minutes with 50 s to spare at `Float64`. The
+full tier on c9d948c (study `treegrrmhd-full-c9d948c`) passed on Symmetry at Julia 1.13,
+each run on a node of `amddebugq`: bounds-checked at one thread 2849 s (job 636807; step
+28's 1742 s, the ball's full tier most of the difference, 751 s inside the queue's hour),
+four threads 1287 s (636808), MPI 745 s (636809); the device full tier on an H200 (job
+636890) 556 of 556 in 44m22s, the ball's blast on CUDA at `Float32` and `Float64` with
+both recoveries taking the host's 20 steps and resets, its densest cell the host's to
+1 ulp at `Float64`.

@@ -6997,9 +6997,9 @@ each mirror and turn does; no set declares a `parity`, `rotation` or
 - *Built* (step 29, rung P5): the blast on the seven-patch ball over one, two
   and three ranks is the serial run bit for bit (`test/mpi_workload.jl`), and
   restarted at each from the three-rank checkpoint the uninterrupted run; on a
-  device against the host (`test/device_tests.jl`, in its gate tier: measured on
-  Metal at `Float32`; on CUDA it is the gate's GPU job's, and over two devices
-  `jobs/device-mpi.toml`'s). A potential's hook carries the patches' spacings,
+  device against the host (`test/device_tests.jl`, in its gate tier: on Metal at
+  `Float32` and on an H200 at both types the host's steps and resets; over two
+  devices `jobs/device-mpi.toml`'s, not yet run). A potential's hook carries the patches' spacings,
   a tuple of one number a patch (`patch_spacings`), into its kernel.
 
 ### Every patch: what it costs
