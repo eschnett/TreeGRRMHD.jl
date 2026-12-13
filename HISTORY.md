@@ -9408,4 +9408,10 @@ both recoveries taking the host's 20 steps and resets, its densest cell the host
 MPI; the ball's blast distributed over both devices has the single device's steps, resets,
 densest cell and `∇·𝔅` to every digit the log prints. That spec named no Julia for
 Symmetry, whose default is the 1.14 beta since 2026-12; it names the floor now (dc77151),
-as the gate's and the device tests' have since step 28.
+as the gate's and the device tests' have since step 28. The gate on the pull request's
+head, 4edf74a (study `treegrrmhd-gate-4edf74a537`, posted as the status `gate`), passed:
+on Trillium (job 3111858) bounds-checked 411 s, four threads 267 s, MPI 288 s; on one
+H200 (Symmetry job 637544) `Float64` 634 s and `Float32` 598 s, the first past the gate's
+ten minutes, with the code a20478a's 550 s had run. So the ball's blast moved to the
+device tests' full tier on a device, as step 28 moved the cube against the brick; on the
+CPU standing in it stays in the gate.

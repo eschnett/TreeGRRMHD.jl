@@ -124,8 +124,8 @@ const DEVICE_RECOVERIES = DEVICE_REAL ? (true, false) : (false,)
 # suite's own sizes, made short; the wave on 40 cells, where its error is large enough for
 # `Float32`'s rounding (below). The quick tier keeps the wave, which reaches every kernel of
 # the scheme; on the CPU the others are the gate's but for the cold DD2 star, the full
-# tier's; on a device the tube, the rotor and the ball are the gate's and the three stars the
-# full tier's.
+# tier's; on a device the tube and the rotor are the gate's and the ball and the three stars
+# the full tier's.
 function device_runs(::Type{T}) where {T}
     star() = magnetized_tov_case(T; σ₀=1e6, μ_max=10, L=12, roots=3)
     tab = if DD2_PRESENT
@@ -175,8 +175,9 @@ function device_runs(::Type{T}) where {T}
             # The spherical blast on the seven-patch ball (step 29, rung P5): the geometry
             # provider in every kernel, the glues' interpolation and the pass beyond a
             # kinked glue, `A`'s chart group, the hooks at the sphere; under MPI, a ball
-            # over the ranks.
-            ("spherical blast on the seven-patch ball", :gate, :gate,
+            # over the ranks. On a device the full tier's: in the gate it took the H200's
+            # `Float64` run to 550 s and then 634 s, past the gate's ten minutes (step 29).
+            ("spherical blast on the seven-patch ball", :gate, :full,
              () -> (bl_blast_case(T; layout=BL_BLAST_BALL), Val(3),
                     (; N=8, t_end=1 // 4, chunk=1 // 8, limiter=:mc))),
             ("magnetized TOV star", :gate, :full,
