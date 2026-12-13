@@ -12,6 +12,8 @@ vars = { TREEGRRMHD_TEST_BACKEND = "cuda", TREEGRRMHD_TEST_DEVICE_MPI = "1",
          ENTROPYEOS_TABLE_DIR = "/mnt/beegfs/eschnetter/EOS" }   # the tabulated stars
 
 [site.symmetry]                     # two H200s on one node and their cores; h200q
+julia = "1.13"                      # the project's floor, as `jobs/device-tests.toml`'s:
+                                    # Symmetry's own Julia is 1.14 since 2026-12
 resources = { gpus = 2 }
 time = "2:00:00"
 
