@@ -420,6 +420,12 @@ function MHDProblem(f::MHDFields{D}; eos::EntropyEOS.AbstractEOS, opts, proj, po
         "boundary is `nothing` (a periodic domain) or one hook per evolved set, " *
         "$(length(sets)) of them in the order (U, A₁, A₂, A₃, Φ̃) and, with neutrinos, Nν " *
         "(appended when five are given); got $(length(boundary))."))
+    # A potential's hook on a layout writes an edge's circulation, from the logical spacing
+    # of each patch's leaves on this forest (`MappedBoundary`; step 29).
+    if boundary !== nothing
+        ps = patch_spacings(geom, f.U.forest, T)
+        boundary = map(h -> with_spacings(h, ps), boundary)
+    end
     if boundary === nothing && has_outer_face(geom, f.U.forest)
         throw(ArgumentError(geom isa Cartesian ?
             "the forest is not periodic in every dimension ($(f.U.forest.periodic)) but " *
@@ -1402,12 +1408,21 @@ end
                        Val(cell_staggers(Val(D))), b)
     m = point_metric(provider, oftype(h, t), x, Val(cell_staggers(Val(D))), n, b)
     o = @inbounds origins[b]
-    λ = maximum(ntuple(Val(D)) do d
-        λm, λp = logical_light_cone(geom, patches, o, h, m, n, Val(cell_staggers(Val(D))),
-                                    Val(d), b)
-        max(abs(λm), abs(λp))
-    end)
+    # The directions written out ("Sharp edges" in `CODE.md`): an `ntuple` closure over
+    # `Val(d)` is not folded on Metal on a mapped patch (step 29); `max` in the order
+    # `maximum` takes them, so that every number is what it was.
+    λ1 = light_abs(geom, patches, o, h, m, n, Val(1), b, Val(D))
+    λ = D == 1 ? λ1 :
+        D == 2 ? max(λ1, light_abs(geom, patches, o, h, m, n, Val(2), b, Val(D))) :
+        max(max(λ1, light_abs(geom, patches, o, h, m, n, Val(2), b, Val(D))),
+            light_abs(geom, patches, o, h, m, n, Val(3), b, Val(D)))
     @inbounds Xw[stored(n, GX)..., X_LIGHT, b] = λ
+end
+
+# The larger speed of a cell's light cone along the logical axis `d`.
+@inline function light_abs(geom, patches, o, h, m, n, vd::Val, b, ::Val{D}) where {D}
+    λm, λp = logical_light_cone(geom, patches, o, h, m, n, Val(cell_staggers(Val(D))), vd, b)
+    return max(abs(λm), abs(λp))
 end
 
 # --- the passes -------------------------------------------------------------------

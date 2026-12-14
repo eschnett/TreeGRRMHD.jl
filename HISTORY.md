@@ -7470,6 +7470,101 @@ Measured on the laptop (Apple M3 Pro, Julia 1.13.5, TreeAMR 0.3.9):
   named no Julia where the gate's spec names 1.13; both specs now name the floor at
   Symmetry.
 
+**2026-12-12, step 29: the balls (rung P5).** On `main` after step 28 (942a29a), TreeAMR
+0.3.10, TreeIOHDF5 0.2.10, TreeMultiPatch 0.1.3, Julia 1.13.5, the laptop (Apple M3 Pro);
+branch `claude/step-29-balls`.
+
+- **What `evolve!` lifted.** A case on a layout takes a static mesh (`refine`; the affine
+  patches only), checkpoints and restarts: the restart builds its sets on the case's
+  layout, and the recipe holds the layout by value, so that a restart on another one is
+  refused by name **(proposed)**. `maxlevel > 0` stays refused: `adapt_case!` is TreeAMR's
+  several-set `adapt_to_initial_data!`, which takes `FieldSet` elements only, and on the
+  ball `A`'s members are refused one by one across a glue that exchanges two axes. Writing
+  the cycle here around `regrid!`, which takes the group since AMR-22, was set aside for a
+  request, AMR-23 **(proposed)**: the cycle is TreeAMR's, and the one-set form already takes
+  a group.
+- **The flags and the boxes.** `mhd_flags(p)` returns `Keep` off the affine patches
+  (`affine_flags`), and `tov_boxes!` takes the layout, its boxes in physical coordinates
+  through `affine_map`, refusing one that reaches a block on its patch's face, as "Refinement
+  on a ball" designed them. A regrid on `SevenPatchBall(1, 4, (4, 1))` that flags the cube's
+  inner `2³` roots moves nothing (TreeAMR drops their flags: the shells' ghosts, three radial
+  cells of `3/8`, reach them); with two radial roots (`R1 = 2.5`, 3, or four at `R1 = 4`) it
+  refines them.
+- **A bug in the potentials' hook on a curved face, found by the magnetized star.** On a
+  non-affine patch the evolved `A_d` is the circulation along the edge's chord (step 25,
+  `case_potential`), and the hook wrote the Cartesian component at a ghost or wall edge
+  instead. P2's tests on the annulus had zero potentials only. On the ball the dipole's
+  drift from its initial profile at `t = 2M` was 0.3–0.7% up to `r = 32` and 33% and 31% in
+  the two bins under the sphere `|x| = 40` at `N = 8`, 8.0% and 69% at `N = 16`. The hook
+  now writes the potential at the midpoint of the straight edge between the mapped vertices
+  `ξ ∓ (h/2) e_d` contracted with the chord over `s₀ h`, with `h` the logical spacing of the
+  patch's leaves, which `MHDProblem` hands it from the forest (`patch_spacings`; a
+  non-affine patch's leaves are at one level) **(proposed**, rather than a request that
+  TreeAMR hand a hook its block's spacing). The bins under the sphere then drift 0.067% and
+  0.068% at `N = 8`. On the annulus a uniform `Bᶻ` from the linear potential `½ B₀ ẑ × x`
+  shows it: with the old hook a face's `𝔅` was 14 `B₀` off and the cells' rate 2.1e4 of the
+  field's pressure, with the new one 1.9e−15 and 4.8e−13.
+- **The spherical blast** (Komissarov's weak-field explosion, spherical, at half its size)
+  on `SevenPatchBall(1, 3, (2, 1))`, `N = 8` (the cube's `h = 1/8`; with `R1 = 2.5` the
+  shells' corner cells bound `Δt` and the fast precursor reached the sphere by `t = 1.25`),
+  against the brick `[−2, 2]³` at that `h`, MC, to `t = 1`: 79 steps (60); the dense shell's
+  peak `D` along the six axes, six of the edge diagonals and the eight corner diagonals at
+  the brick's radius every one, within 0.9% of its height; mirror images to rounding
+  (4.0e−15), and the exchange `y ↔ z`, a symmetry of the blast in its field along `x` that
+  the ball's ties do not keep, to 1.0e−9 along the axes and 1.1e−8 along the edges;
+  `∇·𝔅` 3.0e−16; least `D` 8.1e−5 (9.7e−5). A front measured by a threshold (`D > 1.1·10⁻⁴`)
+  was tried and set aside: the precursor it measures runs ahead of light on both meshes,
+  numerical, and the brick's box caps it. The entropy floors are not the brick's: 14048
+  against 80, every one in the shells' first layer beside the cube under MC (on the ball of
+  `R1 = 2.5` to `t = 1.25`, in fifths of the run: 16, 176, 3800, 7224 and 3848, none deeper
+  in the cube than three cells); under minmod there 1840 to the brick's 7584, the brick's
+  beside its own faces. Bounded interpolation across a glue (AMR-18) is the remedy the request names.
+- **The Cowling star** on `SevenPatchBall(16, 40, (4, 1))`, `N = 8`, the cube `[−16, 16]³`
+  at `h = 1` (the suite's star's lattice): to `t = 4M` 40 steps (the brick `[−16, 16]³` of
+  `4³` roots, 28), `ρ_c` −3.32930% against the brick's −3.32931%, the rest mass changed by
+  the reset's injection to 1.4e−15 of it, every shell cell exactly at rest. With `R1 = 32` a
+  ghost of the cube's corner (at `|x| = 32.04`) lay in no patch: the sphere must clear
+  `√3 (Lc + G h)`.
+- **The magnetized star** on the same ball, `h = 1`, `t = 2M`: 19 steps (14); the drift
+  inside 1.68378e−2 against the brick's 1.68382e−2, between the surface and the cube's
+  faces 1.08e−2 (1.07e−2), in the shells (bins at 16, 22, 28, 34, 40) 3.0e−3, 2.0e−3,
+  9.3e−4, 6.7e−4; `∇·𝔅` 9.7e−17; `E·B` inside 6.83e−5, the brick's 9.27e−5 times 14/19,
+  the tableau's `O(Δt)` offset. At `N = 16` the shells' drift is 9.0e−4, 4.5e−4,
+  1.9e−4, 1.3e−4, rates 1.72, 2.14, 2.27, 2.34; inside 4.17e−3.
+- **The refined cube is the refined brick.** On `SevenPatchBall(1, 3, (4, 2))` with
+  `cube_brick.jl`'s case, a regrid refining the cube's inner `2³` roots on the ball and on
+  the brick: the 64 refined blocks equal to the bit after the regrid and after a
+  right-hand side (148031 numbers differ, all within 2.5 cells of the cube's faces), `∇·𝔅`
+  3.6e−16.
+- **Ranks, checkpoints, devices.** The blast on its ball at `N = 6`, two chunks, joined the
+  MPI workload's gate part: over one, two and three ranks the serial run bit for bit, and
+  restarted from the three-rank checkpoint the uninterrupted run (40 s at three ranks of
+  one thread, compilation included). The workload's check that a state is unified went
+  through the members one by one, which TreeAMR refuses across a kinked glue; it takes
+  `state_sets` now. A run on the ball restarts from its checkpoint bit for bit
+  (`checkpoint_tests.jl`, gate). The blast runs in `Float32` (the layout converted,
+  `SevenPatchBall{Float32}`) and joined the device runs.
+- **The gauge at a corner of the cube**, where it and three shells meet: a pulse (`w =
+  3/10`, `ξ = 0`) to `t = 12` (948 steps) stays between 0.05 and 0.30 after the first
+  crossing; `h ∇·𝔅` 3.9e−16, and the field the glues' mean of a point's copies leaves,
+  `max|𝔅|`, 1.9e−8 of `max|A|/h` to `t = 3` (the brick `[−2, 2]³`'s Dirichlet walls leave
+  1.3e−5).
+- **Metal.** The ball's first device run that asks for `Δt` failed to compile on Metal
+  (`InvalidIRError` in `light_kernel!`: `Val(d)` built in an `ntuple` closure on the
+  mapped provider, the pattern "Sharp edges" forbids; step 28's device test on the ball
+  computed right-hand sides only, on CUDA). Written out, in `maximum`'s order, so that
+  every number is what it was; then the blast on Metal at `Float32` to `t = 1/4` takes the
+  host's 20 steps, its `Δt` and resets, `ρ_max` 0.009892432 against 0.00989243.
+- **Stored against recomputed geometry** (`bin/geometry_cost.jl`, one thread, P3's ball
+  and case, `N = 8`, PPM): a shell's `chart_map` and `chart_jacobian` 4.1 and 4.2 ns a
+  point; a right-hand side 704.7 ms on the ball against 197.4 ms on its brick (the cube's
+  64 blocks), a shell cell 1.71 times a cube cell (the potentials' fill 1.80, the curl
+  3.49, the face fluxes 1.29, the electromotive forces 2.33); under the profiler 17.9% of
+  the ball's right-hand side in the queries and the maps, 24.8% of the shells' part; the
+  right-hand sides 44% of a step (6.46 s). Storing could save at most about 8% of a step,
+  less the loads, for twenty numbers a cell kept, uploaded and rebuilt at every regrid:
+  recomputed **(proposed)**, the question closed.
+
 ## Validation ladder
 
 **2026-10-14, step 5 — The staggered scheme in 1D: smooth problems (rung 1a).**
@@ -8516,6 +8611,11 @@ Neutrinos section's four proposals:
   transport cross section (step 16); the light clusters left out of the rates (step 16);
   one ghost layer for `Nτ` (step 17).
 
+**Step 29.** *(Closed in step 29, proposed.)* Stored or evaluated geometry on a
+forest of patches: evaluated where a kernel asks, from the mapped vertices; on the
+seven-patch ball the queries are 18% of a right-hand side and about 8% of a step (see
+"Multi-patch domains", step 29).
+
 ## Known risks
 
 **Step 0.** "No MPI yet: single node, although TreeAMR now has its M7" was
@@ -9280,3 +9380,38 @@ MPI 220 s; on one H200 (Symmetry job 630831) `Float64` 343 s and `Float32` 318 s
 quick tier on pull request 33 (run 48214070110, AMD EPYC 9V74 runners): the plain files'
 two shares 7m03 and 6m55 a job (the suite 294 and 270 s), the spawning files 6m34 (241 s);
 before the tiers a pull request's cells took 34–55 minutes.
+
+Step 29 (rung P5, the balls) on the laptop (Apple M3 Pro, Julia 1.13.5, TreeAMR 0.3.11
+and TreeIOHDF5 0.2.11 as a fresh resolve gives them; the test environment's 0.3.10 and
+0.2.10 for the files run alone): the local run's quick tier passed in 345 s (groups of 181,
+186 and 229 s, the two spawning files 108 s; 449, 17987, 19707 and 51 passed), the new
+`ball_tests.jl` 19 s of it; on Metal the device tests' quick tier passed in 444 s and their
+gate tier, the ball's blast among its runs, in 360 s (78 passed). Alone, one thread:
+`ball_tests.jl` 247 s in the gate tier (36 passed) and 832 s in the full tier (the dipole's
+convergence at `N = 16` and the gauge pulse to `t = 12` the most of it); the MPI
+comparison's gate part 265 s at three ranks of one thread (442 passed), the ball adding
+54 s to its workload. The clean-checkout check found `geometry_tests.jl` still asserting
+the refusal of a layout's checkpoint, which step 29 lifted; fixed, the clean checkout (64a959f) passed in 404 s, the same counts. The gate on
+a20478a (study `treegrrmhd-gate-a20478a723`) passed: on Trillium (job 3103111)
+bounds-checked 412 s, four threads 263 s, MPI 291 s; on one H200 (Symmetry job 636591)
+`Float64` 550 s and `Float32` 518 s, against step 28's 339 s and 316 s: the ball's blast
+among the device runs, within the gate's ten minutes with 50 s to spare at `Float64`. The
+full tier on c9d948c (study `treegrrmhd-full-c9d948c`) passed on Symmetry at Julia 1.13,
+each run on a node of `amddebugq`: bounds-checked at one thread 2849 s (job 636807; step
+28's 1742 s, the ball's full tier most of the difference, 751 s inside the queue's hour),
+four threads 1287 s (636808), MPI 745 s (636809); the device full tier on an H200 (job
+636890) 556 of 556 in 44m22s, the ball's blast on CUDA at `Float32` and `Float64` with
+both recoveries taking the host's 20 steps and resets, its densest cell the host's to
+1 ulp at `Float64`. The device tests under MPI (`jobs/device-mpi.toml`, study
+`treegrrmhd-devmpi-dc77151`, job 637465: two ranks of one H200 and four threads each) passed
+550 of 551 in 50m09s, the one broken the cube against the brick, which is not run under
+MPI; the ball's blast distributed over both devices has the single device's steps, resets,
+densest cell and `∇·𝔅` to every digit the log prints. That spec named no Julia for
+Symmetry, whose default is the 1.14 beta since 2026-12; it names the floor now (dc77151),
+as the gate's and the device tests' have since step 28. The gate on the pull request's
+head, 4edf74a (study `treegrrmhd-gate-4edf74a537`, posted as the status `gate`), passed:
+on Trillium (job 3111858) bounds-checked 411 s, four threads 267 s, MPI 288 s; on one
+H200 (Symmetry job 637544) `Float64` 634 s and `Float32` 598 s, the first past the gate's
+ten minutes, with the code a20478a's 550 s had run. So the ball's blast moved to the
+device tests' full tier on a device, as step 28 moved the cube against the brick; on the
+CPU standing in it stays in the gate.

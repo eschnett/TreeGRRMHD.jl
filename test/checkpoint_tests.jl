@@ -34,6 +34,32 @@ const CK_ROTOR = (; N=8, chunk=1 // 80, limiter=:mc, maxlevel=1, refine_tol=0.08
     @test load_run(path).run.chunk == 3
 end
 
+@tier :gate @testset "A run on the seven-patch ball restarts from its checkpoint bit for bit, on its own layout only" begin
+    # Guards a checkpoint of a forest of patches (step 29, rung P5; "Every patch: ranks,
+    # devices and checkpoints" in `CODE.md`): the file holds the forest with its patches
+    # and glues (TreeIOHDF5), the restart builds every set on the case's layout, `A`'s chart
+    # group and the glues' interpolation among them, and the recipe holds the layout by
+    # value, so that a restart on another layout is refused by name rather than by
+    # `check_layout` at the first build. `helpers/balls.jl`'s blast on its ball at `N = 6`,
+    # two chunks. In the gate: the quick tier's restart is the rotor's above, and this one
+    # compiles the ball's 3D kernels, 70 s of the file's quick time on the laptop.
+    dir = mktempdir()
+    path = joinpath(dir, "ball.h5")
+    case = bl_blast_case(; layout=BL_BLAST_BALL)
+    kw = (; N=6, chunk=1 // 20, limiter=:mc)
+    whole = evolve!(case, Val(3); kw..., t_end=1 // 10)
+    evolve!(case, Val(3); kw..., t_end=1 // 20, checkpoint=path)
+    rest = evolve!(case, Val(3); kw..., t_end=1 // 10, restart=path)
+    @test rest.u == whole.u
+    @test rest.nsteps == whole.nsteps && rest.chunks == whole.chunks
+    @test rest.totals0 == whole.totals0
+    @test rest.p.geometry === whole.p.geometry
+    @test first(rest.p.sets).forest.leaves == first(whole.p.sets).forest.leaves
+    @test load_run(path).recipe.layout == repr(BL_BLAST_BALL)
+    other = bl_blast_case(; layout=SevenPatchBall(1.0, 4.0, (2, 1)))
+    @test_throws "layout: " evolve!(other, Val(3); kw..., t_end=1 // 10, restart=path)
+end
+
 @testset "A restart with another recipe, or from another application's file, is refused" begin
     # Guards the recipe: a restart whose parameters differ from the checkpoint's would be
     # another experiment that looks like the old one, and a file another application wrote

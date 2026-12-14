@@ -376,6 +376,31 @@ end
                   "the relative hook takes no patch; wanted by step 26 (P2)")
 end
 
+@testset "AMR-23: a group of sets in the several-set initial adaptation (when landed)" begin
+    # Guards `evolve!`'s adaptive run on a layout (`maxlevel > 0`, step 29): its initial
+    # adaptation is TreeAMR's several-set `adapt_to_initial_data!`, which takes `FieldSet`
+    # elements only, and across a glue that exchanges two axes `A`'s members are refused
+    # one by one, so on the ball `A` has to adapt as its chart group. Probed on the
+    # seven-patch ball with the group as an element, as `regrid!` takes it since AMR-22.
+    ball = TreeMultiPatch.SevenPatchBall(1.0, 4.0, (2, 1))
+    forest = TreeMultiPatch.layout_forest(Float64, ball; N=6)
+    f = mhd_fields(Float64, forest; layout=ball)
+    init = AllVariables(x -> (zero(x[1]),))
+    landed = try
+        adapt_to_initial_data!((f.AG => TreeGRRMHD.default_ops_A(),);
+                               initial=((init, init, init),),
+                               flags=_ -> fill(Keep, nblocks(f.A[1])), atlas=ball)
+        true
+    catch e
+        e isa ArgumentError || rethrow()
+        false
+    end
+    prereq_report("AMR-23", landed,
+                  landed ? "a `SetGroup` element in the several-set `adapt_to_initial_data!`" :
+                  "the several-set initial adaptation takes no group; an adaptive run on a " *
+                  "layout waits for it (step 29)")
+end
+
 @testset "EOS-$n: performance only, no probe" for n in (16,)
     # Guards nothing by `hasmethod`: each is a faster EntropyEOS on the same
     # API, measured by `bin/benchmark.jl case=dd2`. Named here so that a grep

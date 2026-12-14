@@ -93,8 +93,10 @@ end
     # periodic case on the annulus, whose circles are outer faces, or on an open affine
     # box) running with its ghosts unfilled — since step 26 such a face takes the case's
     # hooks (`annulus_tests.jl`), and until then it was refused outright; a layout case
-    # refining or checkpointing before rung P5; and neutrinos on a layout before rung P7.
-    # (Until step 24 a non-affine patch was refused too.)
+    # adapting its mesh under `evolve!` before AMR-23 (until rung P5 a static mesh and a
+    # checkpoint were refused too; `ball_tests.jl` and `checkpoint_tests.jl` run them);
+    # and neutrinos on a layout before rung P7. (Until step 24 a non-affine patch was
+    # refused too.)
     case = geo_case2()
     annulus = PolarAnnulus(1.0, 2.0, (4, 2))
     fa = layout_forest(Float64, annulus; N=8)
@@ -108,10 +110,8 @@ end
     fb = Forest{Float64}(case.roots; N=8, periodic=case.periodic, extents=case.extents)
     @test_throws ArgumentError mhd_fields(Float64, fb; layout=GEO_BOX2)
     lc = MHDCase(case; layout=GEO_BOX2)
-    @test_throws ArgumentError evolve!(lc, Val(2); N=8, t_end=0.1, limiter=:mc, maxlevel=1,
-                                       refine_tol=0.1, coarsen_tol=0.01)
-    @test_throws ArgumentError evolve!(lc, Val(2); N=8, t_end=0.1, limiter=:mc,
-                                       checkpoint=tempname())
+    @test_throws "AMR-23" evolve!(lc, Val(2); N=8, t_end=0.1, limiter=:mc, maxlevel=1,
+                                  refine_tol=0.1, coarsen_tol=0.01)
     @test_throws ArgumentError MHDCase(case; layout=GEO_BOX3)    # a 3D layout, a 2D case
 end
 

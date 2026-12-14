@@ -71,11 +71,17 @@ function mpi_result!(lines, tag, r)
     # Every state is unified ("Every state is unified" in `CODE.md`), over the ranks too:
     # per set `unified_deviation` (collective, a maximum) within 8 ulp of the set's largest
     # magnitude, exactly zero but for `A_j`'s coarse copies on a coarse-fine face, which are
-    # the restriction of fine values and round apart. `mpi_tests.jl` asserts it holds.
-    ok = all(eachindex(p.sets)) do i
-        v = stateview(r.u, p.sets, i)
+    # the restriction of fine values and round apart. `mpi_tests.jl` asserts it holds. A
+    # chart group is checked as one, its members' segments together (`state_sets`): across
+    # a kinked glue TreeAMR refuses a member alone (step 29, the ball).
+    ok, j = true, 1
+    for (s, sc) in zip(MHD.state_sets(p), MHD.state_schedules(p))
+        m = s isa TreeAMR.SetGroup ? length(s) : 1
+        v = m == 1 ? stateview(r.u, p.sets, j) :
+            reduce(vcat, (Array(stateview(r.u, p.sets, k)) for k in j:(j + m - 1)))
         scale = MHD.rank_reduce(max, p, isempty(v) ? 0.0 : Float64(maximum(abs, v)))
-        unified_deviation(v, p.sets[i], p.schedules[i]) ≤ 8 * eps(scale)
+        ok &= unified_deviation(v, s, sc) ≤ 8 * eps(scale)
+        j += m
     end
     push!(lines, string(tag, " unified=", ok))
     return r
@@ -120,6 +126,25 @@ const MPI_BALL = (; N=8, chunk=0.05, limiter=:mc, neutrinos=MPI_NU)
 const MPI_BALL_AMR = (; MPI_BALL..., maxlevel=1, refine_tol=0.05, coarsen_tol=0.01,
                       buffer=1)
 
+# The spherical blast on the seven-patch ball (step 29, rung P5): `helpers/balls.jl`'s, which
+# this file may not include, written again with the package's own names — the explosion of
+# `cylindrical_explosion_case` at half its size about the cube's centre, its zero potential
+# declared static, on `SevenPatchBall(1, 3, (2, 1))`.
+struct MPIScaled{F,T}
+    f::F
+    λ::T
+end
+(s::MPIScaled{F,T})(x::MHD.SVector{3,T}, t) where {F,T} = s.f(x / s.λ, t / s.λ)
+function mpi_ball7()
+    c = cylindrical_explosion_case(Float64, Val(3); spherical=true)
+    return MHDCase(Float64, Val(3); fields=MPIScaled(c.fields, 0.5),
+                   potential=MPIScaled(c.potential, 0.5), eos=c.eos, opts=c.opts,
+                   proj=c.proj, pol=c.pol, model=c.model, 𝔅̄=c.𝔅̄, periodic=false,
+                   static_potential=true, extents=ntuple(_ -> (-2.0, 2.0), 3), roots=4,
+                   layout=MHD.TreeMultiPatch.SevenPatchBall(1.0, 3.0, (2, 1)))
+end
+const MPI_BALL7 = (; N=6, chunk=1 // 20, limiter=:mc)
+
 mpi_wave() = alfven_wave_case(Float64; roots=4)
 mpi_tube() = atmosphere_tube_case(Float64; By=1e-3,
                                   model=MagnetizationCutoff(Constant(1e3), 10), roots=20)
@@ -147,6 +172,9 @@ restarts from.
   optical depth, the depth converged at the start and swept once a step; on a static mesh,
   and on an adaptive one, regridded every chunk, uninterrupted and restarted from the
   three-rank group's checkpoint after its first chunk, `Nν` and `Nτ` with it.
+- **The spherical blast on the seven-patch ball** (step 29, rung P5): every set on a forest
+  of patches, the glues' interpolation and `A`'s chart group over the ranks; two chunks,
+  uninterrupted and restarted from the three-rank group's checkpoint after its first.
 - **A refusal**: a restart from a file that does not exist is refused on every rank.
 
 The quick part (`mode = :quick`) runs the wave, the wave on one block (so that at two ranks
@@ -236,6 +264,16 @@ function mpi_cases(comm, dir, from; mode=:gate)
     mpi_neutrinos!(lines, "ballamr restarted", r)
 
     tick("ball")
+    seven = mpi_ball7()
+    mpi_result!(lines, "seven", evolve!(seven, Val(3); MPI_BALL7..., t_end=1 // 10, comm))
+    path = joinpath(dir, "seven.h5")
+    first_ = evolve!(seven, Val(3); MPI_BALL7..., t_end=1 // 20, comm, checkpoint=path)
+    push!(lines, string("seven first u=", mpi_digest(first_.p, first_.u)))
+    mpi_result!(lines, "seven restarted",
+                evolve!(seven, Val(3); MPI_BALL7..., t_end=1 // 10, comm,
+                        restart=joinpath(from, "seven.h5")))
+
+    tick("seven")
     mpi_refusal!(lines, comm, dir)
     tick("refusal")
     return lines
