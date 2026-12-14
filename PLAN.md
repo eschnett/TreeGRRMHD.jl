@@ -390,9 +390,10 @@ Accept: an adaptive run under a one-patch affine atlas the brick's bit for bit; 
 blast on a ball whose cube refines and no shell does, every state unified; the suite green
 as every step's, from a clean checkout once both releases are registered.
 
-*State (2026-12-14, branch `claude/step-29a-amr-23`):* built and measured against TreeAMR's
-`main` in a scratch environment; waits for TreeAMR 0.3.12 and TreeIOHDF5 0.2.12 in General
-before the local run and the clean-checkout check.
+*State (2026-12-14, branch `claude/step-29a-amr-23`):* built and measured; with TreeAMR
+0.3.12 and TreeIOHDF5 0.2.12 from General the local run (355 s), the device tests on
+Metal and the clean-checkout check (497 s) pass, and the gate tier of the three files it
+changes (519 s). Not run: the cluster gate and full tier.
 
 ## Step 30 — The coupled star on a ball (P6)
 

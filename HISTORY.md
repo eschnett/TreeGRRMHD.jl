@@ -2491,7 +2491,9 @@ hooks, and rung P5 refines a ball.
 
 **2026-12-14, AMR-23 landed (step 29a).** Found in step 29, amended after a review against
 TreeAMR's source, and delivered by TreeAMR's PR 89 (merged at 18c3588, released as TreeAMR
-0.3.12 REGISTRATION with TreeIOHDF5 0.2.12, the first to admit it), as the amended request asked, for a
+0.3.12, registered on 2026-12-14 (General#180507, the tree of TreeAMR's 1fbbcd1), with
+TreeIOHDF5 0.2.12 the same day, the first to admit it (General#180521)), as the amended
+request asked, for a
 `RotationPair` as for a group: in the several-set `adapt_to_initial_data!` an element `group
 => operators`, `group => (operators, hooks)` or `group => nothing`, the criterion handed the
 group itself in its slot, a member's `nothing` hook taking `boundary`, one callback for every
@@ -9524,3 +9526,11 @@ AMR-22; one callback for every member or a tuple of one each, and `group => noth
 resizes; the hooks act only in the cycle's own fills, since its `regrid!` has no transfer;
 the acceptance flags alike in all three runs and tests the hooks with a negative control;
 and optionally the same for a `RotationPair`.
+
+Step 29a (AMR-23 adopted) on the laptop, with TreeAMR 0.3.12 and TreeIOHDF5 0.2.12 from
+General: the local run's quick tier passed in 355 s (5626, 16751, 15764 and 51 passed; the
+spawning files 5m53s), the clean checkout of a4f5ca6 in 497 s with the same counts, the
+device tests on Metal (quick) in 435 s; in the gate tier `ball_tests.jl` 342 s (the
+adaptive blast 94 s of it), `geometry_tests.jl` 122 s and `prerequisite_tests.jl` 8 s,
+passed in 519 s (291 passed). `coupled/` resolves under `TreeAMR = "0.3.12"` beside
+TreeGeneralizedHarmonic's `main`.
