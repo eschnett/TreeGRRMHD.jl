@@ -909,8 +909,9 @@ MP5 ([`default_cfl`](@ref), step 7).
 - On a layout (`case.layout`; step 29, rung P5) `refine` refines the layout's forest, its
   affine patches only ([`tov_boxes!`](@ref) takes the layout), a checkpoint holds the
   forest of patches and the layout in its recipe, and a restart builds its sets on the
-  case's layout; `maxlevel > 0` is refused until AMR-23, since the initial adaptation
-  cannot take `A`'s chart group ("Refinement on a ball" in `CODE.md`).
+  case's layout; `maxlevel > 0` adapts the affine patches only, the initial adaptation
+  taking `A`'s chart group (AMR-23, TreeAMR 0.3.12; [`adapt_case_layout!`](@ref);
+  "Refinement on a ball" in `CODE.md`).
 - `ops_U`, `ops_A`, `ops_Φ` are the operators of the matter, of `A_j` and of
   `Φ̃`, and `ops_W` those of the primitives' ghost fill ([`MHDProblem`](@ref)),
   `fixup = false` skips the fluxes' and the EMFs' `unify!` (the
@@ -948,12 +949,6 @@ function evolve!(::Type{T}, case::MHDCase{T,D}, ::Val{D}; N::Integer, t_end, chu
     checkpoint_every ≥ 1 || throw(ArgumentError(
         "checkpoint_every must be at least 1, got $checkpoint_every."))
     layout = case.layout
-    layout === nothing || maxlevel == 0 || throw(ArgumentError(
-        "a case on a layout refines statically (`refine`) or by a script's regrid " *
-        "(`regrid_state!`), and not adaptively under `evolve!` until AMR-23: TreeAMR's " *
-        "several-set `adapt_to_initial_data!`, the initial adaptation, takes no group of " *
-        "sets, which `A` is on a layout (CODE.md, \"Refinement on a ball\", \"Requests " *
-        "still waiting\")"))
     ξ = resolve_ξ(T, ξ, case)
     rs = roots isa Tuple ? ntuple(d -> Int(roots[d]), D) : ntuple(_ -> Int(roots), D)
     # What decides the numbers, which a restart must not change ("Checkpoints" in
@@ -1187,6 +1182,9 @@ cycle has not converged within `maxpasses`.
 function adapt_case!(f::MHDFields{D}, case::MHDCase{T,D}, build; ops_U, ops_A, ops_Φ,
                      refine_tol, coarsen_tol, maxlevel, ε, ε_g, buffer,
                      maxpasses) where {T,D}
+    case.layout === nothing ||
+        return adapt_case_layout!(f, case, build; ops_U, ops_A, ops_Φ, refine_tol,
+                                  coarsen_tol, maxlevel, ε, ε_g, buffer, maxpasses)
     eos = eos_on(get_backend(f.U.work), case.eos)
     hooks = case_boundary(case; eos)
     hook(i) = hooks === nothing ? nothing : boundary_at(hooks[i], zero(T))
@@ -1218,6 +1216,68 @@ function adapt_case!(f::MHDFields{D}, case::MHDCase{T,D}, build; ops_U, ops_A, o
         "kept asking for a different mesh. Each pass re-evaluates the case on the new " *
         "mesh, so it stops when nothing new is asked — a refine_tol below what the data " *
         "can reach, or too high a maxlevel for a discontinuity, keeps it going."))
+    return passes
+end
+
+# A hook's callback `g(ξ, p, δ)` as initial data `g(ξ, p)` (`fill_by_coordinates!`'s
+# `WithPatch` form): the case at the point a hook would write there.
+struct PointFill{G}
+    g::G
+end
+@inline (q::PointFill)(ξ, p) = q.g(ξ, p, nothing)
+Adapt.@adapt_structure PointFill
+
+"""
+    adapt_case_layout!(f, case, build; …) -> passes
+
+[`adapt_case!`](@ref) on a forest of patches (step 29a, AMR-23, TreeAMR 0.3.12): the same
+cycle, with `A`'s chart members up to `D` as their group, `f.AG => (ops_A, hooks)`, one
+hook per member, filled and regridded as one across a kinked glue; the schedules built
+with the layout as their atlas; and the initial data at the mapped positions, each set's
+from the callback its hook writes a ghost with (`WithPatch`): the case's conserved state
+at the point, `Φ̃` and a Cartesian `A_z` there, and on a non-affine patch `A_d` the
+circulation along the edge's chord, as [`case_state!`](@ref) and the hooks write it
+([`MappedBoundary`](@ref)), from the patches' spacings on the starting forest, which no
+regrid changes (only affine patches refine). The criterion is the problem's
+[`mhd_flags`](@ref), `Keep` off the affine patches.
+"""
+function adapt_case_layout!(f::MHDFields{D}, case::MHDCase{T,D}, build; ops_U, ops_A,
+                            ops_Φ, refine_tol, coarsen_tol, maxlevel, ε, ε_g, buffer,
+                            maxpasses) where {T,D}
+    layout = case.layout
+    eos = eos_on(get_backend(f.U.work), case.eos)
+    sp = patch_spacings(geometry(T, layout), f.U.forest, T)
+    hooks = case_boundary(case; eos)
+    hook(i) = hooks === nothing ? nothing :
+              boundary_at(with_spacings(hooks[i], sp), zero(T))
+    # The initial data whether or not the case has hooks (a layout that glues every face).
+    matter = DirichletBoundary{:U}(case.fields, nothing, eos, case.provider; absolute=true)
+    initU = WithPatch(AllVariables(PointFill(MappedAt(DirichletAt(matter, zero(T)),
+                                                      layout))))
+    initA(R) = WithPatch(AllVariables(PointFill(MappedPotentialAt(
+        DirichletAt(DirichletBoundary{R}(nothing, case.potential, nothing, nothing;
+                                         absolute=true), zero(T)), layout, sp))))
+    ev = evolved_sets(f)                         # (U, A₁, A₂, A₃, Φ̃)
+    evolved = (ev[1] => (ops_U, hook(1)),
+               f.AG => (ops_A, ntuple(j -> hook(1 + j), D)),
+               ntuple(k -> ev[1 + D + k] => (ops_A, hook(1 + D + k)), 3 - D)...,
+               ev[5] => (ops_Φ, hook(5)))
+    scratch = (f.P => nothing, f.W => nothing, map(s -> s => nothing, f.B)...,
+               map(s -> s => nothing, f.F)...,
+               map(s -> s => nothing, f.EMF)..., f.X => nothing)
+    initial = (initU, ntuple(j -> initA(j), D), ntuple(k -> initA(D + k), 3 - D)...,
+               initA(4), ntuple(_ -> nothing, length(scratch))...)
+    criterion(sets) = begin
+        p = build()
+        primitives_from_sets!(p, zero(T))
+        mhd_flags(p; refine_tol, coarsen_tol, maxlevel, ε, ε_g)
+    end
+    _, passes, converged = adapt_to_initial_data!((evolved..., scratch...); initial,
+                                                  flags=criterion, buffer, maxpasses,
+                                                  atlas=layout)
+    converged || throw(ErrorException(
+        "the initial adaptation had not converged after $passes passes: the criterion " *
+        "kept asking for a different mesh (see `adapt_case!`)."))
     return passes
 end
 

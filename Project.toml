@@ -31,8 +31,10 @@ TreeMultiPatch = "7cd1219e-1b18-4d4d-a931-ceef91256e6d"
 # variables as tensor components in a patch's chart basis, in a group of sets that the
 # forest's maps carry onto each other (its M25, AMR-16 here), as the staggered sets
 # declare them; the Cartesian sets' components are 0.3.6's (M24), and 0.3.10's `regrid!`
-# fills such a group with its members' own hooks (AMR-22), as `regrid_pairs` hands it.
-# TreeIOHDF5 0.2.9 is the first to save a chart set ("Every patch: symmetric balls" in
+# fills such a group with its members' own hooks (AMR-22), as `regrid_pairs` hands it, and
+# 0.3.12's several-set `adapt_to_initial_data!` takes such a group (AMR-23), as
+# `adapt_case!` hands `A`'s on a layout. TreeIOHDF5 0.2.9 is the first to save a chart set,
+# and 0.2.12 the first to admit TreeAMR 0.3.12 ("Every patch: symmetric balls" in
 # `CODE.md`).
 [sources]
 IMEXRungeKutta = {rev = "main", url = "https://github.com/eschnett/IMEXRungeKutta.jl"}
@@ -45,7 +47,7 @@ IMEXRungeKutta = "1.4"
 KernelAbstractions = "0.9.42"
 SpacetimeMetrics = "1.7"
 StaticArrays = "1"
-TreeAMR = "0.3.10"
-TreeIOHDF5 = "0.2.9"
+TreeAMR = "0.3.12"
+TreeIOHDF5 = "0.2.12"
 TreeMultiPatch = "0.1.2"
 julia = "1.13"
