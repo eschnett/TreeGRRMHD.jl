@@ -12,11 +12,9 @@ using TreeMultiPatch: SevenPatchBall, layout_forest
 
 @testset "On a ball only the cube refines: the flags keep the shells, the boxes keep the margin" begin
     # Guards "Refinement on a ball" in `CODE.md`: a shell block flagged to refine (its
-    # leaves would leave one level, which `check_geometry` refuses at the next build), a
-    # static box that reaches a block on the cube's faces (TreeAMR would drop its flag or
-    # refuse the change, and the mesh would not be the one asked for), and an adaptive run
-    # on a layout, whose initial adaptation TreeAMR's several-set form cannot make with
-    # `A`'s group until AMR-23 — refused, naming it.
+    # leaves would leave one level, which `check_geometry` refuses at the next build), and
+    # a static box that reaches a block on the cube's faces (TreeAMR would drop its flag or
+    # refuse the change, and the mesh would not be the one asked for).
     case = bl_blast_case(; layout=BL_BLAST_BALL)
     p = MHDProblem(mhd_fields(Float64, layout_forest(Float64, BL_BLAST_BALL; N=6);
                               layout=BL_BLAST_BALL), case; limiter=:mc)
@@ -34,8 +32,40 @@ using TreeMultiPatch: SevenPatchBall, layout_forest
                         star; half_width=8, layout=SevenPatchBall(16.0, 40.0, (4, 2)))
     @test nleaves(forest) == 256 - 8 + 64
     @test all(k -> level(k) == 0 || patch(forest, k) == 1, forest.leaves)
-    @test_throws "AMR-23" evolve!(case, Val(3); N=6, t_end=1 // 10, limiter=:mc, maxlevel=1,
-                                  refine_tol=0.1, coarsen_tol=0.01)
+end
+
+@tier :gate @testset "An adaptive run on the ball refines the cube's interior and no shell, its state unified" begin
+    # Guards `evolve!`'s adaptive run on a layout (step 29a; AMR-23, TreeAMR 0.3.12): the
+    # initial adaptation with `A`'s chart group as one element and its members' hooks, the
+    # initial data at the mapped positions (`A_d` a circulation on a curved patch,
+    # `adapt_case_layout!`), the flags `Keep` off the cube, and TreeAMR keeping every block
+    # within reach of a glue at its level. `helpers/balls.jl`'s blast on
+    # `SevenPatchBall(1, 3, (4, 3))` at `N = 6`, whose shells' radial cells (`1/9` over a
+    # face's centre) keep their ghosts out of the cube's inner `2³` roots, `maxlevel = 1`,
+    # two chunks. Measured: the adaptation converges in 2 passes, the inner `2³` roots
+    # refine (352 blocks to 408, 64 at level 1, every one in the cube) and the second
+    # chunk's regrid keeps them; `∇·𝔅` 3.1e−16; every set unified but `A`'s coarse copies
+    # on the coarse-fine faces, 4 ulp from their fine edges' restriction, as on the brick
+    # (`mpi_workload.jl`'s allowance is 8).
+    ball = SevenPatchBall(1.0, 3.0, (4, 3))
+    r = evolve!(bl_blast_case(; layout=ball), Val(3); N=6, t_end=1 // 5, chunk=1 // 10,
+                limiter=:mc, maxlevel=1, refine_tol=0.3, coarsen_tol=0.1, buffer=1)
+    forest = first(r.p.sets).forest
+    fine = filter(k -> level(k) > 0, forest.leaves)
+    @info "The adaptive blast on the seven-patch ball: $(r.passes) passes, blocks per " *
+          "chunk $(map(c -> c.nblocks, r.chunks)), $(length(fine)) at level 1, " *
+          "$(r.nregrids) regrids, $(r.nsteps) steps; ∇·𝔅 $(max_div_B(r.p, r.u, r.t))"
+    @test r.passes ≥ 1 && length(fine) == 64 && all(k -> patch(forest, k) == 1, fine)
+    @test all(c -> c.nblocks == 352 - 8 + 64, r.chunks)
+    @test max_div_B(r.p, r.u, r.t) ≤ 16 * eps()
+    @test all(isfinite, r.u)
+    j = 1
+    for (s, sc) in zip(BL.state_sets(r.p), BL.state_schedules(r.p))
+        m = s isa TreeAMR.SetGroup ? length(s) : 1
+        v = reduce(vcat, (Array(stateview(r.u, r.p.sets, k)) for k in j:(j + m - 1)))
+        @test unified_deviation(v, s, sc) ≤ 8 * eps(maximum(abs, v))
+        j += m
+    end
 end
 
 @tier :gate @testset "A regrid refines the ball's cube inside its margin, and the refined cube is the refined brick" begin

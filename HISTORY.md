@@ -2489,6 +2489,86 @@ hooks, and rung P5 refines a ball.
 **Workaround:** on a brick, `A`'s members regridded alone with their hooks
 (`regrid_pairs`); none on a layout, which refuses refinement until P5.
 
+**2026-12-14, AMR-23 landed (step 29a).** Found in step 29, amended after a review against
+TreeAMR's source, and delivered by TreeAMR's PR 89 (merged at 18c3588, released as TreeAMR
+0.3.12, registered on 2026-12-14 (General#180507, the tree of TreeAMR's 1fbbcd1), with
+TreeIOHDF5 0.2.12 the same day, the first to admit it (General#180521)), as the amended
+request asked, for a
+`RotationPair` as for a group: in the several-set `adapt_to_initial_data!` an element `group
+=> operators`, `group => (operators, hooks)` or `group => nothing`, the criterion handed the
+group itself in its slot, a member's `nothing` hook taking `boundary`, one callback for every
+member or one each, and a tuple as the call's `boundary` refused. `adapt_case!` on a layout
+(`adapt_case_layout!`) then hands `A`'s group with its members' hooks, its initial data the
+hooks' own callbacks at the mapped positions (`A_d` a circulation on a curved patch), and
+`evolve!` lifted its refusal of `maxlevel > 0` on a layout. `[compat]` became `TreeAMR =
+"0.3.12"`, `TreeIOHDF5 = "0.2.12"`, in the package and `TreeAMR = "0.3.12"` in `coupled/`; the
+probe was retired. The request as it stood:
+
+*AMR-23 — A group in the several-set initial adaptation (wanted).*
+
+**Why.** Step 29 found it (rung P5). `evolve!` with `maxlevel > 0` adapts the
+mesh to the case's data before it writes the initial state (`adapt_case!`), every
+set of the problem in one cycle of TreeAMR's several-set
+`adapt_to_initial_data!(pairs; initial, flags, …)`, each element `fs =>
+operators` or `fs => (operators, hook)` with a `FieldSet`. On a forest of patches
+with a kinked glue that exchanges axes — every ball — `A`'s members are a chart group
+(AMR-16), and a member alone is refused there (`ArgumentError: face (2, 2, 1) is
+glued to face (4, 1, 1) with axis 2 of patch 2 onto axis 1 of patch 4, and this set
+is vertex-centered along the one and cell-centered along the other …`); the group
+itself is refused as an element (`the several-set form takes fs => …`). The one-set
+form takes a group (`adapt_to_initial_data!(group, operators; initial, …)`), and
+`regrid!` takes one with its members' hooks since AMR-22, so the cycle has
+everything but the element.
+
+**API.** In `adapt_to_initial_data!(pairs::Tuple; initial, flag, flags, buffer,
+maxpasses, boundary, atlas)` an element `group::SetGroup => operators` or `group
+=> (operators, hooks)`, `hooks` one per member as `regrid!` takes them, or `group =>
+nothing`. Its `initial` entry is one callback for every member or a tuple of one per
+member, as the one-set group form takes it (`WithPatch` among the forms, as
+`fill_by_coordinates!` takes it), and `nothing` for `group => nothing`. The returned
+schedules hold the group's tuple in its place. Optional, for the same cost: a
+`RotationPair` element alike (`pair => operators`), which the several-set form refuses
+as it refuses a group while `adapt_members!` and `regrid!` already treat the two alike,
+so that a ball with a rotating seam could later run adaptively without a request.
+
+**Semantics.** The group is filled with its callbacks, member by member, and its
+ghosts as `fill_ghosts!(group, schedules; boundary = hooks)` fills them (its schedules
+`GhostSchedule(group, operators; atlas)`), and regridded with the other elements in
+one `regrid!` per pass, as an element `group => (schedules, hooks)` is. A member whose
+hook is `nothing` takes the call's `boundary`, as AMR-22 settled for `regrid!`, so that
+no member reaches `fill_ghosts!(group, …)` without one. `group => nothing`, with
+`nothing` as its `initial`, resizes the members only, as `fs => nothing` does. The
+criterion (`flags = sets -> …`) receives the `SetGroup` itself in the group's slot,
+not its members spread (as TreeAMR's tuple forms of the state functions spread them,
+`member_sets`): slot `i` is element `i`, in the order of `initial` and of the returned
+schedules, and the group's slot is what the one-set group form's `flags` receives. The
+cycle's `regrid!` runs without transfer, so a group's hooks never run inside it: they
+act in the cycle's own fills, the one before the criterion and the final one. On a
+forest whose glues exchange no axes (a brick) each member gets what the member alone
+as an element would, bit for bit; across a turned glue that copies they differ, a
+member's ghost read from the member the glue carries it onto where a set alone reads
+from itself.
+
+**Upstream acceptance.** On the seven-patch ball an edge group beside a cell set,
+adapted with a criterion of the block's position alone (or of the cell set's data,
+the group runs given the same flags): the converged mesh and every member's data the
+one-set group form's and the cell set's alone, bit for bit; on a brick the group
+element bit for bit its members as elements. The hooks, as AMR-22's acceptance had
+them: a criterion that reads a ghost beyond the outer sphere that the members' hooks
+write, with one member's hook `nothing` to cover the fallback to `boundary`; and the
+negative control, without the hooks, in which the `NaN` those ghosts hold reaches the
+criterion.
+
+**Downstream check.** `test/prerequisite_tests.jl`'s testset "AMR-23" adapts `A`'s
+group on the ball and logs `waiting: AMR-23` while TreeAMR refuses it. When it lands,
+`adapt_case!` hands `A`'s group with its hooks and maps the initial data's positions
+through the atlas (`WithPatch`), `evolve!` lifts its refusal of `maxlevel > 0` on a
+layout, and `test/ball_tests.jl` gains an adaptive blast on a ball whose cube refines.
+
+**Workaround:** none: an adaptive run on a layout is refused, naming AMR-23. A
+static mesh (`refine`, `tov_boxes!` with its layout) and a script's regrid
+(`regrid_state!`, the coupled script's) refine a ball's cube today.
+
 ### TreeGeneralizedHarmonic
 
 **Undated.** GH-4's verbs were `gh_*` names, and "the coupled driver lives
@@ -7565,6 +7645,23 @@ branch `claude/step-29-balls`.
   less the loads, for twenty numbers a cell kept, uploaded and rebuilt at every regrid:
   recomputed **(proposed)**, the question closed.
 
+**2026-12-14, step 29a: AMR-23 adopted.** Branch `claude/step-29a-amr-23` off `main` after
+step 29 (fb73b5c). Developed against TreeAMR's `main` (1fbbcd1, version 0.3.12) beside a
+TreeIOHDF5 whose compat admitted it, in a scratch environment, before either was registered.
+`adapt_case!` on a layout is `adapt_case_layout!`: `A`'s members up to `D` as their group with
+one hook per member, the schedules with the layout as their atlas, the initial data each
+set's hook's own callback at the mapped point (`PointFill`), which on a curved patch makes
+`A_d` the circulation along the chord, from the patches' spacings on the starting forest
+(only affine patches refine). Measured on the laptop:
+
+- Under a one-patch affine atlas the field loop's adaptive run (`maxlevel = 1`, two chunks)
+  is the brick's bit for bit: both adapt in 2 passes to 20 blocks and take 8 steps.
+- The blast on `SevenPatchBall(1, 3, (4, 3))`, `N = 6`, `maxlevel = 1`, to `t = 1/5`: the
+  adaptation converges in 2 passes, the cube's inner `2³` roots refine (352 blocks to 408,
+  64 at level 1, all in the cube) and the second chunk keeps them; `∇·𝔅` 3.1e−16; every set
+  unified but `A`'s coarse copies on the coarse-fine faces, 4 ulp from their fine edges'
+  restriction, as on the brick's adaptive run (where `isunified` is false the same way).
+
 ## Validation ladder
 
 **2026-10-14, step 5 — The staggered scheme in 1D: smooth problems (rung 1a).**
@@ -9414,4 +9511,26 @@ on Trillium (job 3111858) bounds-checked 411 s, four threads 267 s, MPI 288 s; o
 H200 (Symmetry job 637544) `Float64` 634 s and `Float32` 598 s, the first past the gate's
 ten minutes, with the code a20478a's 550 s had run. So the ball's blast moved to the
 device tests' full tier on a device, as step 28 moved the cube against the brick; on the
-CPU standing in it stays in the gate.
+CPU standing in it stays in the gate. The gate on 2bbc529 (study `treegrrmhd-gate-2bbc529cbc`, posted
+as the status `gate`) passed: Trillium (job 3112194) bounds-checked 412 s, four threads
+267 s, MPI 290 s; one H200 (Symmetry job 637608) `Float64` 370 s, `Float32` 340 s.
+
+AMR-23's request was amended on 2026-12-13 after a review against TreeAMR's source on
+`main` (0.3.11), which confirmed it small upstream (`adapt_members!`, the group's schedule
+with an atlas and `regrid!`'s group element exist; `adapt_entries` takes no group). The
+amendments: the bit-for-bit condition is "glues that exchange no axes", not "no kinked
+glue", since across a turned glue that copies a member reads from the member the glue
+carries it onto; the refusal is a kinked glue's; the criterion receives the `SetGroup` in
+its slot, not the members spread; a member's `nothing` hook falls back to `boundary`, as in
+AMR-22; one callback for every member or a tuple of one each, and `group => nothing`
+resizes; the hooks act only in the cycle's own fills, since its `regrid!` has no transfer;
+the acceptance flags alike in all three runs and tests the hooks with a negative control;
+and optionally the same for a `RotationPair`.
+
+Step 29a (AMR-23 adopted) on the laptop, with TreeAMR 0.3.12 and TreeIOHDF5 0.2.12 from
+General: the local run's quick tier passed in 355 s (5626, 16751, 15764 and 51 passed; the
+spawning files 5m53s), the clean checkout of a4f5ca6 in 497 s with the same counts, the
+device tests on Metal (quick) in 435 s; in the gate tier `ball_tests.jl` 342 s (the
+adaptive blast 94 s of it), `geometry_tests.jl` 122 s and `prerequisite_tests.jl` 8 s,
+passed in 519 s (291 passed). `coupled/` resolves under `TreeAMR = "0.3.12"` beside
+TreeGeneralizedHarmonic's `main`.

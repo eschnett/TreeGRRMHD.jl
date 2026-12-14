@@ -93,10 +93,9 @@ end
     # periodic case on the annulus, whose circles are outer faces, or on an open affine
     # box) running with its ghosts unfilled — since step 26 such a face takes the case's
     # hooks (`annulus_tests.jl`), and until then it was refused outright; a layout case
-    # adapting its mesh under `evolve!` before AMR-23 (until rung P5 a static mesh and a
-    # checkpoint were refused too; `ball_tests.jl` and `checkpoint_tests.jl` run them);
     # and neutrinos on a layout before rung P7. (Until step 24 a non-affine patch was
-    # refused too.)
+    # refused too, until rung P5 a static mesh and a checkpoint, and until AMR-23 an
+    # adaptive run; `ball_tests.jl` and `checkpoint_tests.jl` run them.)
     case = geo_case2()
     annulus = PolarAnnulus(1.0, 2.0, (4, 2))
     fa = layout_forest(Float64, annulus; N=8)
@@ -109,9 +108,6 @@ end
     # A forest that is not the layout's.
     fb = Forest{Float64}(case.roots; N=8, periodic=case.periodic, extents=case.extents)
     @test_throws ArgumentError mhd_fields(Float64, fb; layout=GEO_BOX2)
-    lc = MHDCase(case; layout=GEO_BOX2)
-    @test_throws "AMR-23" evolve!(lc, Val(2); N=8, t_end=0.1, limiter=:mc, maxlevel=1,
-                                  refine_tol=0.1, coarsen_tol=0.01)
     @test_throws ArgumentError MHDCase(case; layout=GEO_BOX3)    # a 3D layout, a 2D case
 end
 
@@ -199,6 +195,23 @@ end
     # from the physical spacings, the stage solve and both limiters): a few steps on the
     # brick and under the atlas, every state and the step count equal.
     geo_run(2)
+end
+
+@tier :gate @testset "An adaptive run under a one-patch affine atlas is the brick's bit for bit" begin
+    # Guards `evolve!`'s initial adaptation on a layout (step 29a; AMR-23, TreeAMR 0.3.12;
+    # `adapt_case_layout!`): `A`'s chart group as one element with its members' hooks, the
+    # initial data at the positions the atlas maps, the schedules with the atlas, the flags
+    # of the affine patch — through all of it, on an affine patch, the brick's numbers.
+    # The field loop with `maxlevel = 1`, two chunks. Measured: both adapt in 2 passes to
+    # 20 blocks and take 8 steps, every state equal to the bit.
+    case = geo_case2()
+    kw = (; N=8, t_end=0.04, chunk=0.02, limiter=:mc, maxlevel=1, refine_tol=0.2,
+          coarsen_tol=0.05, buffer=2)
+    rb = evolve!(case, Val(2); kw...)
+    rl = evolve!(MHDCase(case; layout=GEO_BOX2), Val(2); kw...)
+    @test rb.passes ≥ 1 && rb.nblocks > nleaves(Forest{Float64}(case.roots; N=8))
+    @test (rl.passes, rl.nblocks, rl.nsteps) == (rb.passes, rb.nblocks, rb.nsteps)
+    @test bits_equal(rl.u, rb.u)
 end
 
 @tier :full @testset "A run under a one-patch affine atlas is the brick's run bit for bit: D=3" begin

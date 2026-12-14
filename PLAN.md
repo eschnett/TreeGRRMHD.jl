@@ -28,6 +28,7 @@ can carry.
 - [Step 27a — The sets as tensor components](#step-27a--the-sets-as-tensor-components)
 - [Step 28 — A kinked glue in 2D (P4)](#step-28--a-kinked-glue-in-2d-p4)
 - [Step 29 — The balls (P5)](#step-29--the-balls-p5)
+- [Step 29a — An adaptive run on a ball (AMR-23)](#step-29a--an-adaptive-run-on-a-ball-amr-23)
 - [Step 30 — The coupled star on a ball (P6)](#step-30--the-coupled-star-on-a-ball-p6)
 - [Step 31 — The tabulated star with neutrinos on a ball (P7)](#step-31--the-tabulated-star-with-neutrinos-on-a-ball-p7)
 - [Step 32 — Review pass](#step-32--review-pass)
@@ -111,7 +112,7 @@ Stated in full in `CODE.md`, "Requests still waiting":
 | — | TreeAMR 0.3.6: a set's variables as tensor components (its M24) | step 27a | landed (registered 2026-12-06; TreeIOHDF5 0.2.5 the first to admit it) |
 | AMR-16 | chart components across a group of sets and glues, on M24 | step 28 on, and P3's ball since TreeAMR 0.3.5 | landed, TreeAMR 0.3.9 (its M25, registered 2026-12-11; TreeIOHDF5 0.2.9 the first to save a chart set) |
 | AMR-22 | a group's members' hooks in `regrid!` (found in step 28) | step 29 (P5), a ball refined | landed, TreeAMR 0.3.10 (registered 2026-12-12; TreeIOHDF5 0.2.10 the first to admit it); `regrid_pairs` hands `A`'s group |
-| AMR-23 | a group of sets in the several-set initial adaptation (found in step 29) | an adaptive `evolve!` on a layout | wanted; `evolve!` refuses `maxlevel > 0` on a layout, naming it; a static mesh and a script's regrid refine a ball |
+| AMR-23 | a group of sets in the several-set initial adaptation (found in step 29) | step 29a, an adaptive `evolve!` on a layout | landed, TreeAMR 0.3.12 (TreeIOHDF5 0.2.12 the first to admit it); `adapt_case_layout!` hands `A`'s group |
 | MP-1 | a kinked layout in 2D, `FivePatchDisk` | step 28 | wanted; workaround: the disk in `test/helpers/`, marked MP-1 |
 | AMR-18 | bounded interpolation across a glue | step 28 measures without it | wanted |
 | GH-11 | the coupling on a ball | step 30 | waiting |
@@ -362,8 +363,8 @@ geometry measured, which decides that **(open)**.
 *State (2026-12-12, branch `claude/step-29-balls`):* built and measured on the laptop;
 `CODE.md`'s ladder has the numbers, `HISTORY.md` ("Multi-patch domains") the record.
 `evolve!` takes a static mesh, checkpoints and restarts on a layout; an adaptive run
-there waits for AMR-23 (found here: TreeAMR's several-set initial adaptation takes no
-group), refused naming it, while a static mesh and a script's regrid refine a ball's cube.
+there waited for AMR-23 (found here: TreeAMR's several-set initial adaptation took no
+group), which step 29a adopts; a static mesh and a script's regrid refine a ball's cube.
 The blast, the Cowling star and the magnetized star on the seven-patch ball are the
 brick's where they should be; the magnetized star found the potentials' hook at a curved
 outer face writing the Cartesian `A_d` (fixed, guarded on the annulus), and the device run
@@ -375,6 +376,24 @@ stays recomputed **(proposed)**: about 8% of a ball's step. The gate passed on a
 `amddebugq` hour; four threads 1287 s; MPI 745 s; the device full tier on an H200, 556 of
 556 in 44m22s; under MPI on two H200s, 550 of 551 in 50m09s, the one broken the cube
 against the brick, not run under MPI).
+
+## Step 29a — An adaptive run on a ball (AMR-23)
+
+`CODE.md`: "Refinement on a ball", "On a forest of patches". Waits: **AMR-23**.
+
+Changes: `[compat]` `TreeAMR = "0.3.12"`, `TreeIOHDF5 = "0.2.12"` (the first to admit it),
+and `TreeAMR = "0.3.12"` in `coupled/`; `adapt_case!` on a layout hands `A`'s chart group
+with its members' hooks and initial data at the mapped positions; `evolve!` lifts its
+refusal of `maxlevel > 0` on a layout; the probe retired, the request into `HISTORY.md`.
+
+Accept: an adaptive run under a one-patch affine atlas the brick's bit for bit; an adaptive
+blast on a ball whose cube refines and no shell does, every state unified; the suite green
+as every step's, from a clean checkout once both releases are registered.
+
+*State (2026-12-14, branch `claude/step-29a-amr-23`):* built and measured; with TreeAMR
+0.3.12 and TreeIOHDF5 0.2.12 from General the local run (355 s), the device tests on
+Metal and the clean-checkout check (497 s) pass, and the gate tier of the three files it
+changes (519 s). Not run: the cluster gate and full tier.
 
 ## Step 30 — The coupled star on a ball (P6)
 
