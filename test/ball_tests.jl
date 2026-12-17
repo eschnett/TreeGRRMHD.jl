@@ -98,13 +98,16 @@ end
     blocks = cb_cube_blocks(rb.p, rl.p)
     @test count(last, blocks) == 64
     @test all(((b, c, inside),) -> !inside || Array(rl.p.spacings)[b] == 1 / 32, blocks)
-    s = cb_compare(rb.p, rl.p, rb.u, rl.u, blocks)
+    s = cb_compare(rb.p, rl.p, rb.u, rl.u, blocks; tol=cb_cpu_tol(rb.p, rb.u))
     dub, dul = similar(rb.u), similar(rl.u)
     BL.mhd_rhs!(dub, rb.u, rb.p, 0.0)
     BL.mhd_rhs!(dul, rl.u, rl.p, 0.0)
-    c = cb_compare(rb.p, rl.p, dub, dul, blocks)
-    @info "The refined ball's cube against the refined brick: the state after the regrid " *
-          "equal in the 64 refined blocks: $(s.claimed); one right-hand side: $(c.claimed), " *
+    c = cb_compare(rb.p, rl.p, dub, dul, blocks; tol=cb_cpu_rhs_tol(rb.p, rb.u),
+                   allow=CB_CPU_ALLOW)
+    @info "The refined ball's cube against the refined brick, to rounding: the state after " *
+          "the regrid equal in the 64 refined blocks: $(s.claimed) (within $(s.worst)); one " *
+          "right-hand side: $(c.claimed) (within $(c.worst); $(c.nbeyond) of $(c.nclaimed) " *
+          "numbers beyond), " *
           "$(c.ndiff) numbers differ, the deepest $(c.reach) cells from the cube's faces; " *
           "∇·𝔅 $(max_div_B(rl.p, rl.u, 0.0))"
     @test s.claimed && c.claimed

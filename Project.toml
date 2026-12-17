@@ -1,6 +1,6 @@
 name = "TreeGRRMHD"
 uuid = "f3727fb5-afac-43cc-bb8c-9034b99ae834"
-version = "0.1.0"
+version = "0.2.0"
 authors = ["Erik Schnetter <schnetter@gmail.com>"]
 
 [deps]
@@ -14,8 +14,8 @@ TreeAMR = "91bc416d-811c-44c1-9bc4-b9c8bbdbbd08"
 TreeIOHDF5 = "49af10b2-b28a-4989-bafa-527ac30d3246"
 TreeMultiPatch = "7cd1219e-1b18-4d4d-a931-ceef91256e6d"
 
-# IMEXRungeKutta and TreeMultiPatch are not in the General registry, so a clean clone
-# finds them here, from its remote and never from a sibling checkout; TreeAMR,
+# IMEXRungeKutta is not in the General registry, so a clean clone finds it here, from
+# its remote and never from a sibling checkout; TreeAMR, TreeMultiPatch,
 # SpacetimeMetrics and EntropyEOS are, and need no entry. `[sources]` is a
 # 1.11 feature, below the Julia floor (1.13; see "Julia version" in
 # `CODE.md`). IMEXRungeKutta 1.4 is the release the plan's steps 4a–4c ended
@@ -33,21 +33,22 @@ TreeMultiPatch = "7cd1219e-1b18-4d4d-a931-ceef91256e6d"
 # declare them; the Cartesian sets' components are 0.3.6's (M24), and 0.3.10's `regrid!`
 # fills such a group with its members' own hooks (AMR-22), as `regrid_pairs` hands it, and
 # 0.3.12's several-set `adapt_to_initial_data!` takes such a group (AMR-23), as
-# `adapt_case!` hands `A`'s on a layout. TreeIOHDF5 0.2.9 is the first to save a chart set,
-# and 0.2.12 the first to admit TreeAMR 0.3.12 ("Every patch: symmetric balls" in
-# `CODE.md`).
+# `adapt_case!` hands `A`'s on a layout. TreeAMR 0.4 is 0.3.12's API on KernelAbstractions
+# 0.10, whose CPU backend (PoCL) compiles every kernel as device code ("Precision and
+# devices" in `CODE.md`), and 0.4.1 the first to bound a CPU workgroup at 64 work-items,
+# which the tabulated stage solve needs (AMR-24); TreeIOHDF5 0.2.14 and TreeMultiPatch 0.1.5
+# are the first releases that admit it.
 [sources]
 IMEXRungeKutta = {rev = "main", url = "https://github.com/eschnett/IMEXRungeKutta.jl"}
-TreeMultiPatch = {rev = "main", url = "https://github.com/eschnett/TreeMultiPatch.jl"}
 
 [compat]
 Adapt = "4"
 EntropyEOS = "2.5"
 IMEXRungeKutta = "1.4"
-KernelAbstractions = "0.9.42"
+KernelAbstractions = "0.10"
 SpacetimeMetrics = "1.7"
 StaticArrays = "1"
-TreeAMR = "0.3.12"
-TreeIOHDF5 = "0.2.12"
-TreeMultiPatch = "0.1.2"
+TreeAMR = "0.4.1"
+TreeIOHDF5 = "0.2.14"
+TreeMultiPatch = "0.1.5"
 julia = "1.13"

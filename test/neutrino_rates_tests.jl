@@ -359,7 +359,7 @@ end
     out[i] = R + Q + r[2].κa0 + r[3].κs1 + absorption_opacity(r[2], ρs[i], r[2].Eβ)
 end
 
-@tier_each (T === Float64 ? :quick : :gate) @testset "The rates run inside a CPU kernel, bit for bit, allocation-free: T=$T" for T in
+@tier_each (T === Float64 ? :quick : :gate) @testset "The rates run inside a CPU kernel, to rounding, allocation-free: T=$T" for T in
                                                                                    (Float64,
                                                                                     Float32)
     # Guards kernel-callability: the models and the composition are `isbits`,
@@ -377,7 +377,9 @@ end
     nr_kernel!(CPU())(out, m, ρs, ts, c; ndrange=16)
     synchronize(CPU())
     @test eltype(out) === T
-    @test isequal(out, host)
+    # To rounding (`kernel_rounding`), rate by rate: PoCL's `exp` and `log` are not
+    # Julia's (TreeAMR 0.4).
+    @test all(i -> kernel_rounding((out[i],), (host[i],)), 1:16)
     @test (@inferred neutrino_rates(m, ρs[1], ts[1], ts[1], c)) isa NTuple{3,SpeciesRates{T}}
     @test rec_allocations(neutrino_rates, m, ρs[1], ts[1], ts[1], c) == 0
     @test rec_allocations(effective_rates, neutrino_rates(m, ρs[1], ts[1], ts[1], c)[1],

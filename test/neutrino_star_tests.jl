@@ -40,7 +40,7 @@ end
 @testset "A kernel's tabulated rates are the pointwise rates at its cell's state" begin
     # Guards the composition's way into the kernels (`TabulatedRates`, `cell_rates`): the
     # opacity kernel's κ at every owned cell equals `neutrino_rates` at the cell's `ρ★`,
-    # `T = 10^u` and `Yₑ` with the composition there, bit for bit, across the synthetic
+    # `T = 10^u` and `Yₑ` with the composition there, to rounding, across the synthetic
     # table's densities and temperatures; a cell with `ρ★ = 0` or a warm start that is
     # not finite has none, as `P` is before the first fill.
     d = ns_synthetic()
@@ -80,7 +80,9 @@ end
     end
     @info "Tabulated rates in the opacity kernel against pointwise, worst relative " *
           "difference" worst n nzero
-    @test worst == 0
+    # To rounding: the kernel's `exp` and `log` are PoCL's (TreeAMR 0.4); measured
+    # 8.4e-16 on the laptop.
+    @test worst ≤ 64 * eps(Float64)
     @test nzero == 2
     # Allocation-free and inferred, as a kernel needs.
     Pc = ntuple(v -> v == NS.P_RHO ? 1e-6 : v == NS.P_UEOS ? 0.5 : v == NS.P_YE ? 0.3 : 0.0,

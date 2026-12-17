@@ -2569,6 +2569,52 @@ layout, and `test/ball_tests.jl` gains an adaptive blast on a ball whose cube re
 static mesh (`refine`, `tov_boxes!` with its layout) and a script's regrid
 (`regrid_state!`, the coupled script's) refine a ball's cube today.
 
+#### AMR-24 — A CPU launch in a workgroup the kernel can run (landed in TreeAMR 0.4.1)
+
+**2026-12-16.** Found moving to TreeAMR 0.4 and requested as below; Erik decided the same
+day that the workaround goes into this package's tests, specs and scripts and the fix
+into TreeAMR as 0.4.1. **2026-12-17:** landed in TreeAMR 0.4.1 (eschnett/TreeAMR.jl#95),
+which caps every CPU launch by owner at 64 work-items a workgroup
+(`TREEAMR_CPU_WORKGROUP` changes it at load time). Checked against this package by the
+session that made it: `tabulated_tov_tests.jl` and `neutrino_star_tests.jl`, without
+forced bounds checks, with DD2 and PoCL's own limit raised to 4096, 310 of 310 in 1005 s
+at four threads on a Symmetry node. `[compat]` took `TreeAMR = "0.4.1"` and TreeIOHDF5
+0.2.14, its first release to admit 0.4.1, and the workaround came out. The request as it stood:
+
+**Why** (as requested). On the CPU, TreeAMR 0.4 launches a block as one workgroup, up to the kernel's
+own cap as PoCL reports it, in slabs where the block is over it ("The CPU backend" in
+TreeAMR's `CODE.md`). The tabulated star's stage solve, `ohm_kernel!` (`stage_solve!`'s
+`map_blocks!` over `U`, ten variables, blocks of 8³), compiled without forced bounds
+checks, crashes there: PoCL reports a cap of 166 work-items for it, TreeAMR launches slabs
+of 128 (8×8×2), and 75 launches run before the 76th dies, `SIGSEGV` or `SIGBUS` with the
+bit pattern of a `Float64` as the faulting address, at one thread and at four, on Apple's
+M3 and on a Trillium node; a cell that takes a deeper branch of the solve, presumably,
+needs more than the cap allows for. With PoCL's device limit `POCL_MAX_WORK_GROUP_SIZE`
+at 64 it runs and the tabulated tests pass; at 128, 256 and 512 it crashes.
+Bounds-checked it runs at the default size, and every other kernel runs at its own. So
+PoCL's reported cap is more than this kernel can hold.
+
+**API.** None new: TreeAMR's CPU launch (`launch_by_slab!`) does not hand a heavy kernel
+workgroups as large as PoCL's reported cap, so that every kernel runs at the size the
+launch picks. This is being made as TreeAMR 0.4.1 **(open)**. The bug in PoCL's cap goes
+to KernelAbstractions or PoCL, with this kernel as its reproducer (the tabulated
+star's `evolve!` in `test/tabulated_tov_tests.jl`, with `POCL_MAX_WORK_GROUP_SIZE` set
+above 128).
+
+**Semantics.** The launch's result is unchanged by the bound: a block in several
+workgroups is the same block, as `launch_by_slab!` already makes it when a kernel's cap is
+below the block.
+
+**Upstream acceptance.** A kernel with a large private frame (enough to spill, as a
+tabulated EOS's inlined interpolation does) launched over a block larger than the bound
+runs, and its result is the result at one workgroup per item.
+
+**Downstream check.** `test/tabulated_tov_tests.jl` and `test/neutrino_star_tests.jl`
+run with the workaround removed. Until then `test/runtests.jl`, `coupled/runtests.jl` and
+`bin/tables.jl` (which every script that reads a table includes) set
+`POCL_MAX_WORK_GROUP_SIZE = 64` before any kernel runs, unless it is set already; marked
+AMR-24. It has no probe: a crash cannot be tried in a testset.
+
 ### TreeGeneralizedHarmonic
 
 **Undated.** GH-4's verbs were `gh_*` names, and "the coupled driver lives
@@ -6622,6 +6668,63 @@ found and changed:
   `Float64`, 147.7 at `Float32`; the DD2 star's 275.1 at `Float32`; on one laptop thread
   (N = 8) the table makes a right-hand side 4.8 times the polytrope's. What remains is in
   `CODE.md`, "Where a device's step goes".
+
+**2026-12-16, TreeAMR 0.4 (version 0.2.0).** TreeAMR 0.4.0 moved to KernelAbstractions
+0.10, whose CPU backend is PoCL: a CPU kernel is compiled as device code. The package went
+to `TreeAMR = "0.4"`, `KernelAbstractions = "0.10"`, TreeIOHDF5 0.2.13 and TreeMultiPatch
+0.1.5, the first releases of each on TreeAMR 0.4; TreeMultiPatch now comes from General, its
+`[sources]` entry dropped. What the move found:
+
+- **One kernel did not compile.** `face_areas_by_query` formed `Val(a)` from an `ntuple`
+  closure's index, constant only where the closure was inlined; the Ohm kernel on the
+  wavy 2D mesh's analytic frame (a test geometry whose `face_area` is not inlined) left it
+  dynamic, which PoCL refused. The three directions are now written out. Two test
+  callbacks (`prereq_values`, `sc_values`) summed over a range and built an `ntuple` of
+  run-time length; the stage solve's kernel test built `MagnetizationCutoff` inside the
+  kernel, whose constructor formats its refusal. Both now use device code only.
+- **A Trillium node found no PoCL device**: `/home` is read-only there and PoCL keeps its
+  cache in `~/.cache/pocl`. The Trillium sites of the gate's and full tier's specs set
+  `POCL_CACHE_DIR` on scratch (found by this and the sibling ports the same day), one
+  cache for every study, since a cold compile of the tabulated kernels is most of a
+  gate's budget. SimLaunch then took both over (eschnett/SimLaunch.jl#10, #11: one cache
+  on scratch per site and architecture, the second at this package's suggestion), and the
+  specs' entries came out.
+- **Bit-identity between kernels and the host, and between kernels' layouts, did not
+  survive.** PoCL's `sin`, `exp`, `log` and `^` are not Julia's, so the kernel-callability
+  tests (the pointwise physics, the metric, the conversions, the DD2 recovery, the stage
+  solve, the rates, the vertex metric) failed bit for bit; and on x86 PoCL's vector
+  functions round apart from its scalar ones, so a point's value depended on its lane: on a
+  Trillium node 312 of 4099 values of one expression differed between one wide launch and
+  launches of one item, and the 2D run translation-invariant along `y` was no longer the 1D
+  run bit for bit (at one thread it still was; the lanes move with the workgroups PoCL cuts
+  a launch into, which follow the thread count). Compiling the suite's kernels unvectorized
+  (`POCL_VECTORIZER_FORCE_VECTOR_WIDTH = 1`, in a cache directory of its own, since PoCL's
+  cache does not key on it) restored the 2D runs but not the cube against the brick, nor
+  the host comparisons. Erik decided (2026-12-16) to relax the claims instead: between
+  kernels and against the host to rounding, the solves to their tolerance with a cell in
+  32 allowed another branch, and a right-hand side's claimed numbers one in 256, where a
+  limiter's input lay within rounding of its switch ("The CPU is a device" in `CODE.md`).
+  A first normalization by each variable's, then each set's, largest value showed the 2D
+  MP5 run 0.23 apart: the gauge's set is zero in the Alfvén wave, rounding noise its only
+  scale; by the state's largest value the runs are 9.2·10⁻¹⁶ apart. The turned run against the run
+  along `x` still held bit for bit on Trillium's nodes; on Symmetry's AMD nodes at four
+  threads, with TreeAMR 0.4.1's workgroups of 64, it did not, and it went to rounding as
+  well (2026-12-17). The iterative solves
+  differ by more than rounding because an iteration that stops at its tolerance carries a
+  rounding difference to that scale: the stage solve 123 tolerances at `Float64` and 470 at
+  `Float32` on a Trillium node, one `Float32` cell of 48 with the entropy's floor on the
+  host and not in the kernel.
+- **The tabulated stage solve crashed** (AMR-24): `ohm_kernel!`'s 76th launch, in slabs of
+  128 work-items under the cap of 166 PoCL reports for it, at 64 not; bounds-checked it
+  ran, which hid it from the gate's one-thread run, while the four-thread run never
+  finished the DD2 files. The tabulated kernels' first compile takes 14 minutes in PoCL's
+  register allocator. The suite and the table scripts capped the workgroup at 64 until
+  TreeAMR bounded a CPU launch, which Erik decided goes into TreeAMR 0.4.1 (2026-12-16);
+  it landed the next day, and the workaround came out before the merge (AMR-24 in
+  "Upstream prerequisites").
+- **The hot DD2 star's device run moved to the full tier on the CPU**, as the cold one was:
+  4m51 at four threads, and more than the gate's bounds-checked run holds.
+- **CI keeps PoCL's cache** between runs, as TreeAMR's does.
 
 ## Multi-patch domains
 

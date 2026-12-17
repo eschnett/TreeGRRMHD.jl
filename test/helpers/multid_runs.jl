@@ -49,41 +49,70 @@ function md_global(p, u, i)
     return out
 end
 
-# Bit for bit: every evolved set of the D-dimensional run is the 1D run's,
-# repeated along the dimensions the solution does not vary in.
-function md_same_as_1d(r1, rD)
+# Every evolved set of the D-dimensional run is the 1D run's, repeated along the dimensions
+# the solution does not vary in, to rounding: the largest difference in each set, relative
+# to the largest magnitude of the 1D run's whole state (a set that is zero in the case, such
+# as a gauge's, has only rounding noise for a scale of its own). Bit for bit on TreeAMR
+# 0.3's CPU backend; on 0.4's PoCL, which vectorizes a kernel and on x86 rounds a vector
+# `sin`, `exp` or `log` by its lane, a point's value depends on where the kernel lays it out
+# ("Precision and devices" in `CODE.md`).
+function md_diff_1d(r1, rD)
     D = length(rD.p.f.U.forest.roots)
-    return all(1:5) do i
-        a1 = md_global(r1.p, r1.u, i)
-        aD = md_global(rD.p, rD.u, i)
-        all(CartesianIndices(size(aD))) do I
-            isequal(aD[I], a1[I[1], I[D + 1]])
+    a1s = ntuple(i -> md_global(r1.p, r1.u, i), 5)
+    aDs = ntuple(i -> md_global(rD.p, rD.u, i), 5)
+    scale = maximum(a -> maximum(abs, a; init=0.0), a1s)
+    return ntuple(5) do i
+        a1, aD = a1s[i], aDs[i]
+        worst = 0.0
+        for v in axes(a1, 2), I in CartesianIndices(size(aD)[1:D])
+            x, y = aD[I, v], a1[I[1], v]
+            isequal(x, y) && continue
+            worst = max(worst, scale > 0 ? abs(x - y) / scale : Inf)
         end
+        worst
     end
 end
 
-# Bit for bit: the turned run is the run with `x` and `y` exchanged and the
-# `z` components negated — `S_i`, `𝔈ⁱ` and `A_i` turned by
-# `R(x, y, z) = (y, x, −z)`, `A_x` the turned `A_y`. Compared with `==`, which
-# is bit identity for every nonzero value and leaves only the sign of a zero
-# free: a `z` component that is exactly zero is `+0` in both runs, where the
-# turn predicts `−0` (`0 − 0 = +0` whichever way the operands came; measured in
-# step 7 on Balsara 1, whose `S_z` and `𝔈ᶻ` vanish identically).
-function md_turned_equal(rx, ry)
+# The bound `md_same_as_1d` holds a run to: measured at most 9.2e−16 on a Trillium node at
+# four threads, 0 at one.
+const MD_ROUNDING = 64 * eps(Float64)
+function md_same_as_1d(r1, rD; tol=MD_ROUNDING, label="")
+    worst = md_diff_1d(r1, rD)
+    @info "The $(length(rD.p.f.U.forest.roots))D run against the 1D run$label, set by set, " *
+          "relative to the state's largest value: $worst"
+    return maximum(worst) ≤ tol
+end
+
+# The turned run against the run with `x` and `y` exchanged and the `z` components negated
+# — `S_i`, `𝔈ⁱ` and `A_i` turned by `R(x, y, z) = (y, x, −z)`, `A_x` the turned `A_y` —
+# set by set, relative to the state's largest value, as `md_same_as_1d`. Bit for bit on
+# TreeAMR 0.3's CPU backend (the sign of a zero aside: a `z` component that is exactly zero
+# is `+0` in both runs where the turn predicts `−0`, step 7); on 0.4's PoCL the turned run's
+# points lie in other lanes, which round apart on x86.
+function md_turned_diff(rx, ry)
     turnU(q, v) = v in (2, 8) ? q[v + 1] : v in (3, 9) ? q[v - 1] : v in (4, 10) ? -q[v] : q[v]
     seg = (1, 3, 2, 4, 5)                 # set i of the turned run is set seg[i] of the run
     sgn = (1, 1, 1, -1, 1)
-    return all(1:5) do i
+    axs = ntuple(i -> md_global(rx.p, rx.u, i), 5)
+    scale = maximum(a -> maximum(abs, a; init=0.0), axs)
+    return ntuple(5) do i
         ay = md_global(ry.p, ry.u, i)
-        ax = md_global(rx.p, rx.u, seg[i])
-        all(CartesianIndices(size(ay)[1:2])) do I
+        ax = axs[seg[i]]
+        worst = 0.0
+        for I in CartesianIndices(size(ay)[1:2]), v in 1:size(ay, 3)
             J = (I[2], I[1])
-            all(1:size(ay, 3)) do v
-                x = i == 1 ? turnU(view(ax, J..., :), v) : sgn[i] * ax[J..., v]
-                ay[I, v] == x
-            end
+            x = i == 1 ? turnU(view(ax, J..., :), v) : sgn[i] * ax[J..., v]
+            isequal(ay[I, v], x) && continue
+            worst = max(worst, scale > 0 ? abs(ay[I, v] - x) / scale : Inf)
         end
+        worst
     end
+end
+function md_turned_equal(rx, ry; tol=MD_ROUNDING)
+    worst = md_turned_diff(rx, ry)
+    @info "The turned run against the run, set by set, relative to the state's largest " *
+          "value: $worst"
+    return maximum(worst) ≤ tol
 end
 
 # The largest violation of a symmetry, relative to each variable's largest

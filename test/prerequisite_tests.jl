@@ -61,8 +61,11 @@ end
 
 # A value per variable that is different at every point and in every set,
 # so that a segment in the wrong place or a transposed copy would show.
-prereq_values(nvars, tag) =
-    x -> ntuple(v -> tag * 100 + v + sum(x[d] * 10.0^(d - 1) for d in eachindex(x)), nvars)
+prereq_values(nvars, tag) = prereq_values(Val(nvars), tag)
+# A kernel's callback (TreeAMR 0.4): the sum over a tuple, not a range, and `nvars` as a `Val`.
+prereq_values(::Val{nvars}, tag) where {nvars} =
+    x -> ntuple(v -> tag * 100 + v + sum(ntuple(d -> x[d] * 10.0^(d - 1), Val(length(x)))),
+                Val(nvars))
 
 @testset "The resolved TreeAMR exports every name the scheme calls" begin
     # Guards an upstream rename. TreeAMR distinguishes physics packages,
@@ -250,8 +253,10 @@ end
     # Guards the premise of the `Analytic` provider ("Metric providers" in
     # `CODE.md`): a metric is an `isbits` value handed to a kernel, and
     # inside the kernel it gives the ADM split, the extrinsic curvature and a
-    # derivative through ForwardDiff's dual numbers — exactly what it gives
-    # on the host, bit for bit. A metric that captured a heap object, or a
+    # derivative through ForwardDiff's dual numbers — what it gives on the
+    # host, to rounding (`kernel_rounding`; PoCL's math library is not
+    # Julia's, TreeAMR 0.4; measured up to 17 ulps of a value, on a Trillium
+    # node). A metric that captured a heap object, or a
     # derivative that fell back to a non-inlined generic path, fails here
     # before step 2 builds on it. `Float32` is the leak detector: a stray
     # `Float64` constant in the metric would widen the result. A spinning
@@ -275,7 +280,7 @@ end
         x = SVector{4,T}(zero(T), (xs.work[Tuple(I)..., d, b] for d in 1:3)...)
         host = prereq_metric_host(m, x)
         host isa NTuple{5,T} || (wrong += 1)
-        all(v -> isequal(out.work[Tuple(I)..., v, b], host[v]), 1:5) || (wrong += 1)
+        kernel_rounding(ntuple(v -> out.work[Tuple(I)..., v, b], 5), host) || (wrong += 1)
     end
     @test wrong == 0
     @test all(isfinite, out.work)

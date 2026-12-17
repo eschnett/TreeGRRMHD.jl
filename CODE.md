@@ -130,6 +130,7 @@ rather than diverging silently.
 - [Precision and devices](#precision-and-devices)
   - [Threads](#threads)
   - [Devices](#devices)
+  - [The CPU is a device](#the-cpu-is-a-device)
   - [The per-phase table](#the-per-phase-table)
   - [The tabulated star's cost](#the-tabulated-stars-cost)
   - [Where a device's step goes](#where-a-devices-step-goes)
@@ -383,7 +384,12 @@ This is a **physics package** in TreeAMR's sense (its `CODE.md`,
 "Companion interface"): it uses TreeAMR's exports and its `public`
 communicator verbs, with one exception — `tov_boxes!` reads `Forest`'s
 field `leaves` —, and bounds TreeAMR from below within a minor series,
-`TreeAMR = "0.3.10"`: 0.3 is the release of closed blocks (M22), 0.3.3 the
+`TreeAMR = "0.4.1"`. 0.4 is 0.3.12's API on KernelAbstractions 0.10 (its M18),
+whose CPU backend compiles every kernel as device code ([Precision and
+devices](#precision-and-devices)), and 0.4.1 the first to bound a CPU workgroup
+at 64 work-items, which the tabulated stage solve needs (AMR-24); within it the
+API is 0.3's, in which 0.3
+is the release of closed blocks (M22), 0.3.3 the
 first with `isunified` and `unified_deviation`, which check that every
 stored state is unified ([Every state is unified](#every-state-is-unified)),
 0.3.6 the first whose field sets take their variables as tensor
@@ -392,8 +398,9 @@ components (M24), as every Cartesian set of this package declares them
 first with a patch's chart basis and groups of sets (M25, AMR-16), as the
 staggered sets declare theirs, 0.3.10 the first to regrid a group with its
 members' own hooks (AMR-22), and 0.3.12 the first whose several-set initial
-adaptation takes a group (AMR-23). Beside it `[compat]` takes TreeIOHDF5 0.2.12 or
-later, the first to admit TreeAMR 0.3.12 (0.2.9 the first to save a chart set). The prerequisite tests check the
+adaptation takes a group (AMR-23). Beside it `[compat]` takes KernelAbstractions 0.10,
+TreeIOHDF5 0.2.14 and TreeMultiPatch 0.1.5, the first releases of each to admit TreeAMR
+0.4.1 (TreeIOHDF5 0.2.9 the first to save a chart set). The prerequisite tests check the
 names it calls against the exports and the public names, and `src/device.jl` uploads its own metadata with
 `KernelAbstractions.allocate` rather than reaching for TreeAMR's internal
 `todevice`.
@@ -720,11 +727,9 @@ calls the new method, allocates nothing.
 
 For [multi-patch domains](#multi-patch-domains), a dependency since their
 first step (step 23): the layouts, their forests, maps and atlases, on
-TreeAMR 0.3 as this package is, `[compat]` `0.1.2`. It is not in the
-General registry yet (its plan's M3, Erik's): until it is, it comes by URL
-in `[sources]` (`rev = "main"`), in `Project.toml` and in
-`test/Project.toml`, whose test layouts are written against its
-`PatchLayout`. What the design uses of it is there today (`layout_forest`,
+TreeAMR 0.4 as this package is, `[compat]` `0.1.5`, from the General registry,
+in `Project.toml` and in `test/Project.toml`, whose test layouts are written
+against its `PatchLayout`. What the design uses of it is there today (`layout_forest`,
 `check_layout`, `affine_patch`, `affine_map`, and TreeAMR's `chart_map` and
 `chart_jacobian` for a layout, past each patch's box); step 23 uses the
 first four, `layout_patches` and the `PatchLayout` type.
@@ -2915,8 +2920,9 @@ repairs its predictor and writes back only `E`.
 **As built** (`src/stage_solve.jl`):
 `solve_ohm_stage(eos, opts, proj, pol, model, m, cons★, E★, B, γΔt,
 guesses; stage) -> (E, prim, result, recoveries)`, with `proj` the
-recovery's `ProjectionOptions` and `model` the conductivity model,, allocation-free and bit-identical in a
-CPU kernel at `Float64` and `Float32`.
+recovery's `ProjectionOptions` and `model` the conductivity model, allocation-free, and in a
+CPU kernel the host's to the solve's tolerance at `Float64` and `Float32` ([The CPU is a
+device](#the-cpu-is-a-device)).
 
 - **The iteration runs on the fluid's share** of the energy and momentum,
   `X = (S_f, τ_f)`, not on `v`. Each iteration recovers the fluid from `X`
@@ -4007,7 +4013,7 @@ conversion from SpacetimeMetrics' derivative-last `dmetric` is written in
 the same `dmetric` call: `metric_gradient(::Analytic, …)` calls
 SpacetimeMetrics' allocation-free `ExtrinsicCurvature(g, dg)` (SM-1,
 SpacetimeMetrics 1.7.0) on the same `dmetric` result, and the pointwise
-layer is bit-identical in a CPU kernel.
+layer in a CPU kernel is the host's to rounding.
 
 **The `Analytic` provider is evaluated pointwise, where each kernel needs
 it**, and nothing is cached. Every kernel calls
@@ -5346,22 +5352,23 @@ the host for a viewer; on the CPU `hostcopy` returns the set itself; the host's 
 the device set's layout and declarations, its components among them).
 
 A SpacetimeMetrics metric is an `isbits` kernel argument: inside a `map_blocks!` kernel it
-gives the ADM split, `K_ij` and a ForwardDiff derivative bit-identical to the host at
-`Float64` and `Float32` (measured, Kerr-Schild at `a = M/2`). That is the premise of the
-`Analytic` provider.
+gives the ADM split, `K_ij` and a ForwardDiff derivative, the host's to rounding at
+`Float64` and `Float32` (measured, Kerr-Schild at `a = M/2`: up to 17 ulp of a value on a
+Trillium node; [The CPU is a device](#the-cpu-is-a-device)). That is the premise of the `Analytic` provider.
 
 The pointwise layer — `Metric3`, `prim2con`, `con2prim_hydro`, `con2prim_ideal` — runs
-inside a KernelAbstractions kernel bit-identically to the host at `Float64` and `Float32`,
-allocation-free and inferred, and so does `GeometricEOS` around a table at `Float64`. So
-does the pointwise physics — `Analytic(KerrSchild)` with its ForwardDiff derivatives, the
-stress-energy, both Riemann solvers in every direction, Ohm's law, both source forms, the
-UCT EMF and the gauge terms — at `Float64` and `Float32`, and the stage solve on every
-branch. `lower`, `raise`, `dot_up` and `dot_down` multiply with plain `*` and `+` (`mul3` in
+inside a KernelAbstractions kernel at `Float64` and `Float32`, allocation-free and
+inferred, and so does `GeometricEOS` around a table at `Float64`, the recoveries agreeing
+with the host's to their tolerance. So does the pointwise physics — `Analytic(KerrSchild)`
+with its ForwardDiff derivatives, the stress-energy, both Riemann solvers in every
+direction, Ohm's law, both source forms, the UCT EMF and the gauge terms — the host's to
+rounding at `Float64` and `Float32`, and the stage solve on every branch, to its
+tolerance ([The CPU is a device](#the-cpu-is-a-device)). `lower`, `raise`, `dot_up` and `dot_down` multiply with plain `*` and `+` (`mul3` in
 `src/metric3.jl`), which is never fused: StaticArrays' matrix product accumulates with
 `muladd`, which LLVM fused differently in the kernel and on the host, so three of the 79
 numbers differed in the last bit. `GeometricEOS` around a table is not `isbits` (the table
-holds arrays) and is passed to a CPU kernel as it is; it carries an `Adapt` rule for a
-device.
+holds arrays); it carries an `Adapt` rule, which a kernel's launch applies on a device and,
+since TreeAMR 0.4, on the CPU.
 
 Every kernel of the scheme and of the driver's initial data takes its geometry as
 `to_backend` arrays of the block origins and spacings, with the geometry provider and the
@@ -5441,10 +5448,11 @@ recoveries):
 
 **Two kernels compiled apart round apart**, on a device, even where their source
 arithmetic is the same: the same expression inlined into different code is contracted
-into different `fma`s. So a claim that two meshes agree bit for bit — the cube of a ball
-and the brick (rung P3, "Every patch: the ladder") — holds on the CPU, and on a device to
-the device's own rounding: the two differ by no more than one of them differs from its
-host run. CUDA.jl 6.4 offers no switch for the contraction: GPUCompiler asks the NVPTX
+into different `fma`s. So a claim that two meshes agree — the cube of a ball and the
+brick (rung P3, "Every patch: the ladder") — holds to rounding: on a device the two differ
+by no more than one of them differs from its host run, and on the CPU, whose kernels are
+PoCL's since TreeAMR 0.4, by `64 eps` of each set's largest value ([The CPU is a
+device](#the-cpu-is-a-device)). CUDA.jl 6.4 offers no switch for the contraction: GPUCompiler asks the NVPTX
 back-end for it, `ptxas` runs with its default `--fmad=true`, and the compiler runs in the
 world CUDA.jl froze at its `__init__`, so neither `JULIA_LLVM_ARGS` nor a method redefined
 after loading reaches it ([HISTORY.md, "Multi-patch
@@ -5539,6 +5547,58 @@ groups and the recovery up to 14% slower, and 16×16×2 does not launch (a kerne
 uses 255 registers a thread). An integer is a row along the first axis, which
 KernelAbstractions pads with ones, so most of its threads idle on a block 16 points wide:
 64, 128 and 256 make a step 2.2, 2.6 and 6.2 times slower.
+
+### The CPU is a device
+
+TreeAMR 0.4 runs its kernels on KernelAbstractions 0.10, whose CPU backend is PoCL: a
+kernel on the CPU is compiled as device code, as on a GPU (what the move changed is in
+[HISTORY.md, "Precision and devices"](HISTORY.md#precision-and-devices)).
+Everything a kernel calls is device code, since the same kernels run on Metal and CUDA;
+what the CPU's numbers are claimed to be follows from it.
+
+- **A kernel's math library is PoCL's.** Its `sin`, `exp`, `log` and `^` round apart from
+  Julia's, so a value a kernel forms is the host's to rounding, and arithmetic alone is
+  the host's exactly. And PoCL vectorizes a kernel across its work-items, and on x86 its
+  vector functions round apart from its scalar ones: the same expression at the same
+  point rounds by its lane, and the lanes move with the workgroup PoCL cuts a launch
+  into, which follows the thread count (on a Trillium node 312 of 4099 values of one
+  expression differed between a wide launch and launches of one item; none on Apple's
+  M3).
+- **So every claim between kernels and the host, or between two kernels' layouts, is to
+  rounding on the CPU**, as it is on a device ("Devices"): the pointwise
+  layer and the metric against the host to `64 eps` of a point's largest value
+  (`kernel_rounding`); the recoveries and the stage solve against the host to `1000` of
+  their tolerances, a cell's flags and iteration count apart in at most one cell in 32
+  (`solve_agrees`; a cell within rounding of a branch's threshold, the entropy's floor
+  or Newton's switch, takes the other branch); a 2D or 3D run translation-invariant
+  along its new axes against the 1D run, a run along `y` against the run along `x`
+  turned, the cube against the brick, and a glued face's two copies, to `64 eps` of the
+  state's largest value (`md_same_as_1d`, `md_turned_equal`, `cb_cpu_tol`), a right-hand side at the state's scale over `h` (`cb_cpu_rhs_tol`) but
+  for at most one in 256 of its numbers, where a limiter's input is within rounding of
+  its switch (a stencil that reads a wrong point moves nearly all of them). A run at one thread and the same run at four still agree line for line
+  (`test/threading_tests.jl`), and so do a run and its MPI ranks.
+- **Measured** (a Trillium node, the gate tier; at one thread every comparison between
+  kernels was exact, at four threads): the 2D and 3D runs within 9.2·10⁻¹⁶ of the state's
+  largest value; the cube's state within 0.013 of its tolerance and its right-hand side
+  within 0.062; the refined ball's right-hand side 38 tolerances apart at 303 of its
+  498752 claimed numbers (the limiter), some 12 cells deep; a glued edge's two EMFs 4.8·10⁻¹⁵ apart; against the host the conversions
+  within 0.034 of the recovery's tolerance (`Float64`) and 0.22 (`Float32`), the DD2
+  recovery 0.006, the stage solve 123 (`Float64`) and 470 (`Float32`, one cell of 48 with
+  the entropy's floor on the host alone), the pointwise physics 1.2 eps of a point's
+  largest value, the metric 17 ulp of a value.
+- **A table's arrays reach a CPU kernel through `Adapt`**, as on a device: a
+  `GeometricEOS` around a table is adapted by the launch.
+- **A large kernel's first compile is long.** PoCL compiles each kernel on first use and
+  keeps it in its cache (`~/.cache/pocl`, or `POCL_CACHE_DIR`), keyed by the kernel. The
+  tabulated star's kernels took 14 minutes in PoCL's register allocator on the laptop;
+  afterwards the tabulated tests run in 89 s. CI keeps the cache between runs, and
+  SimLaunch keeps one on scratch for every study of a site, which a Trillium job needs
+  (it cannot write `/home`) and a gate needs (a cold compile of the tabulated kernels
+  is most of its budget).
+- **A CPU workgroup is at most 64 work-items** (TreeAMR 0.4.1, AMR-24). The tabulated
+  stage solve, `ohm_kernel!`, crashed in workgroups of 128 that PoCL's cap for it
+  allowed; at 64 it runs ([HISTORY.md, "Upstream
+  prerequisites"](HISTORY.md#upstream-prerequisites)).
 
 ### The per-phase table
 
@@ -7406,17 +7466,22 @@ The commands are in `CLAUDE.md`, "Commands"; the rule for a new testset in its
   uniform flows, the magnetized star's and the vertex metric's convergence, the mapped
   patch's 3D runs and wave studies, the annulus's waves and rotor, M0's and the coupled
   exchange's rates; on a device (`jobs/device-tests.toml`, `jobs/device-mpi.toml`) the fused
-  recovery and the three 3D stars (the magnetized, the cold and the hot DD2 star).
+  recovery and the three 3D stars (the magnetized, the cold and the hot DD2 star), and the
+  two DD2 stars of the device tests on the CPU too (the hot one took 4m51 there at four
+  threads under PoCL, more than the gate holds bounds-checked).
 
-**The runs and their times** (2026-12-08; the gate's and GitHub's on 68f0d75):
+**The runs and their times** (2026-12-17, on TreeAMR 0.4.1; the gate's CPU half on a
+Trillium node on 9e99dc8, TreeAMR 0.4.0; GitHub's last on TreeAMR 0.3, 2026-12-08 on
+68f0d75):
 
 | Run | Where | Time |
 |---|---|---|
-| local, quick tier | `Pkg.test()` on the laptop (Apple M3 Pro, 3 cores, load about 10) | 302 s: groups of 146–183 s, then the spawning files 106 s |
-| local, device half | `device_tests.jl` on Metal, `Float32`, after it | 93 s |
-| gate, CPU | `jobs/gate.toml`, one Trillium node (job 3058258) | bounds-checked 337 s, four threads 202 s, MPI 220 s |
-| gate, GPU | `jobs/gate-gpu.toml`, one H200 (Symmetry job 630831) | `Float64` 343 s, `Float32` 318 s |
-| quick, GitHub | three jobs on an AMD EPYC 9V74 runner (run 48214070110) | 7m03, 6m55 and 6m34 a job; the suite 294, 270 and 241 s |
+| local, quick tier | `Pkg.test()` on the laptop (Apple M3 Pro, 3 cores) | 389 s |
+| local, device half | `device_tests.jl` on Metal, `Float32`, after it | 80 s |
+| clean checkout | the quick tier with no `Manifest.toml`, Julia 1.13 | 447 s with PoCL's cache warm, 1393 s cold |
+| gate, CPU | `jobs/gate.toml`, one Trillium node (job 3140347) | bounds-checked 474 s, four threads 273 s, MPI 307 s |
+| gate, GPU | `jobs/gate-gpu.toml`, one H200 (Symmetry job 641952, on 15cdc24) | `Float64` 406 s, `Float32` 376 s |
+| quick, GitHub | three jobs on an AMD EPYC 9V74 runner (run 48214070110, TreeAMR 0.3) | 7m03, 6m55 and 6m34 a job; the suite 294, 270 and 241 s |
 
 The suite is compilation-bound: a file costs about as much inside a group as alone (each
 case compiles its own kernels), so the quick tier was cut by instances, not by mesh size.
@@ -7639,8 +7704,8 @@ at one thread with bounds checks (`CLAUDE.md`, "Commands").
 Where each piece of the design lives. The sections named say what it is
 and why.
 
-**The pointwise layer** (each runs inside a KernelAbstractions kernel,
-bit-identically to the host; "Precision and devices"):
+**The pointwise layer** (each runs inside a KernelAbstractions kernel, the host's to
+rounding; "Precision and devices"):
 - the module shell, `src/TreeGRRMHD.jl`; `src/precision.jl` and `src/device.jl`, ported from
   TreeHydro ("Precision and devices");
 - `src/units.jl`: geometric units, `GeometricEOS` ("Thermodynamics");

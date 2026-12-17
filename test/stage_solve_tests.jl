@@ -641,25 +641,26 @@ end
     iters[i] = n
 end
 
-@kernel function st_cut_kernel!(Es, prims, results, iters, eos, opts, proj, pol, μ_max, @Const(σs),
+# The models are built on the host, as a driver builds its own: the constructor checks its
+# arguments and formats its refusal, which a kernel cannot (TreeAMR 0.4's PoCL).
+@kernel function st_cut_kernel!(Es, prims, results, iters, eos, opts, proj, pol, @Const(models),
                                 @Const(metrics), @Const(conss), @Const(E★s), @Const(Bs), γΔt)
     i = @index(Global)
-    model = MagnetizationCutoff(Constant(σs[i]), μ_max)
-    E, q, r, n = solve_ohm_stage(eos, opts, proj, pol, model, metrics[i], conss[i], E★s[i], Bs[i], γΔt,
-                                 cold_guesses(typeof(γΔt)))
+    E, q, r, n = solve_ohm_stage(eos, opts, proj, pol, models[i], metrics[i], conss[i], E★s[i], Bs[i],
+                                 γΔt, cold_guesses(typeof(γΔt)))
     Es[i] = E
     prims[i] = q
     results[i] = r
     iters[i] = n
 end
 
-@tier_each (T === Float64 ? :quick : :gate) @testset "The stage solve runs inside a CPU kernel, bit for bit: T=$T" for T in (Float64, Float32)
+@tier_each (T === Float64 ? :quick : :gate) @testset "The stage solve runs inside a CPU kernel, to its tolerance: T=$T" for T in (Float64, Float32)
     # Guards the kernel-callability the RHS's `solve_imp!` will rely on
     # (step 5): the solve, its options and its result are `isbits`, nothing
     # throws, allocates or fails to infer, and a kernel computes what the
     # host computes, on every branch — the fixed point, Newton from either
     # seed, and the fallback of the strongly magnetized corner — and with
-    # the magnetization cutoff. `Float32` is the leak detector, and a smoke
+    # the magnetization cutoff, to the solve's tolerance (`solve_agrees`). `Float32` is the leak detector, and a smoke
     # test of the solve itself.
     eos64 = rec_gas(2)
     eos = REC_EOS.narrow(eos64, T)
@@ -690,10 +691,15 @@ end
     st_kernel!(backend)(Es, prims, results, iters, eos, opts, proj, pol, σs, metrics, conss, E★s, Bs, γΔt;
                         ndrange=n)
     synchronize(backend)
-    @test isequal(Es, [h[1] for h in host])
-    @test isequal(prims, [h[2] for h in host])
-    @test results == [h[3] for h in host]
-    @test iters == [h[4] for h in host]
+    # To the solve's tolerance (`solve_agrees`), flags and iterations cell by cell but
+    # for a cell in 32 (TreeAMR 0.4: PoCL's math library is not Julia's).
+    tol = max(ST.ohm_tol(T), opts.tol)
+    a = solve_agrees([(Es[i]..., prims[i]...) for i in 1:n],
+                     [(h[1]..., h[2]...) for h in host],
+                     [(results[i], iters[i]) for i in 1:n], [(h[3], h[4]) for h in host], tol)
+    @info "The stage solve in a CPU kernel against the host, T = $T: $(a.differ) of $n cells " *
+          "on another branch; the others within $(a.worst) of the tolerance $tol"
+    @test a.ok
     @test eltype(Es) === SVector{3,T}
     @test all(E -> all(isfinite, E), Es)
     branches = reduce(|, r.flags for r in results)
@@ -702,7 +708,7 @@ end
     @test isbits(OhmStageOptions{T}()) && isbits(results[1])
 
     # With the magnetization cutoff, on cells across the corner where it
-    # tapers σ (f = 0.1): bit for bit, and some cells inside the taper.
+    # tapers σ (f = 0.1): to the tolerance, and some cells inside the taper.
     cσs, cms, ccs, cEs, cBs = T[], Metric3{T}[], NTuple{NU,T}[], SVector{3,T}[], SVector{3,T}[]
     for lσ in (-2, 0, 3), lb in (-1, 0, 1, 2, 3), W in (1.0, 2.0, 10.0)
         m64 = rec_metric(rng)
@@ -722,11 +728,17 @@ end
     cq = Vector{NTuple{NPRIM,T}}(undef, nc)
     cr = Vector{OhmStageResult}(undef, nc)
     cn = Vector{Int}(undef, nc)
-    st_cut_kernel!(backend)(cE, cq, cr, cn, eos, opts, proj, pol, μ_max, cσs, cms, ccs, cEs, cBs, γΔt;
+    models = [MagnetizationCutoff(Constant(σ), μ_max) for σ in cσs]
+    @test isbitstype(eltype(models))
+    st_cut_kernel!(backend)(cE, cq, cr, cn, eos, opts, proj, pol, models, cms, ccs, cEs, cBs, γΔt;
                             ndrange=nc)
     synchronize(backend)
-    @test isequal(cE, [h[1] for h in chost]) && isequal(cq, [h[2] for h in chost])
-    @test cr == [h[3] for h in chost] && cn == [h[4] for h in chost]
+    c = solve_agrees([(cE[i]..., cq[i]...) for i in 1:nc],
+                     [(h[1]..., h[2]...) for h in chost],
+                     [(cr[i], cn[i]) for i in 1:nc], [(h[3], h[4]) for h in chost], tol)
+    @info "The stage solve with the cutoff in a CPU kernel against the host, T = $T: " *
+          "$(c.differ) of $nc cells on another branch; the others within $(c.worst) of $tol"
+    @test c.ok
     tapered = count(i -> 1 < ST.magnetization(cms[i], cBs[i], ST.cons_D(ccs[i]) / cms[i].sqrtγ) <
                          ST_μ_MAX, 1:nc)
     @test tapered >= 3

@@ -15,19 +15,18 @@ TreeMultiPatch = "7cd1219e-1b18-4d4d-a931-ceef91256e6d"
 
 # The package from this checkout, so that `julia --project=test test/runtests.jl <file>`
 # runs a file alone and a SimLaunch study (`env = "test"`) resolves what `Pkg.test` does;
-# the package's own `[sources]` (IMEXRungeKutta) are read through it. TreeMultiPatch is
-# not in the General registry: by URL, as the package takes it (step 23). The test
-# layouts in `helpers/` are written against its `PatchLayout`.
+# the package's own `[sources]` (IMEXRungeKutta) are read through it. TreeMultiPatch comes
+# from General, as the package takes it; the test layouts in `helpers/` are written against
+# its `PatchLayout`.
 [sources]
 TreeGRRMHD = {path = ".."}
-TreeMultiPatch = {rev = "main", url = "https://github.com/eschnett/TreeMultiPatch.jl"}
 
-# TreeAMR from 0.3.4: the tests include its shared test code, `test/shared/TreeTests.jl`,
-# which every release from 0.3.4 on ships; the package itself needs only the root
-# `Project.toml`'s bound.
+# TreeAMR 0.4.1, as the package: the tests include its shared test code,
+# `test/shared/TreeTests.jl`, and their callbacks run in its kernels, which compile as
+# device code on the CPU too from 0.4 on.
 [compat]
 ForwardDiff = "1"
 MPI = "0.20"
 MultiFloats = "3"
-TreeAMR = "0.3.4"
-TreeMultiPatch = "0.1.2"
+TreeAMR = "0.4.1"
+TreeMultiPatch = "0.1.5"

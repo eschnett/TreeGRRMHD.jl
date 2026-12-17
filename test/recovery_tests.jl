@@ -532,10 +532,11 @@ function rec_states(rng, eos, ::Type{T}, n) where {T}
     return prims, metrics, Es, Bs
 end
 
-@tier_each (T === Float64 ? :quick : :gate) @testset "The conversions run inside a CPU kernel, bit for bit: T=$T" for T in (Float64, Float32)
+@tier_each (T === Float64 ? :quick : :gate) @testset "The conversions run inside a CPU kernel, to the recovery's tolerance: T=$T" for T in (Float64, Float32)
     # Guards the kernel-callability every later step relies on: the metric,
     # the EOS, the options and the policy are `isbits` arguments, nothing
-    # throws or allocates, and a kernel computes exactly what the host does.
+    # throws or allocates, and a kernel computes what the host does, to the
+    # recovery's tolerance.
     # `Float32` is the smoke test and the leak detector — a `Float64`
     # constant anywhere in the 3+1 layer would widen a result and fail the
     # element types here.
@@ -546,9 +547,13 @@ end
     prims, metrics, Es, Bs = rec_states(Xoshiro(27), eos, T, 64)
     kh, ki, kf = rec_kernel_run(eos, opts, proj, pol, prims, metrics, Es, Bs)
     hh, hi, hf = rec_host_run(eos, opts, proj, pol, prims, metrics, Es, Bs)
-    @test isequal(kh, hh)
-    @test isequal(ki, hi)
-    @test kf == hf
+    # To the recovery's tolerance (`solve_agrees`; TreeAMR 0.4: PoCL's math library is
+    # not Julia's), the flags cell by cell but for a cell in 32.
+    a = solve_agrees(collect(zip(kh, ki)), collect(zip(hh, hi)), kf, hf, opts.tol)
+    @info "The conversions in a CPU kernel against the host, T = $T: $(a.differ) of " *
+          "$(length(hf)) cells flagged apart; the others within $(a.worst) of the " *
+          "tolerance $(opts.tol)"
+    @test a.ok
     @test eltype(kh) === NTuple{NPRIM,T}
     @test all(==(0), kf)
 
@@ -690,9 +695,11 @@ end
 
 @testset "A table in g/cm³ runs the recovery inside a kernel through the adapter" begin
     # Guards the adapter as a kernel argument: a `GeometricEOS` around a
-    # table holds arrays, so it is not `isbits` on the host, but on the CPU
-    # backend it is passed as it is, and the kernel must compute what the
-    # host computes. (On a device it would be `Adapt`ed, step 14.)
+    # table holds arrays, so it is not `isbits` on the host; a kernel gets it
+    # through its `Adapt` rule (step 14), on the CPU too since TreeAMR 0.4,
+    # whose PoCL backend adapts a kernel's arguments as a device does, and
+    # the kernel must compute what the host computes, to the recovery's
+    # tolerance.
     table = REC_EOS.build_eos(REC_EOS.make_synthetic_table())
     g = GeometricEOS(table.view; density=MSUN_DENSITY_CGS)
     opts = REC_EOS.Con2PrimOptions{Float64}()
@@ -711,6 +718,10 @@ end
     Es = [1e-12 * rec_direction(rng, m) for _ in prims]
     kh, ki, kf = rec_kernel_run(g, opts, proj, pol, prims, metrics, Es, Bs)
     hh, hi, hf = rec_host_run(g, opts, proj, pol, prims, metrics, Es, Bs)
-    @test isequal(kh, hh) && isequal(ki, hi) && kf == hf
+    a = solve_agrees(collect(zip(kh, ki)), collect(zip(hh, hi)), kf, hf, opts.tol)
+    @info "The DD2 recovery in a CPU kernel against the host: $(a.differ) of " *
+          "$(length(hf)) cells flagged apart; the others within $(a.worst) of the " *
+          "tolerance $(opts.tol)"
+    @test a.ok
     @test all(==(0), kf)
 end

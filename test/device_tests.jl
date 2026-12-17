@@ -123,7 +123,7 @@ const DEVICE_RECOVERIES = DEVICE_REAL ? (true, false) : (false,)
 # run of a table was refused at its first kernel) and the hot one with neutrinos. The
 # suite's own sizes, made short; the wave on 40 cells, where its error is large enough for
 # `Float32`'s rounding (below). The quick tier keeps the wave, which reaches every kernel of
-# the scheme; on the CPU the others are the gate's but for the cold DD2 star, the full
+# the scheme; on the CPU the others are the gate's but for the two DD2 stars, the full
 # tier's; on a device the tube and the rotor are the gate's and the ball and the three stars
 # the full tier's.
 function device_runs(::Type{T}) where {T}
@@ -153,10 +153,12 @@ function device_runs(::Type{T}) where {T}
                     (; N=8, t_end=1, chunk=1 // 2, limiter=:mc, neutrinos=nu,
                      refine=forest -> tov_boxes!(forest, hot; levels=1)))
         end
-        # The cold star is the full tier's: the hot one uploads the same table, with the
-        # composition and the neutrinos' kernels besides.
+        # Both stars are the full tier's on the CPU too: the hot one, which uploads the same
+        # table with the composition and the neutrinos' kernels besides, took 4m51 on the
+        # CPU at four threads and did not finish in the gate's bounds-checked run once
+        # PoCL compiled the CPU's kernels (TreeAMR 0.4; a Trillium node).
         (("tabulated TOV star (DD2)", :full, :full, dd2_run),
-         ("hot DD2 star with neutrinos", :gate, :full, hot_run))
+         ("hot DD2 star with neutrinos", :full, :full, hot_run))
     else
         ()
     end
@@ -389,10 +391,12 @@ function device_testsets()
                       "cube's faces"
                 @test s.reach < 9
             else
-                c = cb_compare(P.pb, P.pl, R.dub, R.dul, blocks)
+                c = cb_compare(P.pb, P.pl, R.dub, R.dul, blocks; tol=cb_cpu_rhs_tol(P.pb, R.ub),
+                               allow=CB_CPU_ALLOW)
                 @info "The cube against the brick on $DEVICE_LABEL, one right-hand side: " *
-                      "the 8 blocks equal: $(c.claimed); $(c.ndiff) numbers differ, the " *
-                      "deepest $(c.reach) cells from the cube's faces"
+                      "the 8 blocks equal to rounding: $(c.claimed) (within $(c.worst)); " *
+                      "$(c.ndiff) numbers differ beyond it, the deepest $(c.reach) cells " *
+                      "from the cube's faces"
                 @test c.claimed
                 @test c.reach < 3
             end
