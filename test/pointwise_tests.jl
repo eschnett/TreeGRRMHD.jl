@@ -706,14 +706,15 @@ end
                           Bs[i2], qs[i])
 end
 
-@tier_each (T === Float64 ? :quick : :gate) @testset "The pointwise physics runs inside a CPU kernel, bit for bit: T=$T" for T in
+@tier_each (T === Float64 ? :quick : :gate) @testset "The pointwise physics runs inside a CPU kernel, to rounding: T=$T" for T in
                                                                                  (Float64, Float32)
     # Guards the kernel-callability every right-hand side relies on: the
     # provider (a SpacetimeMetrics metric with its ForwardDiff derivatives),
     # the conductivity model and the EOS are `isbits` arguments, nothing
-    # throws, allocates or fails to infer, and the kernel computes exactly
-    # what the host does. `Float32` is the leak detector: a `Float64`
-    # constant anywhere would widen the result type.
+    # throws, allocates or fails to infer, and the kernel computes what the
+    # host does, to rounding: PoCL's math library is not Julia's (TreeAMR
+    # 0.4). `Float32` is the leak detector: a `Float64` constant anywhere
+    # would widen the result type.
     eos = REC_EOS.narrow(rec_gas(2), T)
     prov = Analytic(SpacetimeMetrics.KerrSchild{T}(1, T(1 // 2)))
     rng = Xoshiro(40)
@@ -744,7 +745,9 @@ end
     backend = CPU()
     pw_kernel!(backend)(out, prov, ts, xs, eos, prims, Es, Bs, qs; ndrange=n)
     synchronize(backend)
-    @test isequal(out, host)
+    # To rounding, point by point (`kernel_rounding`): measured at most 1.8 eps(T) of a
+    # point's largest value on the laptop and 1.2 eps(T) on a Trillium node.
+    @test all(i -> kernel_rounding(out[i], host[i]), 1:n)
 
     # Allocation-free and inferred, on the host, call by call.
     t, x, prim, E, B, q = ts[1], xs[1], prims[1], Es[1], Bs[1], qs[1]

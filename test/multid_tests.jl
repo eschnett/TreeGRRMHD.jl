@@ -1,8 +1,8 @@
 # Rung 2a: the scheme in two and three dimensions on a uniform mesh
 # ("Validation ladder" 2 in `CODE.md`; step 7 of the plan in `HISTORY.md`). The kernels of
 # step 5 were written for D = 1, 2, 3 and validated in 1D; here the 2D and
-# 3D paths are held to the 1D run bit for bit where the solution allows it,
-# to a turned run bit for bit, to an exact solution crossing the mesh
+# 3D paths are held to the 1D run to rounding where the solution allows it,
+# to a turned run to rounding, to an exact solution crossing the mesh
 # obliquely at second order, and to the symmetries and conservation of
 # GRaM-X's and Beckwith & Stone's standard tests:
 #
@@ -33,12 +33,14 @@
 const MD_ALFVEN = alfven_wave_case(Float64; roots=5)
 const MD_T = 1 // 20                 # seven steps at N = 10
 
-@tier_each (lim === :mc ? :quick : :gate) @testset "A run translation-invariant along y is the 1D run, bit for bit: $lim" for lim in (:mc, :ppm, :wenoz, :mp5)
+@tier_each (lim === :mc ? :quick : :gate) @testset "A run translation-invariant along y is the 1D run, to rounding: $lim" for lim in (:mc, :ppm, :wenoz, :mp5)
     # Guards the 2D paths against the 1D ones (the plan's step 7): the curl, the
     # cell average of `𝔅`, the fluxes in both directions, the three EMFs with
     # their transverse reconstructions, the gauge at vertices — on a solution
     # that does not vary along `y`, every one of them must reduce to the 1D
-    # kernel's arithmetic exactly. Step 5's check of the same agreed only to
+    # kernel's arithmetic, to rounding (`md_same_as_1d`: bit for bit until
+    # TreeAMR 0.4, whose PoCL rounds a vectorized `sin` by its lane on x86;
+    # a stencil off by a cell is far beyond it). Step 5's check of the same agreed only to
     # 2.7e−15: the initial data's 3² Gauss weights, multiplied out, rounded a
     # constant (amended in step 7: the average is now the middle sample plus
     # a correction in the differences, `src/driver.jl`). The 2D run's `Δt`
@@ -54,7 +56,7 @@ const MD_T = 1 // 20                 # seven steps at N = 10
                         (; p=r2.p, u=exact_state(r2.p, c2, 0.0)))
 end
 
-@tier :gate @testset "A run translation-invariant along y and z is the 1D run, bit for bit, in 3D: $lim" for lim in (:mc, :wenoz)
+@tier :gate @testset "A run translation-invariant along y and z is the 1D run, to rounding, in 3D: $lim" for lim in (:mc, :wenoz)
     # The same in three dimensions: four more EMF and flux directions, and the
     # face sets normal to `z`.
     c1 = alfven_wave_case(Float64; roots=5)
@@ -65,14 +67,15 @@ end
     @test md_same_as_1d(r1, r3)
 end
 
-@tier_each (lim === :mc ? :quick : :gate) @testset "A run along y is the run along x, turned, bit for bit: $lim" for lim in (:mc, :ppm, :wenoz, :mp5)
+@tier_each (lim === :mc ? :quick : :gate) @testset "A run along y is the run along x, turned, to rounding: $lim" for lim in (:mc, :ppm, :wenoz, :mp5)
     # Guards the symmetry of the kernels under exchanging the two axes (the plan's
     # step 7): the turned case (`R(x, y, z) = (y, x, −z)`, a rotation, so that
-    # `B = curl A` turns as a vector) must give the turned run exactly. A
-    # kernel that treats `x` and `y` differently — an EMF that weights its
-    # four states asymmetrically, a curl with one sign wrong, a flux
-    # difference summed in an order that depends on the direction — breaks
-    # it in the last bit or worse.
+    # `B = curl A` turns as a vector) must give the turned run, to rounding
+    # (`md_turned_equal`; bit for bit until TreeAMR 0.4, whose PoCL rounds a
+    # vectorized `sin` by its lane on x86). A kernel that treats `x` and `y`
+    # differently — an EMF that weights its four states asymmetrically, a
+    # curl with one sign wrong — breaks it far beyond that; a flux difference
+    # summed in an order that depends on the direction is now within it.
     cx = extruded_case(MD_ALFVEN, Val(2); N=10)
     kw = (; N=10, t_end=MD_T, limiter=lim)
     rx = md_run(cx, Val(2); kw...).r
@@ -81,7 +84,7 @@ end
     @test !isequal(rx.u, exact_state(rx.p, cx, 0.0))      # something happened
 end
 
-@tier :gate @testset "A shock tube with Dirichlet faces: 2D is 1D, and turned is turned, bit for bit" begin
+@tier :gate @testset "A shock tube with Dirichlet faces: 2D is 1D, and turned is turned, to rounding" begin
     # The same two claims through the boundary hooks (`DirichletBoundary`):
     # Balsara 1, whose faces along `x` hold the far states and whose
     # potentials grow in time, in 2D with `y` periodic, and turned, with the

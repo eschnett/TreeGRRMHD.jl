@@ -78,11 +78,22 @@ jobs:
       - uses: julia-actions/cache@v3
         with:
           cache-name: julia-cache;workflow=${{ github.workflow }};job=${{ github.job }};cpu=${{ env.JULIA_CPU_TARGET }}
-      # IMEXRungeKutta and TreeMultiPatch are not in the General registry. They are added by
-      # URL through `Project.toml`'s `[sources]` rather than by a `Pkg.add(url = ...)` step
-      # here, so that CI, a clean checkout and a developer's `Pkg.instantiate()` resolve them
-      # the same way, from their remotes and never from a sibling checkout ("Upstream
-      # prerequisites" in `CODE.md`).
+      # PoCL's kernel cache (KernelAbstractions 0.10's CPU backend, TreeAMR 0.4): each CPU
+      # kernel is compiled by PoCL on first use and kept here, by the kernel's own hash, so
+      # the newest earlier cache serves every kernel a commit did not change. Without it a
+      # fresh runner compiles them all. Restored here and saved after the tests even when
+      # they fail or run out of time, so that a cold run still leaves its kernels behind (as
+      # in TreeAMR's CI).
+      - uses: actions/cache/restore@v4
+        with:
+          path: ~/.cache/pocl
+          key: pocl;job=${{ github.job }}-${{ strategy.job-index }};os=${{ runner.os }};${{ github.sha }}-${{ github.run_attempt }}
+          restore-keys: pocl;job=${{ github.job }}-${{ strategy.job-index }};os=${{ runner.os }};
+      # IMEXRungeKutta is not in the General registry. It is added by URL through
+      # `Project.toml`'s `[sources]` rather than by a `Pkg.add(url = ...)` step here, so that
+      # CI, a clean checkout and a developer's `Pkg.instantiate()` resolve it the same way,
+      # from its remote and never from a sibling checkout ("Upstream prerequisites" in
+      # `CODE.md`).
       - uses: julia-actions/julia-buildpkg@v1
       # Stated, although it is the action's default: the kernels read `@inbounds`, and
       # `--check-bounds=yes` is, with the gate, the only run that can catch a stencil
@@ -95,6 +106,11 @@ jobs:
         env:
           JULIA_NUM_THREADS: 1
           TREEGRRMHD_TEST_TIER: quick
+      - uses: actions/cache/save@v4
+        if: always()
+        with:
+          path: ~/.cache/pocl
+          key: pocl;job=${{ github.job }}-${{ strategy.job-index }};os=${{ runner.os }};${{ github.sha }}-${{ github.run_attempt }}
 
   # Whether the scheduled run has anything to test: on a Monday always, on other days only if
   # `main` got a commit in the last day (25 hours, for the schedule's jitter).
@@ -184,6 +200,12 @@ jobs:
       - uses: julia-actions/cache@v3
         with:
           cache-name: julia-cache;workflow=${{ github.workflow }};job=${{ github.job }};cpu=${{ env.JULIA_CPU_TARGET }}
+      # PoCL's kernel cache, as in the quick job.
+      - uses: actions/cache/restore@v4
+        with:
+          path: ~/.cache/pocl
+          key: pocl;job=${{ github.job }}-${{ strategy.job-index }};os=${{ runner.os }};${{ github.sha }}-${{ github.run_attempt }}
+          restore-keys: pocl;job=${{ github.job }}-${{ strategy.job-index }};os=${{ runner.os }};
       - uses: julia-actions/julia-buildpkg@v1
       - uses: julia-actions/julia-runtest@v1
         with:
@@ -195,6 +217,11 @@ jobs:
           TREEGRRMHD_TEST_TIER: gate
           TREE_TEST_CORES: ${{ matrix.cores }}
           TREEGRRMHD_TEST_MPI: ${{ matrix.mpi }}
+      - uses: actions/cache/save@v4
+        if: always()
+        with:
+          path: ~/.cache/pocl
+          key: pocl;job=${{ github.job }}-${{ strategy.job-index }};os=${{ runner.os }};${{ github.sha }}-${{ github.run_attempt }}
       - uses: julia-actions/julia-processcoverage@v1
         if: matrix.coverage == true
       - uses: codecov/codecov-action@v7
@@ -231,5 +258,16 @@ jobs:
       - uses: julia-actions/cache@v3
         with:
           cache-name: julia-cache;workflow=${{ github.workflow }};job=${{ github.job }};cpu=${{ env.JULIA_CPU_TARGET }}
+      # PoCL's kernel cache, as in the quick job.
+      - uses: actions/cache/restore@v4
+        with:
+          path: ~/.cache/pocl
+          key: pocl;job=${{ github.job }}-${{ strategy.job-index }};os=${{ runner.os }};${{ github.sha }}-${{ github.run_attempt }}
+          restore-keys: pocl;job=${{ github.job }}-${{ strategy.job-index }};os=${{ runner.os }};
       - run: julia --project=coupled -e 'using Pkg; Pkg.instantiate()'
       - run: julia --project=coupled --check-bounds=yes coupled/runtests.jl
+      - uses: actions/cache/save@v4
+        if: always()
+        with:
+          path: ~/.cache/pocl
+          key: pocl;job=${{ github.job }}-${{ strategy.job-index }};os=${{ runner.os }};${{ github.sha }}-${{ github.run_attempt }}

@@ -61,7 +61,7 @@ can carry.
 - **Tests run on Symmetry**, the AMD nodes (Trillium when they are down);
   the laptop runs smoke tests only. Before and after each step, the full
   suite three ways at the floor, and the clean-checkout check (`CLAUDE.md`,
-  "Commands"), TreeMultiPatch by `[sources]`.
+  "Commands").
 - **Spec-first.** Where the step shows `CODE.md` wrong or incomplete, fix
   it to describe the current state and record in `HISTORY.md` what changed,
   when and why. Decide each **(open)** the step owns. Never loosen an
@@ -108,7 +108,7 @@ Stated in full in `CODE.md`, "Requests still waiting":
 
 | ID | what | needed by | state |
 |---|---|---|---|
-| — | TreeMultiPatch in General (its plan's M3) | nothing | waiting; by URL in `[sources]` until then |
+| — | TreeMultiPatch in General (its plan's M3) | nothing | landed (0.1.5, the first on TreeAMR 0.4, is the bound; `[sources]` dropped) |
 | — | TreeAMR 0.3.6: a set's variables as tensor components (its M24) | step 27a | landed (registered 2026-12-06; TreeIOHDF5 0.2.5 the first to admit it) |
 | AMR-16 | chart components across a group of sets and glues, on M24 | step 28 on, and P3's ball since TreeAMR 0.3.5 | landed, TreeAMR 0.3.9 (its M25, registered 2026-12-11; TreeIOHDF5 0.2.9 the first to save a chart set) |
 | AMR-22 | a group's members' hooks in `regrid!` (found in step 28) | step 29 (P5), a ball refined | landed, TreeAMR 0.3.10 (registered 2026-12-12; TreeIOHDF5 0.2.10 the first to admit it); `regrid_pairs` hands `A`'s group |
@@ -118,6 +118,7 @@ Stated in full in `CODE.md`, "Requests still waiting":
 | GH-11 | the coupling on a ball | step 30 | waiting |
 | AMR-17, AMR-19 | covector ghosts; a face kind per set | — | later |
 | AMR-20 | a patch corner beyond three glued faces, filled or refused | step 23's test (found there) | wanted; workaround: the test leaves the corners out, marked AMR-20 |
+| AMR-24 | a CPU launch in a workgroup the kernel can run (found moving to TreeAMR 0.4) | the tabulated star on the CPU | landed, TreeAMR 0.4.1 (registered 2026-12-17); the workaround came out |
 | AMR-21 | the relative hook handed the ghost's patch | step 26 on, a case whose potential depends on `t` (found in step 24) | wanted; step 26 runs static potentials only, the annulus's field waves wait |
 
 Steps 23–27 waited for nothing. What TreeAMR 0.3.3 builds was checked on

@@ -350,7 +350,10 @@ end
           "cells' largest rate $rate of the field's pressure, the faces' 𝔅 within $worst " *
           "of B₀"
     @test rate ≤ 1e-11
-    @test worst ≤ 1e-14
+    # The faces' `𝔅` come from a kernel and `S` from the host: to rounding of each, which
+    # PoCL's math library makes its own (TreeAMR 0.4; 1.2e−14 on a Trillium node, 1.9e−15
+    # before).
+    @test worst ≤ 1e-13
 end
 
 # The cells' total rate against the flux through the circles, after one right-hand side
@@ -412,7 +415,10 @@ end
                   "$(loose.devF), of an edge's EMF $(loose.devE)"
             @test fixed.budget ≤ 64 * eps()
             @test fixed.devF == 0 && fixed.devE == 0
-            @test loose.devF ≤ 16 * eps() && loose.devE ≤ 16 * eps()
+            # The two patches' copies come from launches apart, which round apart on the CPU
+            # since TreeAMR 0.4 (PoCL's lanes): measured 4.8e−15 (EMFs) on a Trillium node
+            # at four threads.
+            @test loose.devF ≤ 64 * eps() && loose.devE ≤ 64 * eps()
         end
     end
 end

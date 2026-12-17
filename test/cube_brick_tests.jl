@@ -39,12 +39,17 @@ using TreeMultiPatch: layout_forest
     kinked = Array(pl.kinked)
     @test all(((b, _, inside),) -> inside == !any(d -> any(kinked[b][d]), 1:3), blocks)
     R = computed_once(() -> cb_rhs(pb, pl, P.case, P.lc), :cb_rhs)
-    @test cb_compare(pb, pl, R.ub, R.ul, blocks).ndiff == 0
+    # To rounding (`cb_cpu_tol`): the exact state's kernels lay the cube's points out apart
+    # from the brick's (TreeAMR 0.4's PoCL).
+    s0 = cb_compare(pb, pl, R.ub, R.ul, blocks; tol=cb_cpu_tol(pb, R.ub))
+    @info "The cube's exact state against the brick's: $(s0.ndiff) numbers beyond rounding; " *
+          "the claimed blocks, set by set, within $(s0.worst) of the tolerance"
+    @test s0.ndiff == 0
     @test isunified(R.ul, CB.state_sets(pl), CB.state_schedules(pl))
     @test allequal(R.nanb) && all(==(first(R.nanb)), R.nanl)
 end
 
-@testset "A block of the cube whose stencils reach no glue has the brick's du bit for bit" begin
+@testset "A block of the cube whose stencils reach no glue has the brick's du to rounding" begin
     # Guards rung P3: a kernel on the cube reading a logical position or spacing, or a
     # shell's geometry; a fill or a unify inside the cube that is not the brick's (a ghost
     # interpolated where it copies, a shared point taking a shell's copy); and anything
@@ -57,10 +62,12 @@ end
     pb, pl = P.pb, P.pl
     blocks = cb_cube_blocks(pb, pl)
     R = computed_once(() -> cb_rhs(pb, pl, P.case, P.lc), :cb_rhs)
-    c = cb_compare(pb, pl, R.dub, R.dul, blocks)
+    c = cb_compare(pb, pl, R.dub, R.dul, blocks; tol=cb_cpu_rhs_tol(pb, R.ub),
+                   allow=CB_CPU_ALLOW)
     @info "The cube against the brick, one right-hand side: the 8 blocks whose stencils " *
-          "reach no glue equal: $(c.claimed); $(c.ndiff) numbers differ, the deepest " *
-          "$(c.reach) cells from the cube's faces (nothing is claimed at a glue)"
+          "reach no glue equal to rounding: $(c.claimed) (set by set within $(c.worst) of the " *
+          "tolerance); $(c.ndiff) numbers differ beyond it, the deepest $(c.reach) " *
+          "cells from the cube's faces (nothing is claimed at a glue)"
     @test c.claimed
     @test c.reach < 3
     @test maximum(abs, statearray(R.dub, pb.sets, 1)) > 0
@@ -81,8 +88,8 @@ end
     blocks = cb_cube_blocks(pb, pl)
     R = computed_once(() -> cb_rhs(pb, pl, P.case, P.lc), :cb_rhs)
     sb, sl = cb_step(pb, R.ub), cb_step(pl, R.ul)
-    c = cb_compare(pb, pl, sb, sl, blocks)
-    @info "The cube against the brick, one step: $(c.ndiff) numbers differ, the deepest " *
+    c = cb_compare(pb, pl, sb, sl, blocks; tol=cb_cpu_tol(pb, sb))
+    @info "The cube against the brick, one step: $(c.ndiff) numbers differ beyond rounding, the deepest " *
           "$(c.reach) cells from the cube's faces"
     @test c.reach < 9
     @test c.ndiff > 0

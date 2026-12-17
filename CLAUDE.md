@@ -153,11 +153,12 @@ not get, and the gate its only GPU and cluster MPI.
 
 The device tests (`test/device_tests.jl`; in the suite the CPU stands in)
 need a device package, which is never a test dependency: an environment of
-its own, once, then reuse it. On the laptop, Metal in `Float32`, the local
-run's second half:
+its own, once, then reuse it (an environment made before TreeAMR 0.4 holds
+Metal before 1.12.1, which needs KernelAbstractions 0.9: make it again). On the
+laptop, Metal in `Float32`, the local run's second half:
 
 ```bash
-julia --project=/tmp/grmhd-metal -e 'using Pkg; Pkg.develop(path="."); Pkg.add(["Metal", "Test", "TreeAMR", "KernelAbstractions", "StaticArrays", "ForwardDiff", "Random", "SpacetimeMetrics", "MPI", "MultiFloats", "TreeIOHDF5"]); Pkg.add(url="https://github.com/eschnett/TreeMultiPatch.jl", rev="main")'
+julia --project=/tmp/grmhd-metal -e 'using Pkg; Pkg.develop(path="."); Pkg.add(["Metal", "Test", "TreeAMR", "KernelAbstractions", "StaticArrays", "ForwardDiff", "Random", "SpacetimeMetrics", "MPI", "MultiFloats", "TreeIOHDF5", "TreeMultiPatch"])'
 ```
 
 ```bash
@@ -184,9 +185,9 @@ The log names every upstream ID still probed as waiting; grep it for
 `landed:` should not appear).
 
 The clean-checkout check: a tree with no `Manifest.toml` resolves TreeAMR,
-SpacetimeMetrics and EntropyEOS from the General registry and
-IMEXRungeKutta and TreeMultiPatch from their remotes through `[sources]` —
-never from a sibling checkout. This is what CI does; run it under the floor
+TreeMultiPatch, SpacetimeMetrics and EntropyEOS from the General registry and
+IMEXRungeKutta from its remote through `[sources]` — never from a sibling
+checkout. This is what CI does; run it under the floor
 too:
 
 ```bash
@@ -338,6 +339,10 @@ The sharp edges, each explained in `CODE.md`, "Sharp edges":
   ghosts are the pass's (`kinked_ghosts!`), read only after it.
 - A collective call is gated by the replicated forest or an agreed value, never by the
   rank's own blocks; a host diagnostic combines its sums over the ranks before a ratio.
+- The CPU is a device (TreeAMR 0.4's PoCL): everything a kernel calls is device code; a
+  claim between kernels or against the host is to rounding, a solve's to its tolerance;
+  a CPU workgroup stays at 64 work-items or fewer (TreeAMR 0.4.1), which the tabulated
+  stage solve needs.
 
 Style, matching TreeAMR's, TreeHydro's and TreeGeneralizedHarmonic's,
 since the packages are read together:

@@ -139,9 +139,14 @@ end
 # numbers agree when they differ by at most their set's bound, on a device, where the
 # cube's kernels and the brick's are compiled apart and contract `a*b + c` into `fma`s
 # differently ("Precision and devices" in `CODE.md`).
-function cb_compare(pb, pl, vb, vl, blocks; tol=nothing)
+# `allow` is the share of the claimed blocks' numbers that may differ beyond `tol`: on the
+# CPU since TreeAMR 0.4, a limiter whose input is within rounding of its switch takes the
+# other branch at a point, as a recovery does in a cell (`solve_agrees`); `nbeyond` of the
+# claimed blocks' `nclaimed` numbers did.
+function cb_compare(pb, pl, vb, vl, blocks; tol=nothing, allow=0.0)
     vb, vl = Array(vb), Array(vl)
-    claimed, reach, ndiff = true, -Inf, 0
+    reach, ndiff, nbeyond, nclaimed = -Inf, 0, 0, 0
+    worst = zeros(length(pl.sets))
     hl, ol = Array(pl.spacings), Array(pl.origins)
     h₀, Lc = 2 * CB_BALL.Lc / (CB_BALL.roots[1] * CB_N), CB_BALL.Lc
     for i in eachindex(pl.sets)
@@ -151,9 +156,15 @@ function cb_compare(pb, pl, vb, vl, blocks; tol=nothing)
                       abs(x - y) ≤ tol[i]
         for (b, c, inside) in blocks
             sl, sb = selectdim(al, 5, b), selectdim(ab, 5, c)
-            same = all(I -> agree(sl[I], sb[I]), CartesianIndices(sl))
-            inside && (claimed &= same)
-            same && continue
+            if inside
+                worst[i] = max(worst[i], maximum(I -> isequal(sl[I], sb[I]) ? 0.0 :
+                                                      abs(sl[I] - sb[I]), CartesianIndices(sl)))
+            end
+            if inside
+                nclaimed += length(sl)
+                nbeyond += count(I -> !agree(sl[I], sb[I]), CartesianIndices(sl))
+            end
+            all(I -> agree(sl[I], sb[I]), CartesianIndices(sl)) && continue
             for I in CartesianIndices(sl)
                 agree(sl[I], sb[I]) && continue
                 x = CB.point_x(ol[b], hl[b], (I[1], I[2], I[3]), Val(C))
@@ -162,8 +173,34 @@ function cb_compare(pb, pl, vb, vl, blocks; tol=nothing)
             end
         end
     end
-    return (; claimed, reach, ndiff)
+    # `worst`: the largest difference in the claimed blocks, set by set, in units of `tol`
+    # where one is given.
+    tol === nothing || (worst ./= collect(tol))
+    claimed = nbeyond ≤ allow * nclaimed
+    return (; claimed, reach, ndiff, worst=Tuple(worst), nbeyond, nclaimed)
 end
+
+# On the CPU (TreeAMR 0.4) a kernel is PoCL's, which vectorizes it, and on x86 a vectorized
+# `sin`, `exp` or `log` rounds by its lane; the cube's kernels and the brick's lay their
+# points out apart. So the two agree to rounding, as on a device ("Precision and devices"
+# in `CODE.md`): to `CB_CPU_ULPS` eps of the state's largest value (a set that is zero in
+# the case has only rounding noise for a scale of its own), which `worst` in `cb_compare`'s
+# result measures in the claimed blocks, set by set.
+const CB_CPU_ULPS = 64
+# The share of a right-hand side's claimed numbers a limiter's switch may move beyond it
+# (`cb_compare`'s `allow`): measured 303 of 498752 in the refined ball's on a Trillium node
+# at four threads; a stencil that reads a wrong point moves nearly all of them.
+const CB_CPU_ALLOW = 1 / 256
+cb_state_scale(p, v) =
+    maximum(i -> maximum(abs, statearray(Array(v), p.sets, i); init=0.0), eachindex(p.sets))
+cb_cpu_tol(p, v; k=CB_CPU_ULPS) =
+    ntuple(_ -> k * eps(Float64) * cb_state_scale(p, v), length(p.sets))
+# A right-hand side's rounding is its fluxes', at the state's scale over the spacing, not
+# its own: a tendency is a difference of fluxes, small where they nearly cancel (a star at
+# rest). So its tolerance is `k eps max|u| / h`, `h` the finest spacing.
+cb_cpu_rhs_tol(p, u; k=CB_CPU_ULPS) =
+    ntuple(_ -> k * eps(Float64) * cb_state_scale(p, u) / minimum(Array(p.spacings)),
+           length(p.sets))
 
 # The largest difference in each set between two state vectors of one problem: a device's
 # result and the host's, the rounding the device's own compilation adds.

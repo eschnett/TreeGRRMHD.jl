@@ -23,8 +23,11 @@ end
 
 # A value per variable that differs at every point and in every set, so that a
 # segment in the wrong place or a transposed copy shows.
-sc_values(nvars, tag) =
-    x -> ntuple(v -> tag * 100 + v + sum(x[d] * 10.0^(d - 1) for d in eachindex(x)), nvars)
+sc_values(nvars, tag) = sc_values(Val(nvars), tag)
+# A kernel's callback (TreeAMR 0.4): the sum over a tuple, not a range, and `nvars` as a `Val`.
+sc_values(::Val{nvars}, tag) where {nvars} =
+    x -> ntuple(v -> tag * 100 + v + sum(ntuple(d -> x[d] * 10.0^(d - 1), Val(length(x)))),
+                Val(nvars))
 
 @tier_each (D == 1 ? :quick : :gate) @testset "The field sets have the centerings of CODE.md's table: D=$D" for D in 1:3
     # Guards "Where the fields live": `A_j` on the edges along `j`, `𝔅ᵈ` on the

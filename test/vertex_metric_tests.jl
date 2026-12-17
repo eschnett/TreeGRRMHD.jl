@@ -83,8 +83,9 @@ vm_fmt(d; f=v -> round(v; digits=2)) =
                                     (:K, :all)))
     @test rates[(:vertex, :all)] > 5.5
     @test fb1 == fb2 == (; cells=0, faces=0, edges=0, vertices=0)
-    # The own vertices, bit for bit: the closed box, positions as the kernels form
-    # them (`block_corners`, TreeAMR's `nodeposition`).
+    # The own vertices, to rounding (`kernel_rounding`; the vertex metric is filled in a
+    # kernel, whose math library is PoCL's since TreeAMR 0.4): the closed box, positions
+    # as the kernels form them (`block_corners`, TreeAMR's `nodeposition`).
     Φ = f.Φ
     G = Φ.G
     N = Φ.forest.N
@@ -94,7 +95,7 @@ vm_fmt(d; f=v -> round(v; digits=2)) =
         x = VM.point_x(o[b], h[b], (i, j, k), Val((1, 1, 1)))
         m1 = point_metric(prov, 0.0, x, Val((1, 1, 1)), (i, j, k), b)
         m0 = point_metric(provider, 0.0, x)
-        m1.α == m0.α && m1.β == m0.β && m1.γ == m0.γ && m1.γu == m0.γu && m1.sqrtγ == m0.sqrtγ
+        kernel_rounding((m1.α, m1.β, m1.γ, m1.γu, m1.sqrtγ), (m0.α, m0.β, m0.γ, m0.γu, m0.sqrtγ))
     end
     @test same
 end

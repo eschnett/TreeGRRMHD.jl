@@ -532,14 +532,19 @@ such face, and both entries are it. On a brick and an affine patch `e_a` twice.
 @inline cell_face_areas(g::GeometryProvider, patches, o, h, n, b) =
     face_areas_by_query(g, patches, o, h, n, b)
 
-# The same through `face_area`, face by face.
-@inline function face_areas_by_query(g, patches, o, h, n::NTuple{D,Int}, b) where {D}
-    return ntuple(Val(3)) do a
-        lo = face_area(g, patches, o, h, n, Val(a), b)
-        hi = a ≤ D ? face_area(g, patches, o, h, ntuple(e -> e == a ? n[e] + 1 : n[e],
-                                                          Val(D)), Val(a), b) : lo
-        (lo, hi)
-    end
+# The same through `face_area`, face by face. The three directions are written out, so that
+# each `Val(a)` is a constant in a kernel whether or not the closure would be inlined (a
+# geometry whose `face_area` is not inlined left `Val(a)` dynamic under PoCL).
+@inline face_areas_by_query(g, patches, o, h, n::NTuple{D,Int}, b) where {D} =
+    (face_area_pair(g, patches, o, h, n, Val(1), b),
+     face_area_pair(g, patches, o, h, n, Val(2), b),
+     face_area_pair(g, patches, o, h, n, Val(3), b))
+@inline function face_area_pair(g, patches, o, h, n::NTuple{D,Int}, ::Val{a},
+                                b) where {D,a}
+    lo = face_area(g, patches, o, h, n, Val(a), b)
+    hi = a ≤ D ? face_area(g, patches, o, h, ntuple(e -> e == a ? n[e] + 1 : n[e], Val(D)),
+                           Val(a), b) : lo
+    return (lo, hi)
 end
 @inline function cell_face_areas(g::Mapped, patches, o, h::T, n::NTuple{D,Int},
                                  b) where {T,D}

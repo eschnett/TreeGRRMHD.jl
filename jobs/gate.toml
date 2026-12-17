@@ -12,7 +12,10 @@
 # each run sizes itself (`test/test_groups.jl`): the numbers below are for a node of 192
 # cores (Trillium), which holds one process per test file in the first two runs, so that a
 # run takes as long as its longest file. Symmetry's nodes have 64, a third of what this asks
-# for, so the spec names no Symmetry site. Until the suite took these tiers this was
+# for: there, when Trillium is down, each run is a job of its own on a node of `amddebugq`
+# (`simlaunch submit … --site symmetry --run bounds`, then `threads` and `mpi`, as
+# `jobs/full.toml` does), its processes sized by the same budgets and so oversubscribed,
+# and its times are not the budget's. Until the suite took these tiers this was
 # `jobs/full-suite.toml`'s three one-process runs of everything, an hour and more
 # (`jobs/full.toml` is that now).
 name = "gate"
@@ -35,12 +38,20 @@ MPIR_CVAR_CH4_SHM_POSIX_RELEASE_GATHER_ENABLE = "0"
 
 # The real tables (step 13): `ENTROPYEOS_TABLE_DIR` names a copy of DD2, so the testsets that
 # read it run (`test/helpers/tables.jl`); a site's `vars` replace the top level's, so its
-# table repeats them.
+# table repeats them. PoCL's compiled kernels (KernelAbstractions 0.10's CPU backend) are
+# kept on scratch by SimLaunch, in one cache for every study of the site.
 [site.trillium]                     # one node, 192 cores
 time = "20:00"
 vars = { TREEGRRMHD_TEST_TIER = "gate", TREE_TEST_VERBOSE = "1", HYDRA_BOOTSTRAP = "fork",
          HYDRA_LAUNCHER = "fork", MPIR_CVAR_CH4_SHM_POSIX_RELEASE_GATHER_ENABLE = "0",
          ENTROPYEOS_TABLE_DIR = "/scratch/eschnett/claude/EOS" }
+
+[site.symmetry]                     # one run a node, 64 cores; amddebugq, by the profile's rule
+julia = "1.13"                      # the project's floor: Symmetry's own Julia is 1.14
+time = "1:00:00"
+vars = { TREEGRRMHD_TEST_TIER = "gate", TREE_TEST_VERBOSE = "1", HYDRA_BOOTSTRAP = "fork",
+         HYDRA_LAUNCHER = "fork", MPIR_CVAR_CH4_SHM_POSIX_RELEASE_GATHER_ENABLE = "0",
+         ENTROPYEOS_TABLE_DIR = "/mnt/beegfs/eschnetter/EOS" }
 
 # The whole tier under forced bounds checks, at one thread: every kernel of this package and
 # of TreeAMR reads `@inbounds`, and GitHub's quick run checks bounds on the quick tier only.
