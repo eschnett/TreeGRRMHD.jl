@@ -7765,6 +7765,28 @@ set's hook's own callback at the mapped point (`PointFill`), which on a curved p
   unified but `A`'s coarse copies on the coarse-fine faces, 4 ulp from their fine edges'
   restriction, as on the brick's adaptive run (where `isunified` is false the same way).
 
+**2026-12-18, GH-11 brought up to date.** GH-11 was written on 2026-12-02, before TreeAMR's
+releases from 0.3.4 on, against a TreeGH whose ball had its right-hand side alone. Read
+against TreeAMR 0.4.1 and TreeGH's `main` (6816fc3), it was rewritten in `CODE.md`; it asks
+for no piece the script did not already call:
+
+- **What TreeGH has built on the ball is marked built**, no longer asked as missing: the
+  matter adapter in the shells' kernel, the step's spacing, every gauge source (the sampled
+  one through the atlas; the request and "The coupled script on a ball" said the ball
+  refused it), the constraint monitors with the matter and `√g`-weighted norms, the regrid
+  with the atlas and the checkpoints, all inside TreeGH's `evolve!`.
+- **What is still missing is named**: `GHProblem(forest, case; q, layout)` on the script's
+  forest, which the script called but the API block did not list; `ADMMetric` in the shells,
+  whose `K` is today logical and unrefused; GH-7's verbs, on the brick too; GH-9 on the ball,
+  refused by `refuse_on_ball`.
+- **`step_spacing` became `dt_spacing`**, the name TreeGH exports for the same spacing.
+- **The kept blocks are TreeAMR's** `kept_blocks` (0.3.12), which TreeGH's `glue_kept`
+  follows, in place of `glue_frozen`'s fixed ring, which TreeGH found kept too little (its
+  first marks refined nothing); also in "Refinement on a ball".
+- **TreeAMR 0.4's CPU is a device**: both adapters are device code on every backend, and the
+  acceptance's "bit for bit" between the cube's adapter and the brick's became "to rounding",
+  a claim between two kernels.
+
 ## Validation ladder
 
 **2026-10-14, step 5 — The staggered scheme in 1D: smooth problems (rung 1a).**
