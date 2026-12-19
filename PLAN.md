@@ -115,7 +115,7 @@ Stated in full in `CODE.md`, "Requests still waiting":
 | AMR-23 | a group of sets in the several-set initial adaptation (found in step 29) | step 29a, an adaptive `evolve!` on a layout | landed, TreeAMR 0.3.12 (TreeIOHDF5 0.2.12 the first to admit it); `adapt_case_layout!` hands `A`'s group |
 | MP-1 | a kinked layout in 2D, `FivePatchDisk` | step 28 | wanted; workaround: the disk in `test/helpers/`, marked MP-1 |
 | AMR-18 | bounded interpolation across a glue | step 28 measures without it | wanted |
-| GH-11 | the coupling on a ball | step 30 | waiting |
+| GH-11 | the coupling on a ball (with GH-7, the regrid verbs and a segment's norms) | step 30 | landed, TreeGH 0.1.4 (0f5abe8, tagged 2026-12-18, not registered; `[sources]` at `main`); `coupled/gh7.jl` goes when the script calls the verbs |
 | AMR-17, AMR-19 | covector ghosts; a face kind per set | — | later |
 | AMR-20 | a patch corner beyond three glued faces, filled or refused | step 23's test (found there) | wanted; workaround: the test leaves the corners out, marked AMR-20 |
 | AMR-24 | a CPU launch in a workgroup the kernel can run (found moving to TreeAMR 0.4) | the tabulated star on the CPU | landed, TreeAMR 0.4.1 (registered 2026-12-17); the workaround came out |
@@ -399,13 +399,15 @@ changes (519 s). Not run: the cluster gate and full tier.
 ## Step 30 — The coupled star on a ball (P6)
 
 `CODE.md`: "The coupled script on a ball", "The metric and the matter on
-every patch", "The coupling contract". Waits: **GH-11**.
+every patch", "The coupling contract". GH-11 landed in TreeGH 0.1.4; the
+script calls its verbs and GH-7's, and `coupled/gh7.jl` goes.
 
 Accept: rung P6 as `CODE.md` states it, in `coupled/`.
 
 ## Step 31 — The tabulated star with neutrinos on a ball (P7)
 
-`CODE.md`: "The outer boundary" (the neutrinos), "Neutrinos". Waits: GH-11.
+`CODE.md`: "The outer boundary" (the neutrinos), "Neutrinos". GH-11 landed
+(TreeGH 0.1.4).
 
 Accept: rung P7 as `CODE.md` states it, distributed and on a device.
 
