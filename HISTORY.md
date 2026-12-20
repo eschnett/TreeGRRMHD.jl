@@ -7990,6 +7990,14 @@ for no piece the script did not already call:
   The coupled suite with the step's changes on Symmetry (job 644193): 181 of 181 at one
   thread (31m08), at four (25m23) and bounds-checked (37m27); the ball's testsets gave the
   laptop's numbers.
+- **The local run and the gate** on 2c5f96f. The quick tier passed in 559 s, the files
+  that spawn in 118 s, the device tests on Metal in 84 s. The gate (not posted: no pull
+  request yet): Trillium job 3165734, bounds-checked 1092 s, four threads 380 s, MPI 318 s;
+  an H200 on Symmetry, job 644517, `Float64` 328 s, `Float32` 320 s. The bounds-checked
+  run was over the ten minutes because the PoCL cache was cold, this the first gate since
+  TreeAMR 0.4: `neutrino_star_tests` took 1086 s and `tabulated_tov_tests` 1043 s, the
+  files this step does not touch. Run again on the warm cache (job 3165813) it passed in
+  460 s, the slowest file `ball_tests` (454 s).
 
 ## Validation ladder
 

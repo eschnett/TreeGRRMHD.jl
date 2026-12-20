@@ -546,7 +546,14 @@ step's changes passed on Symmetry (job 644193: 181 of 181 at one thread in 31m08
 25m23, bounds-checked in 37m27). The studies were submitted on
 2026-12-19 as study `s30-p6` (`jobs/p6-studies*.toml`): `h = 0.6`, both runs, job 644349;
 `h = 0.5` jobs 644350 (brick) and 644351 (ball); `h = 0.375` chains 644353–644354 (brick)
-and 644356–644358 (ball). Not run: the local run and the gate.
+and 644356–644358 (ball). The local run on 2c5f96f passed: the quick tier in 559 s (5630,
+15764 and 16746 passed in the three groups; the files that spawn 51 and 6, in 118 s), the
+device tests on Metal 1.13.0 in `Float32` in 84 s (18 passed). The gate on 2c5f96f passed,
+not posted (the branch has no pull request): Trillium job 3165734, bounds-checked 1092 s,
+four threads 380 s, MPI 318 s; Symmetry's H200 job 644517, `Float64` 328 s, `Float32` 320 s.
+The bounds-checked run's 1092 s was a cold PoCL cache, the first gate since TreeAMR 0.4
+(`neutrino_star_tests` 1086 s, `tabulated_tov_tests` 1043 s): run again with it warm (job
+3165813) it passed in 460 s.
 
 ## Step 31 — The tabulated star with neutrinos on a ball (P7)
 
