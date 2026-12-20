@@ -266,8 +266,9 @@ item needs it.
   registered: GH-0 has landed (the step-8 work is on `main`); GH-1 is
   landed, `ADMMetric`, TreeGH's PR 25 (61bcb75); GH-3 (79ad132) and GH-4
   (0cd5f00) have landed on its `main`, and GH-7 and GH-11 in its 0.1.4
-  (0f5abe8, tagged, not registered), GH-7's workaround still in place; GH-2
-  is open, with a workaround; GH-5 is withdrawn. TreeGH is not a
+  (0f5abe8, tagged, not registered), which `coupled/`'s `[compat]` requires
+  (`TreeGeneralizedHarmonic = "0.1.4"`); GH-2 is open, with a workaround; GH-5
+  is withdrawn. TreeGH is not a
   dependency of this package at all, so the package's suite cannot detect
   its items: `coupled/`, an environment of its own, loads TreeGH through
   `[sources]` beside this checkout, and its suite reports them ("The
@@ -578,10 +579,10 @@ contract](#the-coupling-contract)). GH-5 is withdrawn.
     `gh_constraint!` too, so the gauge rows are filled, as the workaround's
     are.
 
-  Until the coupled script calls them, `coupled/gh7.jl` keeps the
-  workaround (marked `GH-7`), each of its four functions one of the verbs
-  above, and `coupled/prerequisite_tests.jl` reports the item. The request
-  and its record: [HISTORY.md,
+  The coupled script calls them; through them it is the workaround's run bit
+  for bit, the state and the record, with a regrid and without (GH-7's
+  downstream check, step 30), and the workaround is gone. The request and its
+  record: [HISTORY.md,
   "TreeGeneralizedHarmonic"](HISTORY.md#treegeneralizedharmonic).
 - **GH-8 (note) Constraint damping on a star.** No change requested: at
   TreeGH's near-hole `γ0 = 1/M` the star grows a mode, and this package
@@ -3639,8 +3640,7 @@ coupled star's, as sketches; the coupled one is the Cowling one with
 TreeGH's lines added, and that the difference is this small is what this
 design claims and the coupled suite shows. Both are built
 (`bin/tov_cowling.jl`, `coupled/tov_coupled.jl`), with the departures
-listed after them; every `MHD.*` name below exists, and the TreeGH names
-that do not are GH-7's. A comment names the piece of the code a line
+listed after them; every `MHD.*` and `GH.*` name below exists. A comment names the piece of the code a line
 comes from — `evolve!` and its `build()`,
 `mhd_rhs!`, `ohm_solve!`, `reset_atmosphere!`, `reset_step!`,
 `max_light_rate`, `exact_state`, TreeGH's `fill_exact!` and `gh_rhs!`'s
@@ -3762,7 +3762,7 @@ function main(T = Float64; t_end = 200, chunk = 10, adaptive = false)
     t, integ = zero(T), nothing
     for t1 in T(chunk):T(chunk):T(t_end)
         metric = metric_at(p, u, t)
-        dt = min(cfl_gh * minimum_spacing(forest) /
+        dt = min(cfl_gh * GH.dt_spacing(p.gh) /
                      GH.max_speed(p.gh, view(u, p.s[1]), t),
                  cfl_mhd / (3 * MHD.max_rate(p.mhd, view(u, p.s[2]), t; metric)))
         nsteps = MHD.chunk_count(t1 - t, dt)
@@ -3854,9 +3854,9 @@ the coupled suite. Its departures from the sketch:
   `step_limit!` run once, both packages' limiters, the matter's in the
   metric of the transferred state. `MHD.regrid_state!` is not used: its
   reset reads the case's own provider, not TreeGH's metric.
-- **TreeGH's missing verbs** (`GH.flags`, `GH.regrid_pairs`, `GH.rebuild`,
-  `GH.constraint_norms(p, u, t)`) are `coupled/gh7.jl`'s, composed from
-  TreeGH's exports (GH-7 workaround).
+- **TreeGH's regrid verbs** (`GH.flags`, `GH.regrid_pairs`, `GH.rebuild`,
+  `GH.constraint_norms(p, u, t)`) are GH-7's, in TreeGH 0.1.4; `GH.flags`
+  returns the flags alone, and `GH.regrid_pairs` carries TreeGH's hook.
 
 What the sketches leave visible, on purpose:
 - **The order is the data flow.** `MHD.prepare!` cannot run before
@@ -6111,16 +6111,21 @@ ball, a refined cube, over ranks, from a checkpoint and on a device (step 29).
 ### The coupled script on a ball
 
 The step-11 script ([Two scripts](#two-scripts)) with these lines changed;
-the loop, the callbacks, the keyed fill and the limiters are the brick's:
+the loop, the callbacks, the keyed fill and the limiters are the brick's.
+*Built* (step 30): `coupled/tov_coupled.jl`'s `problems` and `main` take
+`layout` (`ball=Lc,Rm,R1,n,m,m′` on the command line and in the study), and
+`layout = nothing` is the brick's script bit for bit.
 
 ```julia
 using TreeMultiPatch
 layout = ThirteenPatchBall(Lc, Rm, R1, (n, m, m′))        # TreeGH's ball
-forest = layout_forest(T, layout; N = 16)
-MHD.tov_boxes!(forest, star; layout)                      # inside the glue's margin
+star = MHD.MHDCase(star; layout)
+forest = layout_forest(T, layout; N)
+MHD.tov_boxes!(forest, star; levels)                      # inside the kept blocks
+R = outer_radius(layout)                                  # TreeGH's box, the sphere's
+ghcase = GH.GHCase(T, tov; box = ntuple(_ -> (-R, R), 3), periodic = (false, false, false), …)
 gh = GH.GHProblem(forest, ghcase; q = 4, layout)          # GH-11
-mhd = MHD.MHDProblem(MHD.mhd_fields(T, forest; layout, glue = :interpolate),
-                     star; limiter = :ppm, layout)
+mhd = MHD.MHDProblem(MHD.mhd_fields(T, forest; layout), star; limiter = :ppm)
 vm = MHD.VertexMetricSet(T, forest; layout, boundary)
 
 # … in the loop:
@@ -6135,6 +6140,17 @@ gh, mhd, vm = GH.rebuild(gh, t), MHD.rebuild(mhd), MHD.rebuild(vm)
 
 - **The case's box** is the ball; the case's `roots` and `extents` are not
   read on a ball.
+- **Rung P6's ball** **(proposed**, step 30): `ThirteenPatchBall(24, 64, 96,
+  (4, 2, 1))`, whose cube `[−24, 24]³` of `4³` roots with one box level is
+  rung 5's `L = 24` brick (`h = 0.6, 0.5, 0.375` at `N = 10, 12, 16`), the
+  sphere at the `L = 96` brick's half-width. `Rm = 64` rather than TreeAMR's
+  least, about 50: at `Rm = 52` the inner shells' radial cells over the
+  cube's corners (`|x| = 41.6`) are 0.52 at `N = 10` and halve the matter's
+  `Δt`; at 64 the cube binds it, as on the brick (0.0918 at `N = 10`, TreeGH's
+  0.147). One radial root of inner shells is refused: their ghosts reach the
+  star's box. 408 blocks at `N = 10` against the `L = 96` brick's 232; a
+  coupled M at `h = 0.6` takes 26.4 s against the brick's 16.1 s, 1.64 times,
+  the same 11 steps (Symmetry, EPYC 7532, 64 threads, to 20 M, job 644206).
 - **`Δt`** is the smaller of the two packages', TreeGH's from its own
   spacing, which on a ball is the cube's physical spacing or the shells'
   logical one over their logical speed, whichever binds.
@@ -6149,7 +6165,15 @@ gh, mhd, vm = GH.rebuild(gh, t), MHD.rebuild(mhd), MHD.rebuild(vm)
   TreeGH's start from 3+1 data on a ball (GH-11), blended to the case's
   background short of the sphere, which holds it.
 - **The record** is the brick's, with TreeGH's constraint norms on a ball
-  (GH-11).
+  (GH-11). The study adds `‖ℋ‖₂` and `‖ℳ‖₂` over `10 ≤ r ≤ 96`, the band the
+  ball and the `L = 96` brick share.
+- **A regrid of the cube** on the ball is one `regrid!` over every set, as on
+  the brick. Measured once (step 30), on `ThirteenPatchBall(16, 36, 48, (4,
+  3, 1))` at `N = 10`: the matter's flags refine the cube's inner `2³` roots,
+  448 blocks to 504, no shell; the rest mass changes by the reset's injection
+  to `5.5·10⁻¹⁵` of it, and every state is unified. Not in the suite: a cube
+  whose inner roots are free needs `n = 4` and inner shells about as fine
+  radially, 448 blocks.
 
 ### Refinement on a ball
 
@@ -6279,6 +6303,12 @@ in a checkpoint's recipe by value ("On a forest of patches"); a potential's hook
 patch handed its patches' spacings by the problem, rather than a request that
 TreeAMR hand a hook its block's spacing ("The outer boundary"); and
 the geometry recomputed where a kernel asks, not stored ("The mapped patch").
+
+Proposed by step 30 (rung P6), each marked where it is stated: the ball the
+studies run on ("The coupled script on a ball"). And, by the measurement, the
+fourth-order matter transfer's weights on a curved patch: the Gauss mean of
+`|𝒥|` for the averages and `|𝒥|` at the centre for the point values ("The
+metric and the matter on every patch").
 
 Open: the measurements under [Open questions](#open-questions): width 4 across
 a glue, `Mv` beyond the sphere.
@@ -6884,17 +6914,34 @@ ball](#the-coupled-script-on-a-ball).
   from `ADMMetric` bound to it (GH-11), each patch's copy of a glued vertex
   from that patch's own stencil for `K`. Its ghosts are TreeAMR's fill:
   inside a patch as on a brick, beyond a kinked glue interpolated in the
-  patch across at order 6, so that the derivatives taken beside a glue
-  keep their order. No ghost is read from the producer, as on a brick.
+  patch across at width 6 (`glue = :interpolate`, `default_ops_M(layout)`),
+  so that the derivatives taken beside a glue keep their order. No ghost is
+  read from the producer, as on a brick. *Built* (step 30): on the star's
+  metric inside the star, on `SevenPatchBall(2, 12, (2, 2))` at `N = 10` and
+  `20`, the metric and `∂_j g_ab` at every stored cell, ghosts across the
+  glues included, converge at 4.0–4.8 in the cube and the shells, with no
+  fallback (`test/vertex_metric_tests.jl`, gate tier).
 - **To cells, faces and edges** `Mv` is interpolated within a block on the
   logical lattice, as today ("Metric at cells, faces and edges"): the
   components are Cartesian and the lattice is smooth in a patch's own
   chart. Only the derivatives see the map, through `K`.
 - **`ADMMatter` answers on every patch**, from the cells around the vertex,
   ghost cells beyond a glue among them. The fourth-order transfer
-  interpolates `V√γ` times the cells' values and divides by `V√γ`
-  interpolated. A glued vertex's copies on two patches differ by their
-  stencils' truncation, and TreeGH's `unify!` of its `du` makes them one.
+  interpolates `V√γ` times the cells' values as averages and divides by
+  `|𝒥|√γ` interpolated as point values: `V` the mean of `|𝒥|` over the cell
+  by the three-point Gauss rule, the rule the initial state averages a curved
+  cell by, and `𝒥` at the cell's centre. Both are 1 on a brick and an affine
+  patch, where the transfer is the brick's bit for bit. The trilinear cell's
+  volume (`cell_volume`) in place of `V`, or `V` in place of `|𝒥|`, each
+  leave the shells second order. A glued vertex's copies on two patches
+  differ by their stencils' truncation, and TreeGH's `unify!` of its `du`
+  makes them one. *Built* (step 30): on the Cowling star on
+  `SevenPatchBall(2, 12, (2, 2))`, whose shells hold it from `r = 2`, at
+  `N = 8` and `16` inside `r ≤ 5.5`, the fourth order converges at 3.99 in
+  the cube and 3.95 in the shells away from the glues (`1.3·10⁻⁶` and
+  `3.3·10⁻⁵` of `e_c`); beside a glue, where its `4³` cells read the
+  matter's ghosts of width 2 ("Across a glue"), at 2.1 in the cube and 1.6
+  in the shells (`test/adm_matter_tests.jl`).
 
 ### Every patch: symmetric balls
 
@@ -7155,7 +7202,15 @@ an **(open)** above.
 - **P6, the coupled star on a ball.** Rung 5's star at the centre of the
   cube: the constraints at `t = 0` and the modes are the brick's at the
   same `h`; the constraints inside and outside the star to 1000 M against
-  the `L = 96` brick. Needs GH-11, landed in TreeGH 0.1.4.
+  the `L = 96` brick. Needs GH-11, landed in TreeGH 0.1.4. *Built at the
+  suite's size* (step 30, `coupled/ball_tests.jl`): on `ThirteenPatchBall(16,
+  36, 48, (2, 1, 1))` at `N = 10`, TreeGH's metric crosses on every patch as
+  the analytic star's (to `1.8·10⁻¹⁵`), `ℋ − 16πρ` at `t = 0` inside the
+  star is the `[−16, 16]³` brick's to `2.3·10⁻¹³` relative and converges at
+  3.64 there and 3.95 in the shells (`N = 10`, `20`), the coupled run
+  conserves rest mass net of the reset, and the study restarts bit for bit.
+  The studies to 1000 M, on the ball of "The coupled script on a ball" and
+  on the `L = 96` brick with rung 5's polytrope, wait for Erik's answer.
 - **P7, the tabulated star with neutrinos** on a ball, distributed and on a
   device, the luminosity through a sphere against the brick's faces.
 - **Then** the moving star and the binary, and the reduced balls
@@ -7610,8 +7665,9 @@ environment, which loads TreeGeneralizedHarmonic beside this checkout
 ("The coupling contract"); it has no tiers and shares `test/helpers/computed_once.jl`
 and `test/helpers/tables.jl`. GitHub CI runs it on its daily schedule, in a job of its own
 at one thread with bounds checks (`CLAUDE.md`, "Commands").
-- `coupled/prerequisite_tests.jl`: GH-1, GH-3 and GH-4 detected and
-  asserted; GH-2 and GH-7 reported.
+- `coupled/prerequisite_tests.jl`: the names the script reads from TreeGH,
+  public (GH-1, GH-3, GH-4, GH-7 and GH-11, whose probes `[compat]` retired);
+  GH-2 reported.
 - `coupled/coupled_tests.jl`: TreeGH's `ADMMetric` against the analytic
   star; the frozen metric against the Cowling run; GH-3's static-matter
   check; `ℋ − 16πρ` of the initial state, with either transfer; the
@@ -7619,6 +7675,11 @@ at one thread with bounds checks (`CLAUDE.md`, "Commands").
   key, bit for bit; the regrid branch; the magnetized star through
   `problems(; case)`: its field's energy `½B²` in the matter TreeGH reads,
   and a run to `t = 1` (∇·B, the rest mass, the stage solve inside).
+- `coupled/ball_tests.jl` (rung P6): the coupled star on TreeGH's
+  thirteen-patch ball, its cube `ct_problems`' brick: `ADMMetric` on every
+  patch against the analytic star, `ℋ − 16πρ` at `t = 0` the brick's inside
+  and fourth order in the shells, `main` on the ball, and the study's
+  checkpoint restarted bit for bit.
 - `coupled/tabulated_tests.jl` (gated on DD2 as above): the
   tabulated star on TreeGH's frozen metric against its Cowling run, its
   `ℋ − 16πρ` with either transfer, and `main` to `t = 1` (rest mass and
@@ -7840,9 +7901,7 @@ document's tables:
 **The coupled runs** (`coupled/`, its own environment; "The coupling
 contract"):
 - `coupled/tov_coupled.jl`: the coupled script ("Two scripts"), with its
-  command line in `coupled/tov_coupled_cli.jl`; `coupled/gh7.jl`, TreeGH's
-  regrid verbs and a segment's constraint norms composed from its exports
-  (GH-7 workaround);
+  command line in `coupled/tov_coupled_cli.jl`;
 - `coupled/tov_coupled_study.jl` (checkpointed, for `amdpreq`), with
   `bin/tov_modes.jl ref=coupled` and `bin/tov_overtones.jl` (the matrix
   pencil on a perturbed run minus an unperturbed one): the rung-5 record

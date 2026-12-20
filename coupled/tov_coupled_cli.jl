@@ -29,10 +29,12 @@ function run_cli(main, args)
             backendname = v
         elseif k == "mpi"
             mpi = parse(Bool, v)
+        elseif k in ("ball", "grading")
+            kw[Symbol(k)] = Tuple(parse.(Float64, split(v, ',')))
         else
             error("tov_coupled.jl: unknown key `$k` (N, levels, L, roots, t_end, chunk, " *
                   "cfl_gh, γ0M, γ2, δv, order, ρ_min, table, ρ_c, limiter, out, backend, " *
-                  "mpi)")
+                  "mpi, ball, grading)")
         end
     end
     (table === nothing) == (ρ_c === nothing) ||
@@ -43,6 +45,11 @@ function run_cli(main, args)
                                                   ρ_min=get(kw, :ρ_min, 1e-12),
                                                   L=get(kw, :L, 24), roots=get(kw, :roots, 4))
     end
+    ball = pop!(kw, :ball, nothing)
+    grading = pop!(kw, :grading, nothing)
+    ball === nothing || (kw[:layout] = TreeMultiPatch.ThirteenPatchBall(
+        ball[1], ball[2], ball[3], Int.((ball[4], ball[5], ball[6]));
+        grading=grading === nothing ? nothing : Tuple(grading)))
     t0 = time()
     withrun(backendname, Float64, mpi) do backend, comm
         root = TreeGRRMHD.isroot(comm)              # rank 0 writes, every rank computes

@@ -32,7 +32,7 @@ const M_GAMMA = 5
 const M_K = 11
 
 """
-    default_ops_M()
+    default_ops_M(layout = nothing)
 
 The operators of the vertex metric set `Mv` ([`VertexMetricSet`](@ref)):
 PointValue **width 6** for the prolongation and the restriction (proposed,
@@ -40,12 +40,17 @@ PointValue **width 6** for the prolongation and the restriction (proposed,
 a coarse-fine face; TreeGH's interface rule, `p = q + 2` for the second
 derivatives it takes, gives `p ≥ q + 1` for a first derivative, 5, and
 PointValue widths are even ("Metric at cells, faces and edges" in `CODE.md`).
+On a layout with a kinked glue, where `Mv` is interpolated across it, the
+interpolation is width 6 too, for the same derivatives beside a glue (step 30;
+"The metric and the matter on every patch" in `CODE.md`).
 """
-default_ops_M() = Operators(; prolongation=6, restriction=6)
+default_ops_M(layout=nothing) =
+    has_kinked_glue(layout) ? Operators(; prolongation=6, restriction=6, glue=6) :
+    Operators(; prolongation=6, restriction=6)
 
 """
-    VertexMetricSet(T, forest; boundary, G = 4, ops = default_ops_M(), backend = CPU(),
-                    layout = nothing)
+    VertexMetricSet(T, forest; boundary, G = 4, ops = default_ops_M(layout),
+                    backend = CPU(), layout = nothing)
 
 The vertex metric set `Mv` of the coupling contract, on the matter's `forest`
 ("Metric at cells, faces and edges" in `CODE.md`; step 10, round 2): 16
@@ -63,7 +68,9 @@ with [`vertex_metric!`](@ref), which returns the provider the kernels read.
 - `D = 3` only: the coupling is three-dimensional.
 - **`layout`** *(step 23)*: `nothing` for a brick, or the TreeMultiPatch layout whose
   forest `forest` is; the per-block origins and spacings are then its geometry
-  provider's ([`GeometryProvider`](@ref)), physical on an affine patch.
+  provider's ([`GeometryProvider`](@ref)), physical on an affine patch. On a layout
+  with a kinked glue, a ball's, `Mv` is interpolated across it (`glue =
+  :interpolate`, width 6; step 30), its components Cartesian on every patch.
 """
 struct VertexMetricSet{FS,SC,OP,OR,SP,BC,GE,PA}
     M::FS
@@ -77,8 +84,8 @@ struct VertexMetricSet{FS,SC,OP,OR,SP,BC,GE,PA}
 end
 
 function VertexMetricSet(::Type{T}, forest::Forest{D}; boundary, G::Integer=4,
-                         ops::Operators=default_ops_M(), backend=CPU(),
-                         layout=nothing) where {T,D}
+                         layout=nothing, ops::Operators=default_ops_M(layout),
+                         backend=CPU()) where {T,D}
     D == 3 || throw(ArgumentError(
         "the vertex metric set is three-dimensional (the coupling is D = 3), got D = $D."))
     G ≥ 4 || throw(ArgumentError(
@@ -101,6 +108,7 @@ function VertexMetricSet(::Type{T}, forest::Forest{D}; boundary, G::Integer=4,
             "beyond the outer faces would hold whatever the allocation left."))
     end
     M = FieldSet{T}(forest, NM; G=G, centering=vertexcentered(3),
+                     glue=has_kinked_glue(layout) ? :interpolate : :copy,
                      components=set_components(:Mv), backend=backend)
     M.work .= T(NaN)
     schedule = GhostSchedule(M, ops; atlas=layout)

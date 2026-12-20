@@ -19,6 +19,9 @@ using StaticArrays: SVector
 const BL = TreeGRRMHD
 const BL_BLAST_BALL = SevenPatchBall(1.0, 3.0, (2, 1))
 const BL_STAR_BALL = SevenPatchBall(16.0, 40.0, (4, 1))
+# The coupling's ball (step 30): a cube `[−2, 2]³` smaller than the Cowling star
+# (`R̄ = 8.1`), so that the shells hold matter, out to `|x| = 12`, two radial roots.
+const BL_SMALL_CUBE_BALL = SevenPatchBall(2.0, 12.0, (2, 2))
 
 # A case's callbacks moved to `c` at `λ` times the size, `f((x − c)/λ, t/λ)`: the same
 # solution `λ` times as large about `c`, for a case whose potential is static.

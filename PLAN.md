@@ -407,7 +407,8 @@ GH-11 documents) is merged.
 **The star and the ball** **(proposed)**, so that the ball's cube is rung 5's
 brick: rung 5's polytrope (`K = 100`, `Γ = 2`, `ρ_c = 1.28e−3`, PPM, the fourth-order
 transfer, `ρ_min = 1e−12`, `γ0 = 1/(10M)`, `γ2 = 0`, TreeGH's frozen sampled gauge
-source) on `ThirteenPatchBall(24, Rm, 96, (4, m, m′))`, the cube `[−24, 24]³` of
+source) on `ThirteenPatchBall(24, Rm, 96, (4, m, m′))` (measured: `(24, 64, 96, (4,
+2, 1))`, below), the cube `[−24, 24]³` of
 `4³` roots with one box level about the star, `h = 0.6, 0.5, 0.375` on the star at
 `N = 10, 12, 16`, as rung 5's studies. The sphere is at 96, the half-width of the
 brick it is compared with. `Rm` satisfies TreeAMR's condition at the largest `G`
@@ -522,6 +523,30 @@ package's results on every layout P0–P5 measured.
 Then: `CODE.md`'s rung P6 *(Done)* with the numbers, "The metric and the matter
 on every patch" and "The coupled script on a ball" marked built, the studies in
 `HISTORY.md`, and this step's state below.
+
+*State (2026-12-19, branch `claude/step-30-coupled-ball`):* built at the suite's
+size; the studies wait for Erik's answer. The coupled suite's baseline against TreeGH
+0.1.4 passed on Symmetry (job 644147: 156 of 156 at one thread in 26m16, at four in
+21m47, bounds-checked in 50m28 of the job's hour). Through TreeGH's verbs the script is the workaround's run bit for bit, state and
+record, with a regrid and without, and `coupled/gh7.jl` is gone; `[compat]` requires
+TreeGH 0.1.4 and its probes are a name list. `Mv` is interpolated across a kinked glue
+at width 6 (refused on a ball before). `ADMMatter`'s fourth order on a curved patch
+weighs the averages by the Gauss mean of `|𝒥|` and the point values by `|𝒥|` at the
+centre: the trilinear volume `cell_volume` for both, as first written, left the shells
+at order 2 (measured). The ball: `Rm = 64`, `m = 2`, `m′ = 1` **(proposed)**: at `Rm = 52`
+the inner shells' radial cells over the cube's corners halve the matter's `Δt`; at 64
+the cube binds it, as on the brick, and `m = 1` is refused (the shells' ghosts reach the
+star's box). 408 blocks at `N = 10` against the `L = 96` brick's 232; on Symmetry (job
+644206, cn092, EPYC 7532, 64 threads, to 20 M at `h = 0.6`) a coupled M takes 26.4 s on the
+ball against 16.1 s on the brick, 1.64 times, both 11 steps an M; `ρ_c` after 20 M the
+same to 11 digits. To 1000 M that is about 7.3 h and 4.5 h at `h = 0.6`, 15 h and 9 h at
+0.5, 48 h and 29 h at 0.375, scaling by `h⁻⁴`. A regrid of the cube on a ball whose inner roots are
+free was measured once and is not in the suite (448 blocks). The coupled suite with the
+step's changes passed on Symmetry (job 644193: 181 of 181 at one thread in 31m08, at four in
+25m23, bounds-checked in 37m27). The studies were submitted on
+2026-12-19 as study `s30-p6` (`jobs/p6-studies*.toml`): `h = 0.6`, both runs, job 644349;
+`h = 0.5` jobs 644350 (brick) and 644351 (ball); `h = 0.375` chains 644353–644354 (brick)
+and 644356–644358 (ball). Not run: the local run and the gate.
 
 ## Step 31 — The tabulated star with neutrinos on a ball (P7)
 

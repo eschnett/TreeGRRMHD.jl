@@ -7942,6 +7942,55 @@ for no piece the script did not already call:
   acceptance's "bit for bit" between the cube's adapter and the brick's became "to rounding",
   a claim between two kernels.
 
+**2026-12-19, step 30: the coupled star on a ball (rung P6), at the suite's size.** Branch
+`claude/step-30-coupled-ball`, from PR 38's tip (25d266b), on TreeGH 0.1.4 (0f5abe8).
+
+- **The baseline.** The coupled suite at 25d266b against TreeGH 0.1.4, on Symmetry (job
+  644147): 156 of 156 at one thread (26m16), at four (21m47) and bounds-checked at one
+  thread (50m28, of `amddebugq`'s hour).
+- **GH-7's downstream check.** The script through `GH.flags`, `GH.regrid_pairs`,
+  `GH.rebuild` and `GH.constraint_norms`, and `step_count` through `GH.dt_spacing`,
+  against the script as it was with `coupled/gh7.jl`: two chunks to `t = 1` at `N = 10` on
+  `[−16, 16]³`, without a regrid and with one (8 blocks to 64), the state and the record bit
+  for bit. `gh7.jl` was deleted, `[compat]` requires TreeGH 0.1.4, and the probes of GH-1,
+  GH-3, GH-4, GH-7 and GH-11 became a list of the public names the script reads.
+- **`Mv` on a ball** was refused: built with TreeAMR's default `glue = :copy`, which a patch
+  corner refuses. On a layout with a kinked glue it is now interpolated across it at
+  width 6.
+- **`ADMMatter`'s weights on a curved patch**, the Cowling star on a ball, the error in `ρ`
+  over `e_c` inside the star at `N = 8` and `16`. First `V√γ` for both sums, `V` the
+  trilinear cell's volume (`cell_volume`), on `SevenPatchBall(4, 12, (2, 1))`, `r ≤ 6`, the
+  shells' vertices glues included: rate 1.18. With `|𝒥|√γ` at the centre for the point
+  values: 1.99 there, and on `SevenPatchBall(2, 12, (2, 2))`, `r ≤ 5.5`, away from the
+  glues, 2.14 (`9.1·10⁻⁴` at `N = 16`). With `V` the Gauss mean of `|𝒥|`, the initial
+  state's rule for a curved cell's average, from which the trilinear volume differs at
+  `O(h²)`: 3.95 there (`3.3·10⁻⁵`). The cube away from the glues, 3.99 in every version
+  (`V = |𝒥| = 1`); the code before the step, without a volume, was not measured.
+- **The ball's size.** `ThirteenPatchBall(24, Rm, 96, (4, m, m′))` at `N = 10` with one
+  box level: `(52, 2, 1)` 408 blocks, the matter's `Δt` 0.0476 and TreeGH's 0.084, set by
+  the inner shells' radial cells over the cube's corners (0.52); `(52, 3, 2)` 600 blocks,
+  0.0315; `(64, 2, 1)` and `(72, 2, 1)` 408 blocks, the matter's `Δt` 0.0918, the cube's
+  as on the `L = 96` brick (232 blocks, the same 0.0918, TreeGH's 0.176); `(64, 1, 1)`
+  refused, a shell's ghost in a leaf of the star's box. One coupled M at `N = 10`, three
+  threads on the laptop, the study's wall clock including the first step's compilation:
+  the `L = 96` brick 60.9 s, the ball `(64, 2, 1)` 147.0 s, both 11 steps, `ρ_c` after
+  1 M the same to 15 digits.
+- **The cost on Symmetry** (`jobs/p6-cost.toml`, job 644206, cn092, EPYC 7532, 64 threads,
+  the runs one after the other): to 20 M at `h = 0.6`, 220 steps each, the `L = 96` brick
+  322.0 s and the ball `(24, 64, 96, (4, 2, 1))` 528.9 s, 1.64 times. After 20 M `ρ_c` agrees
+  to 11 digits (−1.2111% of its start), `‖ℋ‖₂` inside the star to 4·10⁻⁴ relative
+  (4.05·10⁻⁵), and outside (`r ≥ 10`, to each domain's edge) the ball's is 4.3·10⁻⁷ against
+  3.1·10⁻⁷; the rest mass net of the reset to 1.3·10⁻¹⁵ and 1.7·10⁻¹⁵ of it.
+- **A regrid of the cube on a ball**, measured once: `ThirteenPatchBall(16, 36, 48, (4, 3,
+  1))`, `N = 10`, the matter's flags at `refine_tol = 0.05`: 448 blocks to 504, the cube's
+  inner `2³` roots refined, no shell; the rest mass net of the reset to `5.5·10⁻¹⁵` of it;
+  every state unified. On `(16, 36, 48, (2, 1, 1))`, the suite's ball, every cube block is
+  kept.
+- **The suite** (`coupled/ball_tests.jl`, on the laptop at three threads, 4m34): 11 of 11.
+  The coupled suite with the step's changes on Symmetry (job 644193): 181 of 181 at one
+  thread (31m08), at four (25m23) and bounds-checked (37m27); the ball's testsets gave the
+  laptop's numbers.
+
 ## Validation ladder
 
 **2026-10-14, step 5 — The staggered scheme in 1D: smooth problems (rung 1a).**

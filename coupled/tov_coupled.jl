@@ -20,17 +20,18 @@
 # central density, geometric; no default), `out` (a file for the record, `t ρ_c ‖ℋ‖₂ ‖ℳ‖₂`
 # per chunk; default the terminal), `backend` (`cpu`, `cuda`, `metal`; `bin/backend.jl`) and
 # `mpi` (`false`; `true` over `MPI.COMM_WORLD` under `mpiexec`, one rank per device on a
-# device, rank 0 writing the record; `bin/mpi.jl`, "Running distributed" in `CODE.md`).
+# device, rank 0 writing the record; `bin/mpi.jl`, "Running distributed" in `CODE.md`), and
+# *(step 30)* `ball` (`Lc,Rm,R1,n,m,m′`: TreeGH's thirteen-patch ball, rung P6; none, the
+# brick) with `grading` (`Rg,β`, its outer shells').
 
 using TreeAMR
 using KernelAbstractions: CPU
+import TreeMultiPatch
 import TreeGRRMHD
 import TreeGeneralizedHarmonic
 const MHD = TreeGRRMHD
 const GH = TreeGeneralizedHarmonic
 const IRK = MHD.IRK                                  # IMEXRungeKutta, as both packages load it
-
-include(joinpath(@__DIR__, "gh7.jl"))                # GH-7 workaround
 
 # TreeGH's segment of the state vector, then the matter's (AMR-1).
 segments(sets) = (staterange(sets, 1), first(staterange(sets, 2)):statelength(sets))
@@ -144,29 +145,48 @@ end
 #
 # `backend` is where every set lives, `comm` the communicator the forest is distributed over
 # (`nothing`, serial), and `forest` a forest to build on instead of the star's boxes: a
-# checkpoint's (`MHD.load_run`), already distributed. `neutrinos` is the matter's
+# checkpoint's (`MHD.load_run`), already distributed. `layout` (step 30, rung P6) puts the
+# run on a TreeMultiPatch layout, TreeGH's thirteen-patch ball ("The coupled script on a
+# ball" in `CODE.md`): the forest is the layout's with the star's boxes in its cube, every
+# set lives on every patch, TreeGH's box is the ball's bounding cube with its sphere under
+# the hook, and the case's `L` and `roots` are not read. `nothing` is the brick, today's
+# script bit for bit. `neutrinos` is the matter's
 # `M0Leakage` (step 20; `nothing`, none): their stress-energy does not reach TreeGH.
 function problems(T=Float64; N=16, levels=1, L=24, roots=4, limiter=:ppm, q=4,
                   refinement=nothing, reuse_fill=true, γ0M=1 // 10, γ2=0, δv=(0, 0, 0),
                   order=4, ρ_min=1e-12, case=nothing, backend=CPU(), comm=nothing,
-                  forest=nothing, neutrinos=nothing)
+                  forest=nothing, neutrinos=nothing, layout=nothing)
     order in (2, 4) || throw(ArgumentError("the transfer order is 2 or 4, got $order"))
     case === nothing || all(iszero, δv) || throw(ArgumentError(
         "δv perturbs `tov_case`'s star; a `case` holds its own velocity."))
     star = case !== nothing ? case :
            MHD.tov_case(T; K=100, Γ=2, ρ_c=1.28e-3, L, roots, ρ_min, δv, δv_modes=:coupled)
+    layout === nothing || (star = MHD.MHDCase(star; layout))
     if forest === nothing
-        forest = Forest{T}(star.roots; N, periodic=star.periodic, extents=star.extents, comm)
+        forest = layout === nothing ?
+                 Forest{T}(star.roots; N, periodic=star.periodic, extents=star.extents,
+                           comm) :
+                 TreeMultiPatch.layout_forest(T, layout; N, comm)
         MHD.tov_boxes!(forest, star; levels)         # the static boxes around the star
     end
     tov = star.provider.metric
-    ghcase = GH.GHCase(T, tov; box=star.extents, periodic=star.periodic, ε_KO=T(1 // 2),
-                       γ0=T(γ0M) / tov.M, γ2=T(γ2), refinement)
-    U = FieldSet{T}(forest, 20; G=q ÷ 2 + 1, centering=vertexcentered(3), backend)
-    ops = Operators(; prolongation=q + 2, restriction=q + 2)
-    gh = GH.GHProblem(U, GhostSchedule(U, ops), ghcase; q)   # q ≥ 4: K at the contract's order
-    mhd = MHD.MHDProblem(MHD.mhd_fields(T, forest; backend), star; limiter, neutrinos)
-    vm = MHD.VertexMetricSet(T, forest; boundary=star.provider, backend)  # Mv: G = 4, N ≥ 10
+    # On a ball TreeGH's box is the ball's bounding cube and no face is periodic, so the
+    # sphere takes the hook (`GH.ball_case`'s; with the refinement, which it does not take).
+    R = layout === nothing ? nothing : T(TreeMultiPatch.outer_radius(layout))
+    box = layout === nothing ? star.extents : ntuple(_ -> (-R, R), Val(3))
+    periodic = layout === nothing ? star.periodic : (false, false, false)
+    ghcase = GH.GHCase(T, tov; box, periodic, ε_KO=T(1 // 2), γ0=T(γ0M) / tov.M, γ2=T(γ2),
+                       refinement)
+    gh = if layout === nothing
+        U = FieldSet{T}(forest, 20; G=q ÷ 2 + 1, centering=vertexcentered(3), backend)
+        ops = Operators(; prolongation=q + 2, restriction=q + 2)
+        GH.GHProblem(U, GhostSchedule(U, ops), ghcase; q)   # q ≥ 4: K at the contract's order
+    else
+        GH.GHProblem(forest, ghcase; q, layout, backend)    # GH-11: on the script's forest
+    end
+    mhd = MHD.MHDProblem(MHD.mhd_fields(T, forest; backend, layout), star; limiter,
+                         neutrinos)
+    vm = MHD.VertexMetricSet(T, forest; boundary=star.provider, backend, layout)  # Mv: G = 4
     sets = (GH.evolved_sets(gh)..., MHD.evolved_sets(mhd)...)
     u = statevector(sets)
     s = segments(sets)
@@ -187,7 +207,7 @@ function step_count(p, u, t, t1, forest, cfl_gh, cfl_mhd)
     λ = GH.max_speed(p.gh, view(u, p.s[1]), t)
     forget_fill!(p)
     rate = MHD.max_rate(p.mhd, view(u, p.s[2]), t; metric=metric_at(p, u, t))
-    return max(MHD.chunk_count((t1 - t) * λ, cfl_gh * minimum_spacing(T, forest)),
+    return max(MHD.chunk_count((t1 - t) * λ, cfl_gh * GH.dt_spacing(p.gh)),
                MHD.chunk_count((t1 - t) * 3 * rate, cfl_mhd))
 end
 
@@ -199,18 +219,18 @@ plain(f) = f isa Tuple ? first(f) : f
 refine_wins(a, b) = a == Refine || b == Refine ? Refine : a == b == Coarsen ? Coarsen : Keep
 function regrid_all(p, u, sets, forest, t; mhd_flags)
     metric = metric_at(p, u, t)
-    fl = refine_wins.(plain.(gh_flags(p.gh, view(u, p.s[1]), t).flags),     # GH-7
+    fl = refine_wins.(plain.(GH.flags(p.gh, view(u, p.s[1]), t)),
                       plain.(MHD.flags(p.mhd, view(u, p.s[2]), t; metric, mhd_flags...)))
     forget_fill!(p)
     scatter!(sets, u)
-    pairs = (gh_regrid_pairs(p.gh, t)..., MHD.regrid_pairs(p.mhd, t)...,     # GH-7
+    pairs = (GH.regrid_pairs(p.gh, t)..., MHD.regrid_pairs(p.mhd, t)...,
              MHD.regrid_pairs(p.vm)...)
     regrid!(forest, pairs; flags=fl) || return (; moved=false, p, u)
     s = segments(sets)
     u = statevector(sets)
     mhd = MHD.rebuild(p.mhd)
     am = p.am === nothing ? nothing : MHD.adm_matter_set(mhd)  # scratch, made anew
-    p = (; gh=gh_rebuild(p.gh, t), mhd, vm=MHD.rebuild(p.vm), am,                # GH-7
+    p = (; gh=GH.rebuild(p.gh, t), mhd, vm=MHD.rebuild(p.vm), am,
          s, key=p.key === nothing ? nothing : FillKey(u, s[1]))
     gather!(u, sets)
     # Every state is unified ("Every state is unified" in `CODE.md`): the transfer leaves a
@@ -226,11 +246,11 @@ end
 function main(T=Float64; N=16, levels=1, L=24, roots=4, t_end=200, chunk=10, limiter=:ppm,
               cfl_gh=T(1 // 2), refinement=nothing, mhd_flags=nothing, reuse_fill=true,
               γ0M=1 // 10, γ2=0, δv=(0, 0, 0), order=4, ρ_min=1e-12, case=nothing,
-              backend=CPU(), comm=nothing, neutrinos=nothing,
+              backend=CPU(), comm=nothing, neutrinos=nothing, layout=nothing,
               record=(t, ρ_c, c) -> println(t, "  ", ρ_c, "  ", c.ham_l2, "  ", c.mom_l2))
     (; p, u, forest, sets) = problems(T; N, levels, L, roots, limiter, refinement,
                                       reuse_fill, γ0M, γ2, δv, order, ρ_min, case, backend,
-                                      comm, neutrinos)
+                                      comm, neutrinos, layout)
     cfl_mhd = T(MHD.default_cfl(limiter))
     t_end, chunk = T(t_end), T(chunk)
     nchunks = MHD.chunk_count(t_end, chunk)
@@ -252,7 +272,7 @@ function main(T=Float64; N=16, levels=1, L=24, roots=4, t_end=200, chunk=10, lim
         t = t1
         metric = metric_at(p, u, t)
         ρ_c = MHD.central_density(p.mhd, view(u, p.s[2]), t; metric)  # prepares the matter
-        record(t, ρ_c, gh_constraint_norms(p.gh, view(u, p.s[1]), t;   # GH-7
+        record(t, ρ_c, GH.constraint_norms(p.gh, view(u, p.s[1]), t;
                                            matter=matter(p)))
         forget_fill!(p)
         mhd_flags === nothing && continue            # the star's boxes are static

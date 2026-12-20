@@ -140,7 +140,7 @@ function ct_constraints(N; matter::Bool, order::Integer, mk=ct_problems)
     (; p, u, star) = mk(N; order)
     MHD.prepare!(p.mhd, view(u, p.s[2]), 0.0; metric=star.provider)
     m = matter ? Main.matter(p) : nothing
-    c(lo, hi) = gh_constraint_norms(p.gh, view(u, p.s[1]), 0.0; matter=m,
+    c(lo, hi) = GH.constraint_norms(p.gh, view(u, p.s[1]), 0.0; matter=m,
                                     mask=GH.ShellMask(SVector(0.0, 0.0, 0.0), lo, hi))
     return (; inside=c(0.0, 6.0).ham_l2, outside=c(10.0, 100.0).ham_l2,
             mom=sqrt(sum(abs2, c(0.0, 6.0).mom_l2)))
@@ -232,7 +232,7 @@ end
 end
 
 @testset "The script's regrid moves every set together and conserves rest mass" begin
-    # Guards `regrid_all` (and through it GH-7's workaround): one `regrid!` over TreeGH's
+    # Guards `regrid_all` (and through it TreeGH's GH-7 verbs): one `regrid!` over TreeGH's
     # set, the matter's and `Mv`, both problems rebuilt, the state gathered, both limiters
     # run once. A set left out would keep the old mesh's length (the state vector would
     # not match), a stale schedule or a `NaN` `Mv` would poison the next step. From the
