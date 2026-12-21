@@ -115,7 +115,7 @@ Stated in full in `CODE.md`, "Requests still waiting":
 | AMR-23 | a group of sets in the several-set initial adaptation (found in step 29) | step 29a, an adaptive `evolve!` on a layout | landed, TreeAMR 0.3.12 (TreeIOHDF5 0.2.12 the first to admit it); `adapt_case_layout!` hands `A`'s group |
 | MP-1 | a kinked layout in 2D, `FivePatchDisk` | step 28 | wanted; workaround: the disk in `test/helpers/`, marked MP-1 |
 | AMR-18 | bounded interpolation across a glue | step 28 measures without it | wanted |
-| GH-11 | the coupling on a ball | step 30 | waiting |
+| GH-11 | the coupling on a ball (with GH-7, the regrid verbs and a segment's norms) | step 30 | landed, TreeGH 0.1.4 (0f5abe8, tagged 2026-12-18, not registered; `[sources]` at `main`); `coupled/gh7.jl` goes when the script calls the verbs |
 | AMR-17, AMR-19 | covector ghosts; a face kind per set | — | later |
 | AMR-20 | a patch corner beyond three glued faces, filled or refused | step 23's test (found there) | wanted; workaround: the test leaves the corners out, marked AMR-20 |
 | AMR-24 | a CPU launch in a workgroup the kernel can run (found moving to TreeAMR 0.4) | the tabulated star on the CPU | landed, TreeAMR 0.4.1 (registered 2026-12-17); the workaround came out |
@@ -399,13 +399,134 @@ changes (519 s). Not run: the cluster gate and full tier.
 ## Step 30 — The coupled star on a ball (P6)
 
 `CODE.md`: "The coupled script on a ball", "The metric and the matter on
-every patch", "The coupling contract". Waits: **GH-11**.
+every patch", "The coupling contract", "Two scripts", "Matter to the vertices",
+"Validation ladder" 5 and 7, rung P6. Waits: none (GH-7 and GH-11 landed in
+TreeGH 0.1.4). Branch `claude/step-30-coupled-ball`, from `main` once PR 38 (the
+GH-11 documents) is merged.
 
-Accept: rung P6 as `CODE.md` states it, in `coupled/`.
+**The star and the ball** **(proposed)**, so that the ball's cube is rung 5's
+brick: rung 5's polytrope (`K = 100`, `Γ = 2`, `ρ_c = 1.28e−3`, PPM, the fourth-order
+transfer, `ρ_min = 1e−12`, `γ0 = 1/(10M)`, `γ2 = 0`, TreeGH's frozen sampled gauge
+source) on `ThirteenPatchBall(24, Rm, 96, (4, m, m′))`, the cube `[−24, 24]³` of
+`4³` roots with one box level about the star, `h = 0.6, 0.5, 0.375` on the star at
+`N = 10, 12, 16`, as rung 5's studies. The sphere is at 96, the half-width of the
+brick it is compared with. `Rm` satisfies TreeAMR's condition at the largest `G`
+of any set (`Mv`'s 4: `Rm > √3 · 24 · (1 + 8/(4N))`, so `Rm ≈ 52` at `N = 10`);
+`m` makes the inner shells' radial spacing at the cube's faces about the cube's
+root spacing, so the kept blocks leave the star's box free ("Refinement on a
+ball"); `m′` and the outer shells' grading are set by the cost measured below.
+This package has run only the seven-patch ball; nothing in the scheme is
+specific to it.
+
+**The reference** **(proposed)**: no polytrope has run on an `L = 96` brick (rung
+5's studies are `L = 24`; rung 7's `L = 96` runs are the tabulated star). The step
+runs it: rung 7's wide mesh (`L = 96`, four roots, three box levels, the same `h`
+on `[−12, 12]³`) with rung 5's star, to 1000 M, through `tov_coupled_study.jl`
+as it is.
+
+Changes:
+- **First, the baseline.** Instantiate `coupled/` against TreeGH's `main` (0.1.4)
+  and run the coupled suite three ways (`jobs/coupled-suite.toml`), and the
+  package's gate: green before anything changes. It has not run since TreeAMR 0.4.
+- **GH-7's downstream check, then the workaround out.** The script's regrid,
+  constraint norms and flags through `GH.flags`, `GH.regrid_pairs`, `GH.rebuild`
+  and `GH.constraint_norms`; `GH.flags` returns the vector alone, and
+  `GH.regrid_pairs` carries TreeGH's hook. The check (GH-7's, now in
+  `HISTORY.md`): on the existing regrid testset, the run through the verbs is the
+  workaround's bit for bit, measured once with both in the tree; then
+  `coupled/gh7.jl` and its `include` are deleted and every `GH-7` marker goes.
+  `step_count` reads `GH.dt_spacing(gh)` in place of `minimum_spacing`, the
+  brick's same number.
+- **The probes retired.** `[compat]` `TreeGeneralizedHarmonic = "0.1.4"` in
+  `coupled/Project.toml` beside its `[sources]` line; by "Retiring a probe",
+  the probes of what it guarantees (GH-1, GH-3, GH-4, GH-7, GH-11) are deleted
+  and their names join the name lists. GH-2's report stays.
+- **`Mv` across a glue.** On a layout its operators interpolate across a glue
+  at width 6, as "The metric and the matter on every patch" states;
+  `default_ops_M()` names no glue order today. The brick's operators unchanged.
+- **`ADMMatter` on every patch**, as "The metric and the matter on every patch"
+  states: the fourth order interpolates `V√γ` times the cells' values and
+  divides by `V√γ` interpolated, `V` the cell's volume from the geometry
+  provider. Today the stored form weighs by `√γ` alone, which is right only on
+  an affine patch; the eight-cell mean is a convex mean and stays as it is. The
+  cells beyond a glue are `P`'s ghosts, as `prepare!` filled them. On an affine
+  patch, and on the brick, the adapter's numbers do not change, bit for bit.
+- **The script on a layout.** `problems` takes `layout` (and the ball's
+  parameters on the command line and in the study): `layout_forest`,
+  `tov_boxes!(…; layout)`, `GH.ball_case` for TreeGH's case (the box the ball's
+  bounding cube, the sphere under the hook), `GH.GHProblem(forest, ghcase; q,
+  layout)`, `mhd_fields(…; layout, glue = :interpolate)`, `MHDProblem(…;
+  layout)`, `VertexMetricSet(…; layout, boundary)`, and the star's case on the
+  layout (`MHDCase(case; layout)`). `layout = nothing` is today's script, bit for
+  bit. The study's masks (`r < 6`, `r ≥ 10`) are physical radii on every patch,
+  and "outside" adds the band `10 ≤ r ≤ 96` that both domains share, so that the
+  ball and the `L = 96` brick are compared over the same points.
+- **Checkpoints on the ball**: the study's checkpoint holds TreeGH's set beside
+  the matter's with the layout in its recipe, as step 29's do; a restart on
+  another layout is refused.
+
+Accept (the suite's, in `coupled/`; small: the ball at `N = 10`, roots `(2, 1,
+1)`, a few steps):
+- The script through TreeGH's verbs is the workaround's bit for bit (once, in
+  the report), and the existing coupled suite unchanged.
+- `Mv` on the ball, filled from TreeGH's `ADMMetric` of the star: at the cube's
+  interior vertices the brick's `[−Lc, Lc]³` with the same leaves to rounding
+  (two kernels; "The CPU is a device"); `α`, `β`, `γ` against the analytic
+  star at every owned vertex to rounding, and `K`, and its interpolation to the
+  cells, converging at order 4 on every patch from `N = 10` to `20`.
+- `ADMMatter` on the ball against the analytic star's `(ρ, S_i, S_ij)`: at
+  order 4 and 2 on every patch for the fourth-order and the mean transfer, the
+  copies of a glued vertex agreeing to truncation, the cube the brick's to
+  rounding.
+- `ℋ − 16πρ` at `t = 0` inside the star is the brick's (rung 5's mesh) to
+  rounding, and converges at order 4 on every patch.
+- The coupled star on the ball runs a few steps: the rest mass the reset's
+  injection to `1e−14` relative, no fallback, every state unified, `Δt` from
+  `GH.dt_spacing`; a regrid of the cube moves every set and conserves rest mass;
+  a restart from its checkpoint is the run bit for bit.
+- The package's suite: the brick bit for bit (`bin/bitwise_compare.jl` against
+  `main`), the ball's P5 claims unchanged, the new package-side testsets
+  (`Mv`'s glue order and `ADMMatter` on a layout, which need no TreeGH) in
+  their tiers.
+
+Measure, then ask Erik before the studies (each is a cluster job beyond the
+gate and the full tier, `CLAUDE.md`):
+- **The cost**: a step of the ball against a step of the `L = 96` brick at
+  `h = 0.6`, its `Δt` (TreeGH measured its ball's step 2.5 times smaller, set by
+  the inner shells' logical spacing), and the wall clock to 1000 M each implies
+  at the three `h`. With it, `m′` and the grading, and which `h` the studies run.
+  Run over ranks, the split's loss without AMR-14's weights ("On a forest of
+  patches").
+- **The studies** (`jobs/`, SimLaunch specs, checkpointed): the ball and the
+  `L = 96` brick at the agreed `h`, to 1000 M; `bin/tov_modes.jl ref=coupled` on
+  each series.
+
+Accept (rung P6, the studies), each tolerance **(proposed)**:
+- **The constraints at `t = 0`** are the brick's at the same `h`, inside the star
+  to rounding.
+- **The modes**: F and H1 on the ball within 1% of the `L = 96` brick's at each
+  `h`, and within rung 5's 3% of Font et al. (2002); H2 is not claimed, as rung 5
+  does not.
+- **The constraints to 1000 M**, inside and outside, against the `L = 96` brick:
+  the rates on the finer pair at least 1.8, as rung 5's acceptance, and the norms
+  outside over the shared band no larger than the brick's. TreeGH measured `ℋ`
+  beside a star that straddles a glue pre-asymptotic on three inner shells; the
+  star here is inside the cube, and a rate that falls short in the shells is
+  reported, not loosened.
+- **The central density's drift and the rest mass**, as rung 5 measures them,
+  against both bricks.
+
+Not changed: the brick's script and every coupled run on it, bit for bit; the
+package's results on every layout P0–P5 measured.
+
+Then: `CODE.md`'s rung P6 *(Done)* with the numbers, "The metric and the matter
+on every patch" and "The coupled script on a ball" marked built, the studies in
+`HISTORY.md`, and this step's state below.
 
 ## Step 31 — The tabulated star with neutrinos on a ball (P7)
 
-`CODE.md`: "The outer boundary" (the neutrinos), "Neutrinos". Waits: GH-11.
+`CODE.md`: "The outer boundary" (the neutrinos), "Neutrinos". GH-11 landed
+(TreeGH 0.1.4).
 
 Accept: rung P7 as `CODE.md` states it, distributed and on a device.
 

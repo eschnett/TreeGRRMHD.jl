@@ -265,8 +265,9 @@ item needs it.
   `ADMMetric`, and Adapt as a new direct dependency, on TreeAMR 0.2, not
   registered: GH-0 has landed (the step-8 work is on `main`); GH-1 is
   landed, `ADMMetric`, TreeGH's PR 25 (61bcb75); GH-3 (79ad132) and GH-4
-  (0cd5f00) have landed on its `main`; GH-2 is open, GH-7
-  is wanted, each with a workaround; GH-5 is withdrawn. TreeGH is not a
+  (0cd5f00) have landed on its `main`, and GH-7 and GH-11 in its 0.1.4
+  (0f5abe8, tagged, not registered), GH-7's workaround still in place; GH-2
+  is open, with a workaround; GH-5 is withdrawn. TreeGH is not a
   dependency of this package at all, so the package's suite cannot detect
   its items: `coupled/`, an environment of its own, loads TreeGH through
   `[sources]` beside this checkout, and its suite reports them ("The
@@ -557,24 +558,68 @@ contract](#the-coupling-contract)). GH-5 is withdrawn.
 - **GH-6 (later)** A damped-harmonic gauge driver, radiative or
   constraint-preserving outer boundaries, excision or a generalized
   interior for collapse, Ψ₄ extraction.
-- **GH-7 (wanted, step 11; workaround) The regrid verbs and the
-  constraint norms of a segment**: `TreeGH.flags`, `regrid_pairs`,
-  `rebuild` and `constraint_norms(p, u, t; matter)`, so that the coupled
-  script regrids TreeGH's set with this package's in one `regrid!` and
-  monitors a segment's constraints. Until then the script composes them
-  from TreeGH's exports (`coupled/gh7.jl`; the request: [GH-7](#gh-7--the-regrid-verbs-and-the-constraint-norms-of-a-segment-wanted-workaround)).
+- **GH-7 (wanted, step 11) The regrid verbs and the constraint norms of a
+  segment**, so that the coupled script regrids TreeGH's set with this
+  package's in one `regrid!` and monitors a segment's constraints.
+  **Landed in TreeGH 0.1.4** (its PR 56, 0f5abe8; tagged, not registered),
+  `public`, with this package's names (TreeGH's `CODE.md`, "The regrid and
+  the constraints of a segment (GH-7)"):
+  - `GH.flags(p, u, t; buffer = 0, travel = 0)` is `gh_indicator!`'s flags
+    vector alone; `τ_max` and the centroid are `gh_indicator!`'s.
+  - `GH.regrid_pairs(p, t; case = p.case)` is `(p.U => (p.schedule,
+    hook),)`, the right-hand side's hook at `t` (a brick's faces, the ball's
+    sphere), so the single `regrid!` needs no `boundary` for TreeGH's set;
+    `diag` and a sampled `Hsrc` are not in it, as the request had them, since
+    `rebuild` makes them anew.
+  - `GH.rebuild(p, t; …)` is the problem on the new mesh, every setting
+    carried over, the layout included; `statevector`, `gather!`, `settle!`
+    and `stage_limit!` stay the script's.
+  - `GH.constraint_norms(p, u, t; matter = nothing, mask)` runs
+    `gh_constraint!` too, so the gauge rows are filled, as the workaround's
+    are.
+
+  Until the coupled script calls them, `coupled/gh7.jl` keeps the
+  workaround (marked `GH-7`), each of its four functions one of the verbs
+  above, and `coupled/prerequisite_tests.jl` reports the item. The request
+  and its record: [HISTORY.md,
+  "TreeGeneralizedHarmonic"](HISTORY.md#treegeneralizedharmonic).
 - **GH-8 (note) Constraint damping on a star.** No change requested: at
   TreeGH's near-hole `γ0 = 1/M` the star grows a mode, and this package
   uses `γ0 = 1/(10M)` ("Two scripts", "As built";
   [the note](#gh-8--constraint-damping-on-a-star-note)).
-- **GH-11 (req, multi-patch) The coupling on a ball.** TreeGH's ball has
-  its right-hand side and no more yet; a coupled run on it needs the
-  contract's two adapters and the script's verbs there: `ADMMetric` at the
-  owned vertices of the cube and of the shells, in Cartesian components; the matter adapter called on every patch;
-  the step's spacing, the regrid verbs with the atlas, the constraint
-  norms, a gauge source and the start from 3+1 data ("The coupled script on
-  a ball"; the request: [GH-11](#gh-11--the-coupling-on-a-ball-req)). GH-9
-  and GH-10 are the binary's start's, on its branch.
+- **GH-11 (req, multi-patch) The coupling on a ball**: what the coupled
+  script calls on TreeGH's cube and shells ("The coupled script on a ball").
+  **Landed in TreeGH 0.1.4** (0f5abe8, with GH-7; TreeGH's `CODE.md`, "The
+  problem on a given forest (GH-11)", "The vertex metric on the ball
+  (GH-11)", "The matter on the ball (GH-11)"):
+  - `GH.GHProblem(forest, case; q, layout)` on the script's forest, its
+    operators by default TreeGH's interface-order rule; a forest of patches
+    without its layout is refused by name.
+  - `GH.ADMMetric(GH.prepare!(gh, ug, t))(Mv)` answers at the owned vertices
+    of every block, in Cartesian components, `K` through the chain rule in
+    the shells. The cube's blocks are the brick's adapter to rounding, not
+    bit for bit (on Zen they round apart), so rung P3's and P6's cube rows
+    compare to rounding.
+  - The matter adapter is called at every copy of every point on every
+    patch, and must answer at **physical** positions: TreeAMR's
+    `coordinates` are logical on a forest of patches.
+  - `GH.dt_spacing(gh)`, exported; GH-7's verbs carry the atlas, and `flags`
+    keeps TreeAMR's `kept_blocks` of TreeGH's set; the single `regrid!`
+    keeps the union over every set it moves.
+  - `GH.initial_state!(ug, gh, adm, t)` runs on the ball; only an interior is
+    refused. `C_a = 0` to roundoff away from the blocks' faces only: a glued
+    face's unified copies hold the mean of two patches' solves, and the
+    outer sphere holds the hook's state, so solved data that differ from the
+    case's background there need blending short of the sphere.
+  - Measured upstream on the tilted Plummer star, centred and straddling the
+    cube's face: `du`, `ℋ − 16πρ` and `ℳ_i − 8πS_i` fall at order 3.42–5.0 on
+    every patch from `N = 8` to `16`, `ℋ` beside the straddling star
+    pre-asymptotic on three inner shells; P6's constraint rows may show the
+    same.
+
+  The request and its record: [HISTORY.md,
+  "TreeGeneralizedHarmonic"](HISTORY.md#treegeneralizedharmonic). GH-9 and
+  GH-10 are the binary's start's, on its branch.
 
 The CFL factor of TreeGH under SSP3(4,3,3)'s explicit tableau is *not* an
 upstream item: this package owns the integrator, and step 11 measured the
@@ -1079,54 +1124,6 @@ radiative boundary is the one a coupled run now has a measured need for:
 TreeGH's Dirichlet outer boundary grows the tabulated star's oscillation
 at `L = 24` ("Validation ladder" 7).
 
-#### GH-7 — The regrid verbs and the constraint norms of a segment (wanted; workaround)
-
-What a coupled script needs beyond GH-4 to regrid TreeGH's set together
-with this package's in one `regrid!`, and to monitor the constraints of a
-segment. TreeGH's `CODE.md` ("The verbs (GH-4)") lists them as not built.
-
-**API** (module-qualified, `public`, not exported; the names are this
-package's, so that the script reads the same for both packages).
-```julia
-TreeGH.flags(p::GHProblem, u, t; buffer = 0, travel = 0) -> flags
-                     # gh_indicator!(p, u, t; buffer, travel) on a segment `u`
-TreeGH.regrid_pairs(p::GHProblem, t) -> Tuple
-                     # (p.U => (p.schedule, dirichlet(p.case, t)),) and every other set of
-                     # `p` that lives on the forest, `=> nothing`
-TreeGH.rebuild(p::GHProblem, t) -> GHProblem
-                     # after `regrid!`: a new GhostSchedule with `p`'s operators, `Hsrc`
-                     # resampled, `diag` reallocated, every keyword of `p` carried over
-TreeGH.constraint_norms(p::GHProblem, u, t; matter = nothing, mask = …) -> NamedTuple
-                     # adm_constraint!(p, u, t; mask, matter), then constraint_norms(p)
-```
-
-**Semantics.**
-- `flags` and `constraint_norms` scatter `u` (a contiguous segment, as for
-  GH-4) and so invalidate a preceding `prepare!`, like every monitor.
-- `regrid_pairs` returns pairs for TreeAMR's `regrid!` over several sets:
-  the caller concatenates them with this package's and calls `regrid!`
-  once. The hook is the one `evolve!`'s `regrid_mesh` passes today.
-- `rebuild` is `regrid_mesh`'s rebuild without the `regrid!`, the
-  `statevector` and the limiter, which the script does over every set. It
-  does not run `stage_limit!`: the script does, on the gathered segment.
-
-**Upstream acceptance.**
-- `evolve!`'s regrid, rewritten as `flags`, `regrid!` over
-  `regrid_pairs`, `rebuild`, `statevector`, `gather!` and `stage_limit!`,
-  is bit-identical to today's on a refined hole fixture.
-- On a segment of a two-set state vector, each verb equals the standalone
-  call.
-
-**Downstream check** (in `coupled/`). The script's regrid branch, with
-TreeGH's verbs in place of the workaround, is bit-identical to the
-workaround's.
-
-**Workaround** (marked `GH-7` in `coupled/gh7.jl`): the four composed in
-the script from TreeGH's exports (`gh_indicator!`, `dirichlet`,
-`GHProblem(U, schedule, case; q)`, `GhostSchedule`, `adm_constraint!`,
-`constraint_norms(p)`), reading `GHProblem`'s fields `U`, `schedule` and
-`case`.
-
 #### GH-8 — Constraint damping on a star (note)
 
 A measurement for TreeGH. No change is requested; what to do with it is
@@ -1176,75 +1173,6 @@ matter runs at `γ0 ≳ 1/(2M)` may grow this mode.
 ```bash
 julia --project=coupled -t 64 coupled/tov_coupled_study.jl N=10 t_end=400 γ0M=1
 ```
-
-#### GH-11 — The coupling on a ball (req)
-
-What the coupled script calls on TreeGH's cube and shells ([The coupled
-script on a ball](#the-coupled-script-on-a-ball)), for [Multi-patch
-domains](#multi-patch-domains). TreeGH's `CODE.md`, "The cube and the
-shells", has the right-hand side built there, with the matter adapter in
-its kernel, and lists the rest as not built: `evolve!`, the regrid with the
-atlas, a restore, the constraint monitors (`refuse_on_ball`), a gauge
-source and the start from 3+1 data. Most of it is TreeGH's own plan; this
-item says which pieces the contract needs, and in what form.
-
-**API** (module-qualified and `public`, as GH-4's and GH-7's).
-```julia
-adm = TreeGH.ADMMetric(TreeGH.prepare!(gh, ug, t)); at = adm(Mv)
-                     # `at(n, b)` at an owned vertex of any block
-TreeGH.rhs!(dug, gh, t; matter)          # `matter(gh.U)` called on every patch
-TreeGH.step_spacing(gh) -> T             # the spacing `Δt = cfl · spacing / max_speed` is of
-TreeGH.flags(gh, u, t; …), TreeGH.regrid_pairs(gh, t), TreeGH.rebuild(gh, t)   # GH-7's
-TreeGH.constraint_norms(gh, u, t; matter)                                      # GH-7's
-TreeGH.initial_state!(ug, gh, adm, t)    # GH-9's start from 3+1 data
-```
-
-**Semantics.**
-- **`ADMMetric` on the cube** binds to a vertex set on the
-  same forest and answers at the owned vertices of the cube's blocks, both
-  planes of a glued face included, with the brick's accuracy: `α`, `β`, `γ`
-  the decoded state, `K` at order `q` from the cube's stencil in physical
-  units, reading TreeGH's interpolated ghosts beyond the glue.
-- **`ADMMetric` in the shells** answers at the owned vertices
-  of every other block too, in Cartesian components, `K` from the shell's
-  own stencil through the chain rule. The copies of a glued vertex agree in
-  `α`, `β` and `γ`, TreeGH's state being unified, and differ in `K` by the
-  two stencils' truncation.
-- **The matter adapter is called at the owned vertices of every block**,
-  the shells' included, and at every copy of a glued point. This package's
-  adapter answers `(ρ, S_i, S_ij)` in Cartesian components everywhere.
-- **`step_spacing`** is the ball's `hmin` (the cube's physical spacing or
-  a shell's logical spacing over its logical speed, the least over the
-  ranks) and `minimum_spacing(forest)` on a brick.
-- **The regrid verbs carry the atlas**: `flags` keeps the shells and the
-  cube's blocks on its faces (`glue_frozen`), `regrid_pairs`' hook is the
-  sphere's, `rebuild` passes the layout to the new schedule, since
-  TreeAMR's `regrid!` takes no atlas.
-- **`constraint_norms` on a ball** takes the matter as on a brick, its
-  norms weighted by the volume element, each glued point once.
-- **A gauge source on a ball**: the brick's star runs TreeGH's frozen
-  sampled source ("Gauge for the TOV milestones"), which a ball's
-  `GHProblem` refuses today. Which gauge a star on a ball runs is TreeGH's
-  and the script's to choose.
-- **`initial_state!` from 3+1 data on a ball** takes its derivatives
-  through the chart in the shells; in the cube it is the brick's.
-- **A checkpoint** of a ball restores with the atlas.
-
-**Upstream acceptance.**
-- On a ball with an analytic metric, `ADMMetric` at the cube's interior
-  vertices is the brick's adapter on the brick `[−Lc, Lc]³` bit for bit,
-  and `K` converges at order `q` on the cube's glued faces and on every
-  patch.
-- TreeGH's static star with its matter (`test/matter_tests.jl`) at the
-  centre of the cube: the right-hand side and the matter-corrected
-  constraints vanish at order `q` on every patch, and again with the star
-  displaced so that it straddles a glue.
-- GH-7's and GH-9's acceptance, on the ball.
-
-**Downstream check** (in `coupled/`). The coupled star on a ball against
-the brick's: rung P6 of [Every patch: the ladder](#every-patch-the-ladder).
-
-**Workaround:** none for the adapters and the verbs.
 
 #### MP-1 — A kinked layout in two dimensions (wanted)
 
@@ -6163,8 +6091,8 @@ ball, a refined cube, over ranks, from a checkpoint and on a device (step 29).
 - **Only affine patches refine** ([Refinement on a
   ball](#refinement-on-a-ball)).
 - **The coupled script** is the brick's with a few lines changed, and asks
-  the same verbs of TreeGH (GH-11; [The coupled script on a
-  ball](#the-coupled-script-on-a-ball)).
+  the same verbs of TreeGH (GH-11, landed in TreeGH 0.1.4; [The coupled
+  script on a ball](#the-coupled-script-on-a-ball)).
 - **The split by leaf count is uneven on a ball**: a block of the star
   costs more than a shell's block, which carries the atmosphere's work
   beside TreeGH's. AMR-14's weights, set per block from a step's measured
@@ -6196,7 +6124,7 @@ mhd = MHD.MHDProblem(MHD.mhd_fields(T, forest; layout, glue = :interpolate),
 vm = MHD.VertexMetricSet(T, forest; layout, boundary)
 
 # … in the loop:
-dt = min(cfl_gh * GH.step_spacing(gh) / GH.max_speed(gh, ug, t),   # GH-11
+dt = min(cfl_gh * GH.dt_spacing(gh) / GH.max_speed(gh, ug, t),
          cfl_mhd / (3 * MHD.max_rate(mhd, um, t; metric)))
 # … and the regrid; TreeAMR's `regrid!` takes no atlas, so each rebuild
 # makes its schedules again with `atlas = layout`:
@@ -6213,12 +6141,13 @@ gh, mhd, vm = GH.rebuild(gh, t), MHD.rebuild(mhd), MHD.rebuild(vm)
   `minimum_spacing(forest)` is logical on a ball and is not used. The
   matter's rate reads its own spacings.
 - **The gauge is TreeGH's and the script's.** The brick's star runs
-  TreeGH's frozen sampled source ("Gauge for the TOV milestones"), which a
-  ball's `GHProblem` refuses today (GH-11).
+  TreeGH's frozen sampled source ("Gauge for the TOV milestones"), which
+  TreeGH samples on a ball through the atlas.
 - **The initial data** are each package's, as on a brick: an analytic
   case's exact state through the atlas for TreeGH, the case's fields at
   this package's physical points here. Sampled data (a solved binary) need
-  TreeGH's start from 3+1 data on a ball, which it refuses today (GH-11).
+  TreeGH's start from 3+1 data on a ball (GH-11), blended to the case's
+  background short of the sphere, which holds it.
 - **The record** is the brick's, with TreeGH's constraint norms on a ball
   (GH-11).
 
@@ -6244,9 +6173,9 @@ cube; a graded or finer shell shrinks it.
 - **The matter's flags are the cube's.** `MHD.flags` returns one flag per
   local block of the forest, `Keep` outside the affine patches, so that the
   script combines them with TreeGH's by `refine_wins` as it does today.
-  TreeGH's flags already keep the shells and the cube's blocks within one
-  block of its faces, and TreeAMR drops the flags of every block within
-  reach of a glue. *Built* (step 29, `affine_flags`).
+  TreeGH's flags already keep every block a regrid keeps beside a glue
+  (`glue_kept`; TreeAMR's `kept_blocks`), and TreeAMR drops the flags of
+  every block within reach of a glue. *Built* (step 29, `affine_flags`).
 - **A case's static boxes lie inside that margin.** `tov_boxes!` and its
   kind take the layout, place their boxes in physical coordinates, and
   refuse one that reaches a block on the cube's faces, saying why: TreeAMR
@@ -6367,7 +6296,7 @@ neutrinos' luminosity reach far beyond any cube of blocks a run can afford.
 
 Upstream it needs AMR-16 (from rung P4, and for P3 since TreeAMR 0.3.5),
 which landed in TreeAMR 0.3.9, AMR-22 (from P5), which landed in 0.3.10, and GH-11
-(from P6); AMR-17, AMR-18, AMR-19 and MP-1 improve on it ([Requests still
+(from P6), which landed in TreeGH 0.1.4; AMR-17, AMR-18, AMR-19 and MP-1 improve on it ([Requests still
 waiting](#requests-still-waiting)).
 Rungs P0–P2 need nothing upstream. P0 is built (step 23), P1 (steps 24 and 25:
 the cells, then the fields), P2, the annulus (step 26), P3, the cube is the
@@ -7226,7 +7155,7 @@ an **(open)** above.
 - **P6, the coupled star on a ball.** Rung 5's star at the centre of the
   cube: the constraints at `t = 0` and the modes are the brick's at the
   same `h`; the constraints inside and outside the star to 1000 M against
-  the `L = 96` brick. Needs GH-11.
+  the `L = 96` brick. Needs GH-11, landed in TreeGH 0.1.4.
 - **P7, the tabulated star with neutrinos** on a ball, distributed and on a
   device, the luminosity through a sphere against the brick's faces.
 - **Then** the moving star and the binary, and the reduced balls
