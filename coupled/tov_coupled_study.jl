@@ -35,7 +35,9 @@
 # cube `[−Lc, Lc]³` of `n³` roots with the star's boxes, `L` and `roots` not read, the
 # layout in the checkpoint's recipe; `grading=Rg,β` its outer shells' grading. Every series
 # gains two last columns, `‖ℋ‖₂band ‖ℳ‖₂band` over `10 ≤ r ≤ 96`, the band the ball and the
-# `L = 96` brick share; on a ball the summary's `h` is TreeGH's `dt_spacing`.
+# `L = 96` brick share, and then the same pair over `10 ≤ r ≤ R` for each `R` of `BANDS`, 90,
+# 80, 70, 60 and 50, short of the ball's sphere at 96; on a ball the summary's `h` is
+# TreeGH's `dt_spacing`.
 
 include(joinpath(@__DIR__, "tov_coupled.jl"))
 include(joinpath(@__DIR__, "..", "bin", "tables.jl"))
@@ -43,8 +45,11 @@ include(joinpath(@__DIR__, "..", "bin", "mpi.jl"))
 using StaticArrays: SVector
 
 # The band outside the star that the ball of rung P6 and the `L = 96` brick share,
-# `10 ≤ r ≤ 96` (step 30): "outside" runs to each domain's own edge, a sphere or a cube.
+# `10 ≤ r ≤ 96` (step 30): "outside" runs to each domain's own edge, a sphere or a cube. The
+# band ends on the ball's sphere, where its Dirichlet data sit and the brick has none, so the
+# series also has the bands that stop short of it, `10 ≤ r ≤ R` for each `R` of `BANDS`.
 const BAND_R = 96
+const BANDS = (90, 80, 70, 60, 50)
 
 function study_norms(p, u, t)
     metric = metric_at(p, u, t)
@@ -54,10 +59,14 @@ function study_norms(p, u, t)
     c(lo, hi) = GH.constraint_norms(p.gh, view(u, p.s[1]), t; matter=m,
                                     mask=GH.ShellMask(SVector{3,T}(0, 0, 0), T(lo), T(hi)))
     ci, co, cb = c(0, 6), c(10, 1000), c(10, BAND_R)
+    cs = map(R -> c(10, R), BANDS)
     forget_fill!(p)                                  # TreeGH was prepared by another verb
     mom(x) = sqrt(sum(abs2, x.mom_l2))
+    # One scalar field a number (`ham_b90`, `mom_b90`, …), as the checkpoint keeps the rows.
+    names = Tuple(Symbol(k, "_b", R) for R in BANDS for k in ("ham", "mom"))
+    bands = NamedTuple{names}(Tuple(x for c in cs for x in (c.ham_l2, mom(c))))
     return (; ρ_c, ham_in=ci.ham_l2, mom_in=mom(ci), ham_out=co.ham_l2, mom_out=mom(co),
-            ham_band=cb.ham_l2, mom_band=mom(cb))
+            ham_band=cb.ham_l2, mom_band=mom(cb), bands...)
 end
 
 function study(T=Float64; N=16, levels=1, L=24, roots=4, t_end=200, chunk=1, limiter=:ppm,
@@ -140,7 +149,10 @@ function study(T=Float64; N=16, levels=1, L=24, roots=4, t_end=200, chunk=1, lim
                                 get(r, :injected_τ, NaN), get(r, :ΔY, NaN), get(r, :injY, NaN),
                                 get(r, :floors, -1), get(r, :floorτ, NaN), get(r, :nuE, NaN),
                                 get(r, :nuY, NaN), get(r, :ham_band, NaN),
-                                get(r, :mom_band, NaN)), "  ")); flush(io))
+                                get(r, :mom_band, NaN),
+                                (get(r, Symbol(k, "_b", R), NaN)
+                                 for R in BANDS for k in ("ham", "mom"))...),
+                           "  ")); flush(io))
     foreach(put, rows)
     wall0 = time()
     for c in (c0 + 1):nchunks

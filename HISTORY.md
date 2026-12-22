@@ -7999,6 +7999,50 @@ for no piece the script did not already call:
   files this step does not touch. Run again on the warm cache (job 3165813) it passed in
   460 s, the slowest file `ball_tests` (454 s).
 
+**2026-12-21, step 30: rung P6's studies.** Rung 5's polytrope to 1000 M on the ball
+`ThirteenPatchBall(24, 64, 96, (4, 2, 1))` and on the `L = 96` brick, which no polytrope had
+run on, submitted on 2026-12-19 (study `s30-p6`, `jobs/p6-studies*.toml`, Symmetry, 64
+threads a run; Erik chose all three resolutions). The results are in `CODE.md`, "Every patch:
+the ladder", P6.
+
+| run | job | node | steps | wall clock |
+|---|---|---|---|---|
+| brick, `h = 0.6` | 644349 | cn087, EPYC 7532 | 11000 | 13208 s |
+| ball, `h = 0.6` | 644349 | cn087, EPYC 7532 | 11000 | 22184 s |
+| brick, `h = 0.5` | 644350 | cn099, EPYC 7543 | 14000 | 17247 s |
+| ball, `h = 0.5` | 644351 | cn095, EPYC 7543 | 14000 | 30900 s |
+| brick, `h = 0.375` | 644353 | cn103, EPYC 7543 | 18000 | 35140 s |
+| ball, `h = 0.375` | 644356 | cn099, EPYC 7543 | 18000 | 67764 s |
+| brick, `h = 0.6`, more bands | 645062 | cn110, EPYC 7543 | 11000 | 12238 s |
+| ball, `h = 0.6`, more bands | 645062 | cn110, EPYC 7543 | 11000 | 20111 s |
+
+- **The band.** The proposed acceptance compared the norms outside over `10 ≤ r ≤ 96`,
+  and the ball's `ℋ` came out up to 1.81 times the brick's (`h = 0.6`, 900–1000 M; 1.57
+  and 1.40 at `h = 0.5` and 0.375). That band ends on the ball's sphere, where its Dirichlet
+  data are, and inside the brick. Erik had both `h = 0.6` runs made again with the bands to
+  80, 70 and 60 (and 90 and 50); their first 19 columns are the first runs' digit for digit.
+  Short of the sphere the ball's `ℋ` is the smaller. The guess that the band also explained
+  `ℳ` was wrong: its ratio is about the same in every band.
+- **`ℋ` over 900–1000 M at `h = 0.6`** by the band's end, 96, 90, 80, 70, 60, 50: the brick
+  6.57, 6.86, 7.84, 9.50, 11.9 and 15.0·10⁻⁸, the ball 11.9, 6.46, 6.09, 7.05, 8.30 and
+  10.3·10⁻⁸.
+- **The mask at `r = 6`.** At `t = 0` the ball's `‖ℋ‖₂` inside was the brick's at `h = 0.5`
+  and 0.375 and 9·10⁻⁴ off at 0.6, where vertices lie at `r = 6` and the two domains' positions
+  round to either side of it. Over `r < 5.99` and `r < 6.01` the two agree to 5·10⁻¹¹, and the
+  `L = 24` and `L = 96` bricks exactly.
+- **What misses the proposed acceptance**, recorded and not loosened: the rate of `ℳ` outside
+  on the finer pair over 240–510 M (1.70 and 1.34; the brick's 1.54 and 1.49), and `ℳ` outside
+  no larger than the brick's. Erik had the rung written up as done with both stated.
+- **The brick, bit for bit**: `bin/bitwise_compare.jl` on this tree against `main`
+  (97fd6a1), the same dependencies, one thread on the laptop: every array of its four cases
+  equal to the bit, the star through the vertex metric among them (957504 numbers). The
+  study with the added bands still restarts on the ball bit for bit
+  (`coupled/ball_tests.jl`'s testset, alone).
+- **TreeGH's outer boundary**, read for the comparison (its `main`, 11f30c0): Dirichlet data
+  are the only condition built, frozen for a binary; `evolve!` refuses a hole's run on a ball
+  long enough for the sphere to reach the hole; its solved binaries' `ℋ` does not converge in
+  the cells beside the boundary, and its runs are judged by radial bands.
+
 ## Validation ladder
 
 **2026-10-14, step 5 — The staggered scheme in 1D: smooth problems (rung 1a).**

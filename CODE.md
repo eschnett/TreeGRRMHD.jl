@@ -615,8 +615,7 @@ contract](#the-coupling-contract)). GH-5 is withdrawn.
   - Measured upstream on the tilted Plummer star, centred and straddling the
     cube's face: `du`, `ℋ − 16πρ` and `ℳ_i − 8πS_i` fall at order 3.42–5.0 on
     every patch from `N = 8` to `16`, `ℋ` beside the straddling star
-    pre-asymptotic on three inner shells; P6's constraint rows may show the
-    same.
+    pre-asymptotic on three inner shells.
 
   The request and its record: [HISTORY.md,
   "TreeGeneralizedHarmonic"](HISTORY.md#treegeneralizedharmonic). GH-9 and
@@ -6041,8 +6040,9 @@ scheme on a mapped patch, its cells (step 24) and its fields (step 25), rung
 P2, the annulus with its glue and its outer faces (step 26), rung P3, the
 cube of the seven-patch ball against the brick (step 27, and again on AMR-16's
 groups in step 28), rung P4, a kinked glue in 2D on the five-patch disk
-(step 28), and rung P5, the balls: a blast and two stars on the seven-patch
-ball, a refined cube, over ranks, from a checkpoint and on a device (step 29).
+(step 28), rung P5, the balls: a blast and two stars on the seven-patch
+ball, a refined cube, over ranks, from a checkpoint and on a device (step 29),
+and rung P6, the coupled star on TreeGH's thirteen-patch ball (step 30).
 
 ### On a forest of patches
 
@@ -6166,7 +6166,10 @@ gh, mhd, vm = GH.rebuild(gh, t), MHD.rebuild(mhd), MHD.rebuild(vm)
   background short of the sphere, which holds it.
 - **The record** is the brick's, with TreeGH's constraint norms on a ball
   (GH-11). The study adds `‖ℋ‖₂` and `‖ℳ‖₂` over `10 ≤ r ≤ 96`, the band the
-  ball and the `L = 96` brick share.
+  ball and the `L = 96` brick share, and over `10 ≤ r ≤ R` for `R` = 90, 80,
+  70, 60 and 50: the first ends on the ball's sphere, so what it holds beside
+  the Dirichlet data is the boundary's, and the shorter ones compare the
+  interiors (rung P6).
 - **A regrid of the cube** on the ball is one `regrid!` over every set, as on
   the brick. Measured once (step 30), on `ThirteenPatchBall(16, 36, 48, (4,
   3, 1))` at `N = 10`: the matter's flags refine the cube's inner `2³` roots,
@@ -6331,7 +6334,8 @@ waiting](#requests-still-waiting)).
 Rungs P0–P2 need nothing upstream. P0 is built (step 23), P1 (steps 24 and 25:
 the cells, then the fields), P2, the annulus (step 26), P3, the cube is the
 brick (step 27, made again on AMR-16's groups in step 28), P4, a kinked glue
-in 2D (step 28), and P5, the balls (step 29).
+in 2D (step 28), P5, the balls (step 29), and P6, the coupled star on a ball
+(step 30).
 
 ### Points and mesh elements
 
@@ -6885,7 +6889,13 @@ On an open affine patch all of it is the brick's bit for bit (a test).
 
 - **The sphere is far away.** TreeGH puts it where it is causally
   disconnected from the extraction, `L ≥ T + R_ext`, and nothing of the
-  matter or the fields that left a star during the run has reached it. A
+  matter or the fields that left a star during the run has reached it. Rung
+  P6's is not: at 96 for 1000 M it is reached many times, as the brick's faces
+  are, and holds the static star's exterior, which the oscillating star's is
+  not. What that costs is a layer beside the sphere: a mismatch `δg` between
+  the data and the points next to them gives `ℋ ∼ δg/h²` over about one cell
+  (TreeGH's `CODE.md`, measured on its binaries). TreeGH has no other outer
+  condition built. A
   case whose field reaches the boundary has no condition yet, on a ball as
   on a brick ("Boundaries", the design rule).
 - **Outflow for the matter** is a face kind of the forest in TreeAMR, and
@@ -7002,7 +7012,10 @@ each mirror and turn does; no set declares a `parity`, `rotation` or
 
 ### Every patch: what it costs
 
-Predicted, not measured:
+Rung P6 measured the whole: the coupled star on its ball (408 blocks) takes 1.6,
+1.8 and 1.9 times the `L = 96` brick (232 blocks) at `h = 0.6`, 0.5 and 0.375, at
+the same step count, 5.6, 8.6 and 18.8 h against 3.4, 4.8 and 9.8 h to 1000 M on 64
+threads (EPYC 7543). The parts are predicted, not measured:
 
 - **The cube** is the brick's step, plus the interpolated ghosts at its
   faces and six more variables in `W`'s fill everywhere.
@@ -7209,8 +7222,62 @@ an **(open)** above.
   star is the `[−16, 16]³` brick's to `2.3·10⁻¹³` relative and converges at
   3.64 there and 3.95 in the shells (`N = 10`, `20`), the coupled run
   conserves rest mass net of the reset, and the study restarts bit for bit.
-  The studies to 1000 M, on the ball of "The coupled script on a ball" and
-  on the `L = 96` brick with rung 5's polytrope, wait for Erik's answer.
+  *(Done, step 30, with two misses outside the star, both in `ℳ`.)* The
+  studies: rung 5's polytrope at `h = 0.6, 0.5, 0.375` to 1000 M on the ball
+  of "The coupled script on a ball" and on the `L = 96` brick (rung 7's wide
+  mesh), jobs 644349–644356; the measurements are in [HISTORY.md, "Multi-patch
+  domains"](HISTORY.md#multi-patch-domains).
+  - **Modes** (kHz; `bin/tov_modes.jl ref=coupled`, the whole series), against
+    Font et al.'s 1.442 and 3.955: F and H1 on the ball are within 0.5% of the
+    brick's at every `h` and within 1% of the reference. H2 is resolved on
+    neither, as in rung 5.
+
+    | `h` | F, ball | F, brick | H1, ball | H1, brick |
+    |---|---|---|---|---|
+    | 0.6 | 1.430 | 1.429 | 3.934 | 3.917 |
+    | 0.5 | 1.431 | 1.432 | 3.920 | 3.922 |
+    | 0.375 | 1.440 | 1.440 | 3.934 | 3.934 |
+
+  - **The star**: `ρ_c` has drifted by −12.4596%, −7.3373% and −2.9866% at
+    1000 M, the brick's −12.4593%, −7.3387% and −2.9874%. The rest mass net of
+    the reset holds to round-off on the ball (at most 6·10⁻¹⁵), where the
+    brick gains 2.2·10⁻¹⁰, 1.2·10⁻¹⁰ and 4.8·10⁻¹¹.
+  - **The constraints inside** are the brick's: at `t = 0`, `ℋ` to 5·10⁻¹¹
+    relative at `h = 0.6` over `r < 5.99` (over the studies' `r < 6`, where
+    vertices lie on the mask's edge at that `h` and round to either side of
+    it, 9·10⁻⁴); later to 0.2% in every window, the rates of `ℋ` and `ℳ` to
+    0.01, at least 2.0 on the finer pair.
+  - **Outside, the rates** over `10 ≤ r ≤ 96`, between `h = 0.5` and 0.375:
+
+    | `t` (M) | `ℋ`, ball | `ℋ`, brick | `ℳ`, ball | `ℳ`, brick |
+    |---|---|---|---|---|
+    | 20–30 | 2.21 | 2.20 | 2.18 | 2.17 |
+    | 95–105 | 2.08 | 2.09 | 2.36 | 2.41 |
+    | 240–260 | 1.95 | 2.04 | **1.70** | **1.54** |
+    | 490–510 | 1.93 | 1.89 | **1.34** | **1.49** |
+    | 740–760 | 2.30 | 2.08 | 2.38 | 2.00 |
+    | 900–1000 | 2.35 | 1.94 | 2.39 | 2.40 |
+
+    **`ℳ` misses rung 5's 1.8 over 240–510 M, on the brick as on the ball**;
+    it met it on the `L = 24` brick.
+  - **Outside, the norms**, the ball's over the brick's at `h = 0.6`, over
+    `10 ≤ r ≤ R`:
+
+    | `t` (M) | `ℋ`, `R = 96` | 90 | 80 | 60 | `ℳ`, `R = 96` | 90 | 80 | 60 |
+    |---|---|---|---|---|---|---|---|---|
+    | 20–30 | 1.01 | 0.98 | 1.01 | 1.00 | 1.01 | 0.98 | 1.01 | 1.00 |
+    | 95–105 | 1.01 | 0.98 | 1.00 | 0.99 | 0.99 | 0.96 | 1.00 | 0.98 |
+    | 240–260 | 1.21 | 0.80 | 0.84 | 0.82 | 1.29 | 1.27 | 1.23 | 1.24 |
+    | 490–510 | 1.26 | 0.48 | 0.52 | 0.51 | 0.84 | 0.85 | 0.97 | 1.02 |
+    | 740–760 | 1.36 | 0.91 | 0.79 | 0.76 | 1.09 | 1.12 | 1.22 | 1.28 |
+    | 900–1000 | 1.81 | 0.94 | 0.78 | 0.70 | 1.29 | 1.27 | 1.29 | 1.18 |
+
+    The ball's excess in `ℋ` lies within 6 M of its sphere, where the
+    Dirichlet data are ("The outer boundary"); short of it the ball's `ℋ` is
+    the smaller from 240 M on. **`ℳ` misses the acceptance, a norm no larger
+    than the brick's, in every band**, by up to 1.3 times, which the sphere's
+    layer does not explain and nothing here does ([Known
+    risks](#known-risks)).
 - **P7, the tabulated star with neutrinos** on a ball, distributed and on a
   device, the luminosity through a sphere against the brick's faces.
 - **Then** the moving star and the binary, and the reduced balls
@@ -7934,7 +8001,9 @@ over H200s ("The tabulated star's cost");
 star at other constraint damping and on wider boxes, and `tabulated-tov-coupled-wide.toml`,
 `-wide-mid.toml` and `-wide-fine.toml`, the coupled study at `L = 96`, and
 `tabulated-tov-atmosphere.toml` and `tabulated-tov-cowling-long.toml`, where the
-coarse star's matter goes and the Cowling star to 1000 M ("Validation ladder" 7).
+coarse star's matter goes and the Cowling star to 1000 M ("Validation ladder" 7);
+`p6-studies.toml` and `p6-studies-{wide,ball}-{mid,fine}.toml`, rung P6's polytrope on the
+`L = 96` brick and on the ball, and `p6-cost.toml`, what a coupled M costs on each.
 
 ## Validation ladder
 
@@ -10049,7 +10118,16 @@ short is under [Known risks](#known-risks), and what is not built under
   and of the other sign, and the constraints outside the star converge at
   only 1.0–1.4 on the finer pair around 100 M, perhaps the start's
   transient crossing the coarse levels; neither is separated ("Validation
-  ladder" 7).
+  ladder" 7). The polytrope does the same there (rung P6): its rest mass gains
+  2.2·10⁻¹⁰ to 4.8·10⁻¹¹ by `h`, and `ℳ` outside converges at 1.5 on the finer
+  pair over 240–510 M. On the ball the rest mass holds to round-off.
+- **`ℳ` outside the star is larger on the ball than on the `L = 96` brick**, by
+  up to 1.3 times at `h = 0.6` from 240 M on (around 500 M it is about the
+  same), in every band from `10 ≤ r ≤ 50` to 96, and by 1.4 at `h = 0.375` in
+  the widest over 900–1000 M ([Every patch:
+  the ladder](#every-patch-the-ladder), P6). The cause is not known, nor
+  whether the excess away from the sphere falls with `h`: the shorter bands
+  were recorded at `h = 0.6` only.
 - **O'Connor–Ott LS220's composition is noisy where its nuclei dissolve**
   (`log ρ` 12.8–14.3, every `Yₑ`, up to `T = 13.5 MeV`): single nodes off
   both neighbours in `mu_e`, `muhat`, `Xh`, `Xn` and the pressure at once,
