@@ -453,21 +453,25 @@ end
     @test TreeGRRMHD.aux_flags(P) === flags
 end
 
-# The three conversions in one kernel, as the right-hand side will call them.
-@kernel function rec_kernel!(out_hydro, out_ideal, flags, @Const(prims), @Const(metrics),
-                             @Const(Es), @Const(Bs), eos, opts, proj, pol)
+# The conversions in two kernels, one per recovery. One kernel holding both would compute
+# the same — the second recovery starts from the first's answer, read back here — but PoCL's
+# compile time grows faster than a kernel: around a table, 1180 s for both in one against
+# 240 s and 248 s apart (`HISTORY.md`, "The test suite").
+@kernel function rec_hydro_kernel!(out, flags, @Const(prims), @Const(metrics), @Const(Es),
+                                   @Const(Bs), eos, opts, proj, pol)
     i = @index(Global)
-    m = metrics[i]
-    prim = prims[i]
-    E, B = Es[i], Bs[i]
-    T = eltype(E)
-    cons = prim2con(eos, m, prim, E, B)
-    q, fh = con2prim_hydro(eos, opts, proj, pol, m, cons, E, B, cold_guesses(T))
-    cons_ideal = prim2con(eos, m, prim, ideal_E(m, TreeGRRMHD.prim_v(prim), B), B)
-    r, fi = con2prim_ideal(eos, opts, proj, pol, m, cons_ideal, B, guesses(q))
-    out_hydro[i] = q
-    out_ideal[i] = r
-    flags[i] = fh | fi
+    m, E, B = metrics[i], Es[i], Bs[i]
+    cons = prim2con(eos, m, prims[i], E, B)
+    out[i], flags[i] = con2prim_hydro(eos, opts, proj, pol, m, cons, E, B,
+                                      cold_guesses(eltype(E)))
+end
+
+@kernel function rec_ideal_kernel!(out, flags, @Const(seeds), @Const(prims),
+                                   @Const(metrics), @Const(Bs), eos, opts, proj, pol)
+    i = @index(Global)
+    m, prim, B = metrics[i], prims[i], Bs[i]
+    cons = prim2con(eos, m, prim, ideal_E(m, TreeGRRMHD.prim_v(prim), B), B)
+    out[i], flags[i] = con2prim_ideal(eos, opts, proj, pol, m, cons, B, guesses(seeds[i]))
 end
 
 function rec_kernel_run(eos, opts, proj, pol, prims, metrics, Es, Bs)
@@ -475,12 +479,16 @@ function rec_kernel_run(eos, opts, proj, pol, prims, metrics, Es, Bs)
     T = eltype(eltype(Es))
     out_h = Vector{NTuple{NPRIM,T}}(undef, n)
     out_i = Vector{NTuple{NPRIM,T}}(undef, n)
-    flags = Vector{UInt32}(undef, n)
+    flags_h = Vector{UInt32}(undef, n)
+    flags_i = Vector{UInt32}(undef, n)
     backend = CPU()
-    rec_kernel!(backend)(out_h, out_i, flags, prims, metrics, Es, Bs, eos, opts, proj, pol;
-                         ndrange=n)
+    rec_hydro_kernel!(backend)(out_h, flags_h, prims, metrics, Es, Bs, eos, opts, proj, pol;
+                               ndrange=n)
     synchronize(backend)
-    return out_h, out_i, flags
+    rec_ideal_kernel!(backend)(out_i, flags_i, out_h, prims, metrics, Bs, eos, opts, proj,
+                               pol; ndrange=n)
+    synchronize(backend)
+    return out_h, out_i, flags_h .| flags_i
 end
 
 function rec_host_run(eos, opts, proj, pol, prims, metrics, Es, Bs)
@@ -693,26 +701,61 @@ end
     @test rec_allocations(con2prim_ideal, eos, opts, proj, pol, m, c, B, cold_guesses(T)) == 0
 end
 
-@testset "A table in g/cm³ runs the recovery inside a kernel through the adapter" begin
-    # Guards the adapter as a kernel argument: a `GeometricEOS` around a
-    # table holds arrays, so it is not `isbits` on the host; a kernel gets it
-    # through its `Adapt` rule (step 14), on the CPU too since TreeAMR 0.4,
-    # whose PoCL backend adapts a kernel's arguments as a device does, and
-    # the kernel must compute what the host computes, to the recovery's
-    # tolerance.
+# The synthetic table through the adapter, and `n` states of `(ρ★, s)` at `Yₑ = 0.3` inside
+# its entropy window.
+function rec_table_states(rng, n)
     table = REC_EOS.build_eos(REC_EOS.make_synthetic_table())
     g = GeometricEOS(table.view; density=MSUN_DENSITY_CGS)
+    ρs = [exp10(9 + 4 * rand(rng)) / MSUN_DENSITY_CGS for _ in 1:n]
+    ss = map(ρs) do ρ
+        sr = REC_EOS.srange(g, ρ, 0.3)
+        sr.s_min + (0.2 + 0.6 * rand(rng)) * (sr.s_max - sr.s_min)
+    end
+    return g, ρs, ss
+end
+
+@kernel function rec_table_kernel!(out, flags, @Const(ρs), @Const(ss), eos)
+    i = @index(Global)
+    pt = REC_EOS.evaluate(eos, ρs[i], ss[i], oftype(ρs[i], 3 // 10), oftype(ρs[i], NaN))
+    out[i] = (pt.U, pt.U_ρ, pt.U_s, pt.p, pt.h, pt.cs², pt.T_MeV)
+    flags[i] = pt.flags
+end
+
+@testset "A table in g/cm³ reaches a kernel through the adapter, and evaluates there as on the host" begin
+    # Guards the adapter as a kernel argument: a `GeometricEOS` around a table holds
+    # arrays, so it is not `isbits` on the host; a kernel gets it through its `Adapt` rule
+    # (step 14), on the CPU too since TreeAMR 0.4, whose PoCL backend adapts a kernel's
+    # arguments as a device does. One evaluation is the claim's cheapest instance: the
+    # recovery around the table is the gate's (the next testset), and on the host
+    # `units_tests.jl`'s.
+    g, ρs, ss = rec_table_states(Xoshiro(29), 64)
+    @test !isbits(g)
+    out = Vector{NTuple{7,Float64}}(undef, length(ρs))
+    flags = Vector{UInt32}(undef, length(ρs))
+    rec_table_kernel!(CPU())(out, flags, ρs, ss, g; ndrange=length(ρs))
+    synchronize(CPU())
+    worst = 0.0
+    for i in eachindex(ρs)
+        pt = REC_EOS.evaluate(g, ρs[i], ss[i], 0.3, NaN)
+        host = (pt.U, pt.U_ρ, pt.U_s, pt.p, pt.h, pt.cs², pt.T_MeV)
+        worst = max(worst, maximum(abs.(out[i] .- host) ./ abs.(host)))
+        @test flags[i] == pt.flags == 0
+    end
+    @info "The table evaluated in a CPU kernel against the host: within $worst of a value"
+    @test worst < 1e-12
+end
+
+@tier :gate @testset "A table in g/cm³ runs the recovery inside a kernel through the adapter" begin
+    # Guards the whole recovery around a table in a kernel, which must compute what the
+    # host computes, to the recovery's tolerance. PoCL compiles its two kernels in 4
+    # minutes each on x86 with bounds checks, more than the quick tier holds.
+    rng = Xoshiro(28)
+    g, ρs, ss = rec_table_states(rng, 16)
     opts = REC_EOS.Con2PrimOptions{Float64}()
     (; proj, pol) = recovery_options(g, 1e7 / MSUN_DENSITY_CGS)
-    rng = Xoshiro(28)
     m = flat_metric(Float64)
-    prims = NTuple{NPRIM,Float64}[]
-    for _ in 1:16
-        ρ = exp10(9 + 4 * rand(rng)) / MSUN_DENSITY_CGS
-        sr = REC_EOS.srange(g, ρ, 0.3)
-        s = sr.s_min + (0.2 + 0.6 * rand(rng)) * (sr.s_max - sr.s_min)
-        push!(prims, primitive_state(g, m, ρ, 0.3 * rec_direction(rng, m), s, 0.3))
-    end
+    prims = [primitive_state(g, m, ρ, 0.3 * rec_direction(rng, m), s, 0.3)
+             for (ρ, s) in zip(ρs, ss)]
     metrics = fill(m, length(prims))
     Bs = [1e-12 * rec_direction(rng, m) for _ in prims]
     Es = [1e-12 * rec_direction(rng, m) for _ in prims]

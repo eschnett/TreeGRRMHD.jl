@@ -5516,7 +5516,12 @@ what the CPU's numbers are claimed to be follows from it.
 - **A table's arrays reach a CPU kernel through `Adapt`**, as on a device: a
   `GeometricEOS` around a table is adapted by the launch.
 - **A large kernel's first compile is long.** PoCL compiles each kernel on first use and
-  keeps it in its cache (`~/.cache/pocl`, or `POCL_CACHE_DIR`), keyed by the kernel. The
+  keeps it in its cache (`~/.cache/pocl`, or `POCL_CACHE_DIR`), keyed by the kernel and the
+  CPU (its exact name on macOS, on x86-64 one of a few variants such as `avx2` and
+  `avx512`, which `POCL_KERNELLIB_NAME` chooses); a cache made before a release of PoCL and
+  GPUCompiler was found not to serve after it. The time grows faster than
+  the kernel: two table recoveries take 1180 s in one kernel and 240 s and 248 s in two, so
+  a kernel around a table holds one solve where it can. The
   tabulated star's kernels took 14 minutes in PoCL's register allocator on the laptop;
   afterwards the tabulated tests run in 89 s. CI keeps the cache between runs, and
   SimLaunch keeps one on scratch for every study of a site, which a Trillium job needs
@@ -7498,7 +7503,9 @@ The commands are in `CLAUDE.md`, "Commands"; the rule for a new testset in its
   step, the multi-patch geometry's queries, sets and refusals in 2D, the Cowling star, the
   matter adapter, M0 on the Cowling star, the neutrinos' feedback in 2D, a checkpoint's
   restart, the thread comparison on the tube (`thread_workload.jl quick`) and the MPI
-  comparison of the Alfvén wave's two cases at two ranks of one thread (`mpi_workload.jl … quick`). The
+  comparison of the Alfvén wave's two cases at two ranks of one thread (`mpi_workload.jl … quick`). A
+  table reaches a kernel there as one evaluation of the EOS (`recovery_tests.jl`); the recovery around it,
+  whose two kernels PoCL compiles in four minutes each, is the gate's. The
   device tests' CPU stand-in compares a run with itself, so on the CPU every device run is
   the gate's; the local run's Metal half and the gate's GPU job run the quick tier's wave on
   a device.
@@ -7524,8 +7531,8 @@ The commands are in `CLAUDE.md`, "Commands"; the rule for a new testset in its
   threads under PoCL, more than the gate holds bounds-checked).
 
 **The runs and their times** (2026-12-17, on TreeAMR 0.4.1; the gate's CPU half on a
-Trillium node on 9e99dc8, TreeAMR 0.4.0; GitHub's last on TreeAMR 0.3, 2026-12-08 on
-68f0d75):
+Trillium node on 9e99dc8, TreeAMR 0.4.0; the quick shares on Symmetry 2026-12-22, on
+TreeAMR 0.4.2; GitHub's last on TreeAMR 0.3, 2026-12-08 on 68f0d75):
 
 | Run | Where | Time |
 |---|---|---|
@@ -7534,7 +7541,29 @@ Trillium node on 9e99dc8, TreeAMR 0.4.0; GitHub's last on TreeAMR 0.3, 2026-12-0
 | clean checkout | the quick tier with no `Manifest.toml`, Julia 1.13 | 447 s with PoCL's cache warm, 1393 s cold |
 | gate, CPU | `jobs/gate.toml`, one Trillium node (job 3140347) | bounds-checked 474 s, four threads 273 s, MPI 307 s |
 | gate, GPU | `jobs/gate-gpu.toml`, one H200 (Symmetry job 641952, on 15cdc24) | `Float64` 406 s, `Float32` 376 s |
+| quick, as GitHub runs it | `--plain --shard=k/2`, three processes, bounds-checked, on a Symmetry node (AMD EPYC 7532) | the shares 347 and 340 s with PoCL's cache warm, 440 and 402 s cold |
 | quick, GitHub | three jobs on an AMD EPYC 9V74 runner (run 48214070110, TreeAMR 0.3) | 7m03, 6m55 and 6m34 a job; the suite 294, 270 and 241 s |
+
+**GitHub's caches.** A cold quick job has two things to compile: the packages (three to
+four minutes) and the CPU kernels (PoCL's, another minute or so a share). Both come from caches
+that a run on `main` saved, since a pull request restores its own and `main`'s and never
+another pull request's. Three rules in `CI.yml` keep them usable:
+
+- *One CPU for both.* On x86-64 PoCL compiles for one of a few variants of CPU, and
+  GitHub's runners of one label have AVX-512 or not (the EPYC 7763 among those seen), so
+  `POCL_KERNELLIB_NAME` is set to `avx2`, as `JULIA_CPU_TARGET` is to `x86-64-v3`. On
+  x86-64 `POCL_LLVM_CPU_NAME` does nothing.
+- *One Julia cache per set of Julia options* (CPU, bounds checks, coverage), shared by the
+  quick and the scheduled cells. A repository has 10 GB; one cache for every scheduled
+  cell took 8.7 GB of it, and GitHub dropped the quick jobs' caches on `main`.
+- *A key per run, not per commit.* A cache is never overwritten, so a key made of the
+  commit kept a second scheduled run of one commit from saving what it had compiled after
+  a dependency changed.
+
+A Symmetry node with an AMD EPYC 7532 takes as long as GitHub's EPYC 9V74 runners, and the
+slowest runner seen (a Xeon 8370C) a quarter longer. So a quick job is about seven minutes
+warm and eleven cold, eight and thirteen on the slowest; no GitHub run has measured this yet
+([HISTORY.md, "The test suite"](HISTORY.md#the-test-suite)).
 
 The suite is compilation-bound: a file costs about as much inside a group as alone (each
 case compiles its own kernels), so the quick tier was cut by instances, not by mesh size.
