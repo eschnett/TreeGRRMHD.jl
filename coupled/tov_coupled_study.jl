@@ -30,30 +30,56 @@
 # columns, the neutrinos' total energy `Σ𝓔` and lepton number's change net of the reset,
 # `ΔDYₑ + N_e − N_ē − injected_DYₑ`. *(Added in step 21)* `study(; neutrinos)` also takes an
 # `M0Leakage`, used as given on any star, the polytrope included (the coupled MPI test's
-# gray rates); the command line's `neutrinos` is the Boolean.
+# gray rates); the command line's `neutrinos` is the Boolean. *(Added in step 30, rung P6)*
+# `ball=Lc,Rm,R1,n,m,m′` (none, the brick): the run on TreeGH's thirteen-patch ball, its
+# cube `[−Lc, Lc]³` of `n³` roots with the star's boxes, `L` and `roots` not read, the
+# layout in the checkpoint's recipe; `grading=Rg,β` its outer shells' grading. Every series
+# gains two last columns, `‖ℋ‖₂band ‖ℳ‖₂band` over `10 ≤ r ≤ 96`, the band the ball and the
+# `L = 96` brick share, and then the same pair over `10 ≤ r ≤ R` for each `R` of `BANDS`, 90,
+# 80, 70, 60 and 50, short of the ball's sphere at 96; on a ball the summary's `h` is
+# TreeGH's `dt_spacing`.
 
 include(joinpath(@__DIR__, "tov_coupled.jl"))
 include(joinpath(@__DIR__, "..", "bin", "tables.jl"))
 include(joinpath(@__DIR__, "..", "bin", "mpi.jl"))
 using StaticArrays: SVector
 
+# The band outside the star that the ball of rung P6 and the `L = 96` brick share,
+# `10 ≤ r ≤ 96` (step 30): "outside" runs to each domain's own edge, a sphere or a cube. The
+# band ends on the ball's sphere, where its Dirichlet data sit and the brick has none, so the
+# series also has the bands that stop short of it, `10 ≤ r ≤ R` for each `R` of `BANDS`.
+const BAND_R = 96
+const BANDS = (90, 80, 70, 60, 50)
+
 function study_norms(p, u, t)
     metric = metric_at(p, u, t)
     ρ_c = MHD.central_density(p.mhd, view(u, p.s[2]), t; metric)   # prepares the matter
     m = matter(p)
     T = eltype(u)
-    c(lo, hi) = gh_constraint_norms(p.gh, view(u, p.s[1]), t; matter=m,
+    c(lo, hi) = GH.constraint_norms(p.gh, view(u, p.s[1]), t; matter=m,
                                     mask=GH.ShellMask(SVector{3,T}(0, 0, 0), T(lo), T(hi)))
-    ci, co = c(0, 6), c(10, 1000)
+    ci, co, cb = c(0, 6), c(10, 1000), c(10, BAND_R)
+    cs = map(R -> c(10, R), BANDS)
     forget_fill!(p)                                  # TreeGH was prepared by another verb
     mom(x) = sqrt(sum(abs2, x.mom_l2))
-    return (; ρ_c, ham_in=ci.ham_l2, mom_in=mom(ci), ham_out=co.ham_l2, mom_out=mom(co))
+    # One scalar field a number (`ham_b90`, `mom_b90`, …), as the checkpoint keeps the rows.
+    names = Tuple(Symbol(k, "_b", R) for R in BANDS for k in ("ham", "mom"))
+    bands = NamedTuple{names}(Tuple(x for c in cs for x in (c.ham_l2, mom(c))))
+    return (; ρ_c, ham_in=ci.ham_l2, mom_in=mom(ci), ham_out=co.ham_l2, mom_out=mom(co),
+            ham_band=cb.ham_l2, mom_band=mom(cb), bands...)
 end
 
 function study(T=Float64; N=16, levels=1, L=24, roots=4, t_end=200, chunk=1, limiter=:ppm,
                cfl_gh=T(1 // 2), γ0M=1 // 10, γ2=0, δv=(0, 0, 0), order=4, ρ_min=1e-12,
                out=nothing, checkpoint=nothing, every=20, table=nothing, ρ_c=nothing,
-               s=nothing, neutrinos=false, comm=nothing)
+               s=nothing, neutrinos=false, comm=nothing, ball=nothing, grading=nothing)
+    # Rung P6 (step 30): `ball = (Lc, Rm, R1, n, m, m′)` is TreeGH's thirteen-patch ball,
+    # `grading = (Rg, β)` its outer shells' (TreeMultiPatch's).
+    layout = ball === nothing ? nothing :
+             TreeMultiPatch.ThirteenPatchBall(T(ball[1]), T(ball[2]), T(ball[3]),
+                                              Int.((ball[4], ball[5], ball[6]));
+                                              grading=grading === nothing ? nothing :
+                                                      (T(grading[1]), T(grading[2])))
     nu = neutrinos isa MHD.M0Leakage ? neutrinos : nothing
     case = if table === nothing
         (s === nothing && neutrinos !== true) ||
@@ -80,11 +106,13 @@ function study(T=Float64; N=16, levels=1, L=24, roots=4, t_end=200, chunk=1, lim
     s === nothing || (recipe = merge(recipe, MHD.checkpoint_recipe(; s)))
     nu === nothing ||
         (recipe = merge(recipe, MHD.checkpoint_recipe(; neutrinos=MHD.neutrino_recipe(nu))))
+    # The layout by value, as `evolve!`'s recipe holds it: a restart on another is refused.
+    layout === nothing || (recipe = merge(recipe, MHD.checkpoint_recipe(; layout)))
     ck = resume ? MHD.load_run(checkpoint; comm) : nothing
     ck === nothing || MHD.check_recipe(ck.recipe, recipe)
     (; p, u, forest) = problems(T; N, levels, L, roots, limiter, γ0M, γ2, δv, order, ρ_min,
                                 case, comm, forest=ck === nothing ? nothing : ck.forest,
-                                neutrinos=nu)
+                                neutrinos=nu, layout)
     root = MHD.isroot(comm)
     tot0 = MHD.conserved_totals(p.mhd, view(u, p.s[2]))
     M0, Y0 = tot0[MHD.U_D], tot0[MHD.U_DYE]
@@ -120,7 +148,11 @@ function study(T=Float64; N=16, levels=1, L=24, roots=4, t_end=200, chunk=1, lim
                                 r.injected, r.steps, get(r, :ΔM, NaN), get(r, :resets, -1),
                                 get(r, :injected_τ, NaN), get(r, :ΔY, NaN), get(r, :injY, NaN),
                                 get(r, :floors, -1), get(r, :floorτ, NaN), get(r, :nuE, NaN),
-                                get(r, :nuY, NaN)), "  ")); flush(io))
+                                get(r, :nuY, NaN), get(r, :ham_band, NaN),
+                                get(r, :mom_band, NaN),
+                                (get(r, Symbol(k, "_b", R), NaN)
+                                 for R in BANDS for k in ("ham", "mom"))...),
+                           "  ")); flush(io))
     foreach(put, rows)
     wall0 = time()
     for c in (c0 + 1):nchunks
@@ -171,7 +203,7 @@ function study(T=Float64; N=16, levels=1, L=24, roots=4, t_end=200, chunk=1, lim
     tot = MHD.conserved_totals(p.mhd, view(u, p.s[2]))
     ΔM, ΔY = tot[MHD.U_D] - M0, tot[MHD.U_DYE] - Y0
     return (; rows, M0, ΔM, Y0, ΔY, injY, floors, floorτ, injected, resets, injected_τ, steps,
-            h=minimum_spacing(forest),
+            h=layout === nothing ? minimum_spacing(forest) : GH.dt_spacing(p.gh),
             nblocks=nleaves(forest), wall=time() - wall0)
 end
 
@@ -186,6 +218,8 @@ function study_main(args)
             kw[Symbol(k)] = parse(Float64, v)
         elseif k == "neutrinos"
             kw[:neutrinos] = parse(Bool, v)
+        elseif k in ("ball", "grading")
+            kw[Symbol(k)] = Tuple(parse.(Float64, split(v, ',')))
         elseif k == "table"
             kw[:table] = String(v)
         elseif k == "δv"

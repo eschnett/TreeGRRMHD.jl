@@ -124,6 +124,56 @@ end
     @test fb1 == fb2 == (; cells=0, faces=0, edges=0, vertices=0)
 end
 
+# On a ball (step 30): the vertex metric of `provider` through the sampled adapter, and the
+# largest differences from the analytic metric at every stored cell (ghosts included) with
+# `r < r_max`, of the metric and of `∂_j g_ab` and `K`, by patch kind (`:cube`, `:shell`).
+function vm_ball_errors(layout, provider, N; r_max)
+    forest = layout_forest(Float64, layout; N)
+    f = mhd_fields(Float64, forest; layout)
+    vm = VertexMetricSet(Float64, forest; boundary=provider, layout)
+    prov = VM.vertex_metric!(vm, SampledADM(provider.metric, vm, 0.0), 0.0)
+    o, h, pa = Array(vm.origins), Array(vm.spacings), Array(vm.patches)
+    err = Dict{Tuple{Symbol,Symbol},Float64}()
+    put!(k, e) = (err[k] = max(get(err, k, 0.0), e))
+    P = f.P
+    G = P.G
+    w = P.work
+    for b in axes(w, 5), k in axes(w, 3), j in axes(w, 2), i in axes(w, 1)
+        n = (i - G[1], j - G[2], k - G[3])
+        x = SVector{3}(VM.point_position(vm.geometry, pa, o[b], h[b], n, Val((0, 0, 0)), b)...)
+        sqrt(sum(abs2, x)) < r_max || continue
+        r = pa[b] == 1 ? :cube : :shell
+        m1 = point_metric(prov, 0.0, x, Val((0, 0, 0)), n, b)
+        m0 = point_metric(provider, 0.0, x)
+        put!((:cell, r), max(abs(m1.α - m0.α), maximum(abs, m1.β - m0.β),
+                             maximum(abs, m1.γ - m0.γ)))
+        d1 = metric_gradient(prov, 0.0, x, Val((0, 0, 0)), n, b)
+        d0 = metric_gradient(provider, 0.0, x)
+        put!((:dg, r), maximum(abs, d1.dg - d0.dg))
+        put!((:K, r), maximum(abs, d1.K - d0.K))
+    end
+    return err, metric_fallbacks(prov, f)
+end
+
+@tier :gate @testset "On a ball the vertex metric is fourth order at the cells of every patch, across its glues" begin
+    # Guards `Mv` on a forest of patches (step 30; "The metric and the matter on every
+    # patch" in `CODE.md`): a set copied rather than interpolated across a kinked glue
+    # (TreeAMR refuses that at a patch corner), an interpolation across a glue narrower
+    # than width 6, or a derivative on a shell left in logical components, would cost the
+    # order beside a glue or leave an O(1) error in the shells. On the Cowling star's
+    # metric inside the star (`r < 6`, off its surface at `R̄ = 8.1`) on the small-cube
+    # ball, the shells holding most of it, at `N = 10` and `20`, at every stored cell,
+    # ghosts across the glues included.
+    c = tv_case()
+    e1, fb1 = vm_ball_errors(BL_SMALL_CUBE_BALL, c.provider, 10; r_max=6.0)
+    e2, fb2 = vm_ball_errors(BL_SMALL_CUBE_BALL, c.provider, 20; r_max=6.0)
+    rates = vm_rates(e1, e2)
+    @info "Vertex metric on the small-cube ball, the star's metric: errors at N = 20 " *
+          "$(vm_fmt(e2; f=tv3)); rates $(vm_fmt(rates))"
+    @test all(k -> rates[k] > 3.4, keys(rates))
+    @test fb1 == fb2 == (; cells=0, faces=0, edges=0, vertices=0)
+end
+
 @testset "The vertex metric falls back to multilinear weights where Lagrange loses the signature" begin
     # Guards the fallback: a 4-point Lagrange interpolation overshoots below a dip, so a
     # lapse or a `γ_ii` that is small between two large ones comes out negative, and a

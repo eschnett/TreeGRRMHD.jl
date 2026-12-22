@@ -151,6 +151,71 @@ end
     @test e2.r_fallback > 6
 end
 
+# On a ball (step 30): the stored adapter's largest errors in `ρ` at the owned vertices with
+# `r ≤ r_in`, by patch kind and by whether its `4³` cells lie inside the vertex's own patch
+# (`_in`: two coarse cells from every patch face at both resolutions, `coarse` the coarse
+# run's `N`) or read the ghosts across a glue.
+function am_ball_errors(layout, N; coarse, r_in)
+    case = MHDCase(tv_case(); layout)
+    forest = layout_forest(Float64, layout; N)
+    p = MHDProblem(mhd_fields(Float64, forest; layout), case; limiter=:ppm)
+    u = statevector(evolved_sets(p))
+    AM.initial_state!(u, p, case, 0.0)
+    AM.prepare!(p, u, 0.0)
+    U = FieldSet{Float64}(forest, 1; G=0, centering=vertexcentered(3))
+    ats = (ADMMatter(p, adm_matter_set(p); order=2)(U),
+           ADMMatter(p, adm_matter_set(p); order=4)(U))
+    o, h, pa = Array(p.origins), Array(p.spacings), Array(p.patches)
+    e_c, _ = am_exact(case, SVector(0.0, 0.0, 0.0))
+    C = Val((1, 1, 1))
+    lo, hi = Dict{Int,SVector{3,Float64}}(), Dict{Int,SVector{3,Float64}}()
+    for b in 1:nblocks(U)
+        a = SVector(AM.point_x(o[b], h[b], (1, 1, 1), C))
+        z = SVector(AM.point_x(o[b], h[b], (N + 1, N + 1, N + 1), C))
+        lo[pa[b]] = min.(get(lo, pa[b], a), a)
+        hi[pa[b]] = max.(get(hi, pa[b], z), z)
+    end
+    err = Dict{Tuple{Symbol,Int},Float64}()
+    for b in 1:nblocks(U), k in 1:(N + 1), j in 1:(N + 1), i in 1:(N + 1)
+        n = (i, j, k)
+        x = SVector{3}(AM.point_position(p.geometry, pa, o[b], h[b], n, C, b)...)
+        sqrt(sum(abs2, x)) ≤ r_in || continue
+        ζ = SVector(AM.point_x(o[b], h[b], n, C))
+        m = 2 * h[b] * (N ÷ coarse) - 1e-12
+        inside = all(ζ - lo[pa[b]] .≥ m) && all(hi[pa[b]] - ζ .≥ m)
+        kind = Symbol(pa[b] == 1 ? "cube" : "shell", inside ? "_in" : "")
+        e, _ = am_exact(case, x)
+        for (order, at) in zip((2, 4), ats)
+            err[(kind, order)] = max(get(err, (kind, order), 0.0), abs(at(n, b).ρ - e) / e_c)
+        end
+    end
+    return err
+end
+
+@testset "On a ball the stored matter adapter is fourth order on every patch, away from its glues" begin
+    # Guards the fourth order's weights on a curved patch (step 30): weighting the cells by
+    # `√γ` alone, or by the trilinear cell's volume where the initial state averages a
+    # curved cell by the Gauss mean of `|𝒥|`, or the point values by that volume rather
+    # than by `|𝒥|` at the centres, each cost the order in the shells (measured: about 2
+    # with either volume). On the Cowling star on the small-cube ball, the shells holding
+    # it from `r = 2` out, at `N = 8` and `16`, inside `r ≤ 5.5`, away from its surface at
+    # `R̄ = 8.1`. Beside a glue the matter's ghosts are width 2's ("Across a glue" in
+    # `CODE.md`), which the adapter's `4³` cells read there, so it is second order.
+    e1 = am_ball_errors(BL_SMALL_CUBE_BALL, 8; coarse=8, r_in=5.5)
+    e2 = am_ball_errors(BL_SMALL_CUBE_BALL, 16; coarse=8, r_in=5.5)
+    rate(k) = log2(e1[k] / e2[k])
+    @info "ADMMatter stored on the small-cube ball: errors in ρ at N = 16 " *
+          join(("$(k[1])/$(k[2]) $(tv3(v)) (rate $(round(rate(k); digits=2)))"
+                for (k, v) in sort(collect(e2))), ", ")
+    # Measured 2026-12-19: order 4 at 3.99 in the cube and 3.95 in the shells away from the
+    # glues (1.3e−6 and 3.3e−5 of `e_c` at `N = 16`); order 2 at 2.0; beside a glue 2.1
+    # and 1.6.
+    @test 3.6 < rate((:cube_in, 4)) < 4.4 && 3.6 < rate((:shell_in, 4)) < 4.4
+    @test e2[(:cube_in, 4)] < 3e-6 && e2[(:shell_in, 4)] < 5e-5
+    @test 1.8 < rate((:shell_in, 2)) < 2.3
+    @test rate((:shell, 4)) > 1.4 && rate((:cube, 4)) > 1.8
+end
+
 # A stand-in for a device adaptor: an array becomes its pointer, an `isbits` value.
 struct AMPointer end
 AM.Adapt.adapt_storage(::AMPointer, a::Array) = pointer(a)

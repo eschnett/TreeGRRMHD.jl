@@ -1,0 +1,18 @@
+# Step 30 (rung P6): what a coupled M costs on TreeGH's thirteen-patch ball against the
+# `L = 96` brick, at `h = 0.6` (`N = 10`), rung 5's polytrope, so that the studies' sizes
+# and resolutions can be chosen ("The coupled script on a ball" in `CODE.md`). Each run to
+# 20 M on a node of its own; the summary line gives the steps and the wall clock.
+name = "p6-cost"
+project = "coupled"
+threads = 64
+
+[site.symmetry]
+time = "1:00:00"
+
+[[run]]
+label = "wide-h0.6"
+cmd = "tov_coupled_study.jl N=10 L=96 roots=4 levels=3 t_end=20 chunk=1 out=series.txt"
+
+[[run]]
+label = "ball-h0.6"
+cmd = "tov_coupled_study.jl N=10 levels=1 ball=24,64,96,4,2,1 t_end=20 chunk=1 out=series.txt"

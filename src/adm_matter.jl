@@ -18,8 +18,10 @@
 # vertex. The cells hold averages of the densitized `√γ 𝓔`, `√γ S_i` (exactly, as `U`'s
 # cell averages) and `√γ S_ij` (to second order: the pressure of the average), and the
 # metric's `√γ` at the cell centres; so the vertex value is the average-to-point
-# interpolation `(−1, 7, 7, −1)/12` along each direction of the densitized values,
-# divided by the point-to-point interpolation `(−1, 9, 9, −1)/16` of `√γ`. Where it
+# interpolation `(−1, 7, 7, −1)/12` along each direction of the values times `V √γ`,
+# divided by the point-to-point interpolation `(−1, 9, 9, −1)/16` of `|𝒥| √γ`. On a curved
+# patch `V` is the cell's volume per logical volume and `𝒥` the map's Jacobian determinant
+# at its centre; both are 1 on a brick and an affine patch (step 30). Where it
 # would undershoot the least of the eight nearest cells' `𝓔` or of a diagonal `S_ii`
 # (beyond a stellar surface, where the interpolation rings), the vertex takes the
 # eight-cell mean instead, so `ρ ≥ 0` still holds.
@@ -100,15 +102,19 @@ end
     return (; ρ=w * ρ, S=w * S, Sij=w * Sij)
 end
 
-# The stored form. `M`'s 11 values per cell: `𝓔`, `S_i`, the upper triangle of `S_ij`
-# (row by row), `√γ`.
-const NADM = 11
+# The stored form. `M`'s 12 values per cell: `𝓔`, `S_i`, the upper triangle of `S_ij`
+# (row by row), and the two weights `V √γ` and `|𝒥| √γ` (each `√γ` on a brick).
+const NADM = 12
+const ADM_WA = 11                                    # `V √γ`, the averages' weight
+const ADM_WP = 12                                    # `|𝒥| √γ`, the point values' weight
 
 """
     adm_matter_set(p::MHDProblem) -> FieldSet
 
-The cell set the stored [`ADMMatter`](@ref) fills: 11 values per cell (`𝓔`, `S_i`,
-the six of `S_ij`, `√γ`), with `P`'s ghost width, on `p`'s forest and backend. The
+The cell set the stored [`ADMMatter`](@ref) fills: 12 values per cell (`𝓔`, `S_i`,
+the six of `S_ij`, and the weights `V √γ` and `|𝒥| √γ`, with `V` the cell's volume per
+logical volume and `𝒥` the map's Jacobian determinant at its centre, both 1 on a brick
+and an affine patch), with `P`'s ghost width, on `p`'s forest and backend. The
 caller owns it and makes a new one after a regrid; it holds nothing between calls that
 a regrid would have to carry.
 """
@@ -148,21 +154,53 @@ function ADMMatter(p::MHDProblem, M::FieldSet; order::Integer)
             "the stored matter adapter copies `P` cell by cell, so its set must be " *
             "`adm_matter_set(p)`: $NADM cell-centered values with `P`'s ghost width " *
             "$(P.G); got $(size(M.work, 4)) values, staggers $(staggers(M)), G = $(M.G)."))
-    map_blocks!(adm_store_kernel!, M, M.work, P.work; stored=true)
+    map_blocks!(adm_store_kernel!, M, M.work, P.work, p.origins, p.spacings, p.geometry,
+                p.patches, Val(M.G); stored=true)
     return ADMMatterStored(M, Val(Int(order)))
 end
 
-@kernel function adm_store_kernel!(Mw, @Const(Pw))
+# The last two values are the fourth order's weights (step 30; "The metric and the matter
+# on every patch" in `CODE.md`). It interpolates `|𝒥| √γ q` to the vertex from cell
+# averages, whose logical average is `V √γ q`, and divides by `|𝒥| √γ` interpolated from
+# point values at the centres, `𝒥` there (`jacobian_det`); the ratio is `q` at the vertex
+# to fourth order on a curved patch, whose cells differ in volume. `V` is the mean of `|𝒥|`
+# over the cell by the three-point Gauss rule, the rule the initial state averages a curved
+# cell by (`case_cell_average`), not the trilinear cell's volume (`cell_volume`), which
+# differs from it at `O(h²)` and costs the order (measured in step 30). Both are 1 on a
+# brick and an affine patch, where each weight is `√γ` exactly. A ghost cell's are its own
+# patch's map continued past the patch's box, where its interpolated values lie.
+@kernel function adm_store_kernel!(Mw, @Const(Pw), @Const(origins), @Const(spacings), geom,
+                                   patches, ::Val{G}) where {G}
     I = @index(Global, NTuple)                       # stored: `stored = true`
     b = I[4]
     c = (I[1], I[2], I[3])
     Pc = read_vars(Pw, c, b, Val(NP))
     e, S, Sl = cell_adm(Pc)
+    n = (c[1] - G[1], c[2] - G[2], c[3] - G[3])
+    o, h = @inbounds(origins[b]), @inbounds(spacings[b])
+    V = mean_jacobian(geom, patches, o, h, n, b)
+    J = handedness(geom, patches, h, b) * jacobian_det(geom, patches, o, h, n, Val((0, 0, 0)), b)
     vals = (e, S[1], S[2], S[3], Sl[1, 1], Sl[1, 2], Sl[1, 3], Sl[2, 2], Sl[2, 3],
-            Sl[3, 3], Pc[P_SQRTG])
+            Sl[3, 3], V * Pc[P_SQRTG], J * Pc[P_SQRTG])
     @inbounds for v in 1:NADM
         Mw[c..., v, b] = vals[v]
     end
+end
+
+# The mean of `|𝒥|` over the cell `n` of block `b` by the three-point Gauss rule along each
+# direction (the nodes and weights of `case_cell_average`): 1 on a brick and an affine patch.
+@inline function mean_jacobian(geom, patches, o, h::T, n, b) where {T}
+    brick_block(geom, patches, b) && return one(T)
+    p = block_patch(patches, b)
+    ζc = point_x(o, h, n, Val((0, 0, 0)))
+    V = zero(T)
+    for k in 0:26
+        qs = (k % 3 + 1, (k ÷ 3) % 3 + 1, k ÷ 9 + 1)
+        w = gauss3_weight(T, qs[1]) * gauss3_weight(T, qs[2]) * gauss3_weight(T, qs[3])
+        ζ = ζc + SVector(gauss3_node(h, qs[1]), gauss3_node(h, qs[2]), gauss3_node(h, qs[3]))
+        V += w * abs(det3(chart_J(geom, p, ζ, Val(3))))
+    end
+    return V
 end
 
 struct ADMMatterStoredAt{W,G,O}
@@ -213,22 +251,21 @@ end
     end
     m2 = adm_unpack(T(1 // 8) * q2)
     O == 2 && return m2
-    # Order 4: `Σ w_a √γ q` over the 4³ cells, over `Σ w_p √γ`, and the eight nearest
+    # Order 4: `Σ w_a V√γ q` over the 4³ cells, over `Σ w_p |𝒥|√γ`, and the eight nearest
     # cells' least `𝓔`, `S_11`, `S_22`, `S_33`.
-    acc = zero(SVector{NADM - 1,T})
+    acc = zero(SVector{ADM_WA - 1,T})
     sg = zero(T)
     lo = SVector{4,T}(typemax(T), typemax(T), typemax(T), typemax(T))
     for k in -2:1, j in -2:1, i in -2:1
         q = adm_read(a.Mw, (s[1] + i, s[2] + j, s[3] + k), b, Val(T))
-        g = q[NADM]
-        qd = SVector{NADM - 1,T}(ntuple(v -> @inbounds(q[v]), Val(NADM - 1)))
-        acc += (adm_wa(T, i) * adm_wa(T, j) * adm_wa(T, k) * g) * qd
-        sg += adm_wp(T, i) * adm_wp(T, j) * adm_wp(T, k) * g
+        qd = SVector{ADM_WA - 1,T}(ntuple(v -> @inbounds(q[v]), Val(ADM_WA - 1)))
+        acc += (adm_wa(T, i) * adm_wa(T, j) * adm_wa(T, k) * q[ADM_WA]) * qd
+        sg += adm_wp(T, i) * adm_wp(T, j) * adm_wp(T, k) * q[ADM_WP]
         if -1 ≤ i ≤ 0 && -1 ≤ j ≤ 0 && -1 ≤ k ≤ 0
             lo = min.(lo, SVector(q[1], q[5], q[8], q[10]))
         end
     end
     q4 = acc / sg
     any(SVector(q4[1], q4[5], q4[8], q4[10]) .< lo) && return m2
-    return adm_unpack(SVector{NADM,T}(Tuple(q4)..., sg))
+    return adm_unpack(SVector{NADM,T}(Tuple(q4)..., sg, sg))
 end

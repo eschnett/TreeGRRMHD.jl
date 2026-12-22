@@ -115,7 +115,7 @@ Stated in full in `CODE.md`, "Requests still waiting":
 | AMR-23 | a group of sets in the several-set initial adaptation (found in step 29) | step 29a, an adaptive `evolve!` on a layout | landed, TreeAMR 0.3.12 (TreeIOHDF5 0.2.12 the first to admit it); `adapt_case_layout!` hands `A`'s group |
 | MP-1 | a kinked layout in 2D, `FivePatchDisk` | step 28 | wanted; workaround: the disk in `test/helpers/`, marked MP-1 |
 | AMR-18 | bounded interpolation across a glue | step 28 measures without it | wanted |
-| GH-11 | the coupling on a ball (with GH-7, the regrid verbs and a segment's norms) | step 30 | landed, TreeGH 0.1.4 (0f5abe8, tagged 2026-12-18, not registered; `[sources]` at `main`); `coupled/gh7.jl` goes when the script calls the verbs |
+| GH-11 | the coupling on a ball (with GH-7, the regrid verbs and a segment's norms) | step 30 | landed, TreeGH 0.1.4 (0f5abe8, tagged 2026-12-18, not registered; `[sources]` at `main`); the script calls the verbs, and `coupled/gh7.jl` is gone (step 30) |
 | AMR-17, AMR-19 | covector ghosts; a face kind per set | — | later |
 | AMR-20 | a patch corner beyond three glued faces, filled or refused | step 23's test (found there) | wanted; workaround: the test leaves the corners out, marked AMR-20 |
 | AMR-24 | a CPU launch in a workgroup the kernel can run (found moving to TreeAMR 0.4) | the tabulated star on the CPU | landed, TreeAMR 0.4.1 (registered 2026-12-17); the workaround came out |
@@ -407,7 +407,8 @@ GH-11 documents) is merged.
 **The star and the ball** **(proposed)**, so that the ball's cube is rung 5's
 brick: rung 5's polytrope (`K = 100`, `Γ = 2`, `ρ_c = 1.28e−3`, PPM, the fourth-order
 transfer, `ρ_min = 1e−12`, `γ0 = 1/(10M)`, `γ2 = 0`, TreeGH's frozen sampled gauge
-source) on `ThirteenPatchBall(24, Rm, 96, (4, m, m′))`, the cube `[−24, 24]³` of
+source) on `ThirteenPatchBall(24, Rm, 96, (4, m, m′))` (measured: `(24, 64, 96, (4,
+2, 1))`, below), the cube `[−24, 24]³` of
 `4³` roots with one box level about the star, `h = 0.6, 0.5, 0.375` on the star at
 `N = 10, 12, 16`, as rung 5's studies. The sphere is at 96, the half-width of the
 brick it is compared with. `Rm` satisfies TreeAMR's condition at the largest `G`
@@ -522,6 +523,41 @@ package's results on every layout P0–P5 measured.
 Then: `CODE.md`'s rung P6 *(Done)* with the numbers, "The metric and the matter
 on every patch" and "The coupled script on a ball" marked built, the studies in
 `HISTORY.md`, and this step's state below.
+
+*State (2026-12-21, branch `claude/step-30-coupled-ball`):* done; rung P6 is in `CODE.md`'s
+ladder, the studies in `HISTORY.md`. All to 1000 M, on the ball and on the `L = 96` brick at
+three `h`: F and H1 within 0.5% of the brick's, the constraints inside the star the brick's,
+the rest mass to round-off. Two items of the acceptance miss, both `ℳ` outside the star: its
+rate on the finer pair over 240–510 M, on the brick too, and its size, up to 1.3 times the
+brick's at `h = 0.6` (`CODE.md`, "Known risks"). Not measured: the split's loss over ranks
+without AMR-14's weights (the studies ran on threads), and the bands short of the sphere at
+the finer `h`. The brick is `main`'s (97fd6a1) bit for bit (`bin/bitwise_compare.jl`). The
+gate ran on 2c5f96f; since then only `coupled/tov_coupled_study.jl` and the documents changed.
+As built: the coupled suite's baseline against TreeGH
+0.1.4 passed on Symmetry (job 644147: 156 of 156 at one thread in 26m16, at four in
+21m47, bounds-checked in 50m28 of the job's hour). Through TreeGH's verbs the script is the workaround's run bit for bit, state and
+record, with a regrid and without, and `coupled/gh7.jl` is gone; `[compat]` requires
+TreeGH 0.1.4 and its probes are a name list. `Mv` is interpolated across a kinked glue
+at width 6 (refused on a ball before). `ADMMatter`'s fourth order on a curved patch
+weighs the averages by the Gauss mean of `|𝒥|` and the point values by `|𝒥|` at the
+centre: the trilinear volume `cell_volume` for both, as first written, left the shells
+at order 2 (measured). The ball: `Rm = 64`, `m = 2`, `m′ = 1` **(proposed)**: at `Rm = 52`
+the inner shells' radial cells over the cube's corners halve the matter's `Δt`; at 64
+the cube binds it, as on the brick, and `m = 1` is refused (the shells' ghosts reach the
+star's box). 408 blocks at `N = 10` against the `L = 96` brick's 232; on Symmetry (job
+644206, cn092, EPYC 7532, 64 threads, to 20 M at `h = 0.6`) a coupled M takes 26.4 s on the
+ball against 16.1 s on the brick, 1.64 times, both 11 steps an M; `ρ_c` after 20 M the
+same to 11 digits. A regrid of the cube on a ball whose inner roots are
+free was measured once and is not in the suite (448 blocks). The coupled suite with the
+step's changes passed on Symmetry (job 644193: 181 of 181 at one thread in 31m08, at four in
+25m23, bounds-checked in 37m27). The local run on 2c5f96f passed: the quick tier in 559 s (5630,
+15764 and 16746 passed in the three groups; the files that spawn 51 and 6, in 118 s), the
+device tests on Metal 1.13.0 in `Float32` in 84 s (18 passed). The gate on 2c5f96f passed,
+not posted (the branch has no pull request): Trillium job 3165734, bounds-checked 1092 s,
+four threads 380 s, MPI 318 s; Symmetry's H200 job 644517, `Float64` 328 s, `Float32` 320 s.
+The bounds-checked run's 1092 s was a cold PoCL cache, the first gate since TreeAMR 0.4
+(`neutrino_star_tests` 1086 s, `tabulated_tov_tests` 1043 s): run again with it warm (job
+3165813) it passed in 460 s.
 
 ## Step 31 — The tabulated star with neutrinos on a ball (P7)
 

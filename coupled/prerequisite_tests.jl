@@ -1,6 +1,8 @@
-# The TreeGH items of `CODE.md`'s "Upstream prerequisites", detected from the release this
-# environment resolved, by name and method, never by version. The package's own suite only
-# names the open ones; this suite, which loads TreeGH, says which have landed.
+# The TreeGH items of `CODE.md`'s "Upstream prerequisites". `[compat]` requires TreeGH
+# 0.1.4, which holds every item the coupled script needs (GH-1, GH-3, GH-4, GH-7 and GH-11),
+# so their probes are retired ("Retiring a probe" in `CODE.md`) and their names are a list:
+# the cheapest thing that fails when a TreeGH release renames one. GH-2, registration, is
+# still reported.
 
 import Pkg
 
@@ -9,35 +11,29 @@ function gh_report(id, landed::Bool, what)
     return landed
 end
 
-@testset "GH-1, GH-3, GH-4: the contract's verbs and adapters are in this TreeGH" begin
-    # Guards the script against a TreeGH without the contract: GH-1's `ADMMetric`, GH-3's
-    # `matter` keyword on the right-hand side and the ADM monitor, GH-4's public verbs on a
-    # segment. All three have landed (TreeGH's `main`, 61bcb75, 79ad132, 0cd5f00), so each
-    # is asserted, not only reported.
-    P = GH.GHProblem
-    @test gh_report("GH-1", isdefined(GH, :ADMMetric) &&
-                                hasmethod(GH.ADMMetric, Tuple{P,Any,Any}),
-                    "ADMMetric(p, u, t)")
-    @test gh_report("GH-3", hasmethod(GH.rhs!, Tuple{Any,P,Any}, (:matter,)) &&
-                                hasmethod(GH.adm_constraint!, Tuple{P,Any,Any}, (:matter,)),
-                    "rhs! and adm_constraint! take `matter`")
-    verbs = (:prepare!, :rhs!, :stage_limit!, :step_limit!, :initial_state!, :evolved_sets)
-    @test gh_report("GH-4", all(v -> Base.ispublic(GH, v), verbs) &&
-                                hasmethod(GH.max_speed, Tuple{P,Any,Any}),
-                    "the public verbs and max_speed(p, u, t)")
+# The public names the script and its tests read from TreeGH, by the item that added each.
+const GH_NAMES = (
+    :ADMMetric,                                                     # GH-1
+    :rhs!, :adm_constraint!,                                        # GH-3 (`matter`)
+    :prepare!, :stage_limit!, :step_limit!, :initial_state!,        # GH-4
+    :evolved_sets, :max_speed, :settle!,
+    :flags, :regrid_pairs, :rebuild, :constraint_norms,             # GH-7
+    :GHProblem, :dt_spacing, :ball_case,                            # GH-11
+)
+
+@testset "TreeGH has the names the coupled script reads, public" begin
+    # Guards the script against a TreeGH release that renames or hides a verb it calls.
+    for name in GH_NAMES
+        @test Base.ispublic(GH, name)
+    end
 end
 
-@testset "GH-2 and GH-7: reported, with their workarounds in place" begin
-    # Guards nothing the suite needs — each has a workaround — but says whether it can go:
-    # GH-2, TreeGH in a registry this depot reaches (then `[sources]` loses its TreeGH
-    # line); GH-7, TreeGH's own regrid verbs and segment norms (then `gh7.jl` goes).
+@testset "GH-2 reported, with its workaround in place" begin
+    # Guards nothing the suite needs, but says whether `[sources]` can lose its TreeGH
+    # line: TreeGH in a registry this depot reaches.
     uuid = Base.PkgId(GH).uuid
     registered = any(r -> haskey(r, uuid), Pkg.Registry.reachable_registries())
     gh_report("GH-2", registered,
               registered ? "TreeGH is registered" : "TreeGH is unregistered; [sources]")
-    gh7 = all(v -> isdefined(GH, v), (:flags, :regrid_pairs, :rebuild)) &&
-          hasmethod(GH.constraint_norms, Tuple{GH.GHProblem,Any,Any})
-    gh_report("GH-7", gh7, gh7 ? "TreeGH has the regrid verbs" :
-                               "no flags, regrid_pairs, rebuild; coupled/gh7.jl")
     @test true
 end

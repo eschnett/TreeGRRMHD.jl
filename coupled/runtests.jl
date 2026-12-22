@@ -21,6 +21,8 @@ include(joinpath(@__DIR__, "tov_coupled.jl"))
 @testset "TreeGRRMHD coupled to TreeGeneralizedHarmonic" begin
     include("prerequisite_tests.jl")
     include("coupled_tests.jl")
+    # Step 30, rung P6: the coupled star on TreeGH's thirteen-patch ball.
+    include("ball_tests.jl")
     # Step 13: the tabulated star (DD2) in the evolved spacetime, where
     # `ENTROPYEOS_TABLE_DIR` holds the table (`test/helpers/tables.jl`).
     include(joinpath(@__DIR__, "..", "test", "helpers", "tables.jl"))
