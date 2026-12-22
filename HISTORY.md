@@ -9922,3 +9922,77 @@ device tests on Metal (quick) in 435 s; in the gate tier `ball_tests.jl` 342 s (
 adaptive blast 94 s of it), `geometry_tests.jl` 122 s and `prerequisite_tests.jl` 8 s,
 passed in 519 s (291 passed). `coupled/` resolves under `TreeAMR = "0.3.12"` beside
 TreeGeneralizedHarmonic's `main`.
+
+**2026-12-22, the quick job back in its budget.** From TreeAMR 0.4 on, GitHub's job `Quick -
+plain 1 of 2` was cancelled at its 15 minutes whenever PoCL's cache was cold: on pull request
+37's first attempt, on the push that merged it (run 50107971402), on pull requests 39 and
+40 (runs 51097093104 and 51109810212) and on the pushes that merged them. The one run that passed (50099222479, second
+attempt) took 13m21, 584 s of it `recovery_tests.jl`. Five causes:
+
+- *One kernel.* The quick files run bounds-checked on a Symmetry node (AMD EPYC 7532, study
+  `grrmhd-ci-time`, job 647159; TreeAMR 0.4.2, PoCL 7.2.3+10), the cache empty and then
+  warm: `recovery_tests.jl` 1209 s and 49 s, no other file more than 37 s apart. Of the 1209 s,
+  1180 s are PoCL compiling the kernel of "A table in g/cm³ runs the recovery inside a kernel
+  through the adapter", which held the hydrodynamic and the ideal recovery around the
+  synthetic table. Alone, the two take 240 s and 248 s; around an ideal gas 4.1 s and 4.3 s,
+  and 5.1 s in one kernel. The file's weight, 4 s, was from before PoCL (2026-12-08).
+- *A cancelled job never caches the kernel it was compiling*, so the next one began it
+  again. That is the 584 s of the second attempt, whose other kernels were restored.
+- *`main` had no quick caches.* The scheduled run saved a Julia cache of 0.4 GB for each of
+  its cells, 8.7 GB of the repository's 10 GB on 2026-12-22, and GitHub dropped the quick
+  jobs' caches, the packages' too: a new pull request also precompiled for 173–210 s.
+- *A cache keyed by the commit.* The scheduled runs of 2026-12-18 and 2026-12-21 were of one
+  commit; between them PoCL went from 7.2.3+9 to +10 and GPUCompiler from 2.31 to 2.32, the
+  kernels were compiled again (`recovery_tests.jl` 596–1141 s), and the new cache could not
+  be saved under the old one's key. On macOS, where no cache had stood in the way, the file
+  went from 1303 s to 62 s the next day.
+- *Two kinds of runner.* The push that merged pull request 39 (run 51131877797) saved kernels
+  compiled on a Xeon 6975P-C and an EPYC 9V45, with AVX-512. The push after it (run
+  51143241321) restored them on an EPYC 7763, which has none, and compiled every one again:
+  the caches it saved were twice the size (16.6 MB after 8.7, and 10.8 after 5.6), the second
+  share took 454 s and the first was cancelled.
+
+What changed: the table's recovery went to the gate tier, as two kernels (the second reads
+its warm start from the first's result, so the numbers are the ones of the single kernel);
+in the quick tier the adapter's claim is one evaluation of the table in a kernel against the
+host's (3.0·10⁻¹⁴ of a value on both machines, asserted at 10⁻¹²), and the recovery around a
+table is `units_tests.jl`'s on the host. No assertion was loosened. The quick weights are the
+bounds-checked times of that run, by which the six groups weigh 294–301 s; by the old ones
+they took 243–354 s. In `CI.yml` one Julia cache serves every cell with the same options,
+the kernel cache's key names the run, and PoCL compiles for one variant of CPU.
+
+Measured after it on the same node (study `grrmhd-ci-time2`, three processes a share):
+
+| | before, cold | before, warm | after, cold | after, warm |
+|---|---|---|---|---|
+| `--plain --shard=1/2` | 1475 s | 363 s | 389 s | 325 s |
+| `--plain --shard=2/2` | 390 s | 345 s | 405 s | 339 s |
+| `recovery_tests.jl`, quick | 1209 s | 49 s | 27 s | 20 s |
+| `recovery_tests.jl`, gate | | | 497 s | 56 s |
+
+A cache across CPUs and groupings (job 647347, an EPYC 8534P with AVX-512, on caches made
+by the EPYC 7532, which has AVX2 only): with `POCL_KERNELLIB_NAME=avx2` both shares found
+all of their kernels (1890 in the cache, none added), and so did `recovery_tests.jl` and
+`scheme_tests.jl` on an Intel Xeon 4214R; without it `recovery_tests.jl` compiled its four
+again. `POCL_LLVM_CPU_NAME`, tried first, changed nothing on x86-64, though it does on
+macOS. On caches made under the old weights, whose groups were others, the two shares added
+5 and 3 kernels, so new weights do not empty a cache. Not done, since a cold job fits its
+timeout: a quick job could therefore also restore the scheduled cells' kernels, should
+`main`'s own go missing.
+
+On `main` as of 79f62a2, with pull requests 39 and 40 in it (study `grrmhd-ci-budget`, same
+node type, jobs 647414 and 647427): the shares 440 and 402 s cold, 347 and 340 s warm.
+Step 30's testset took `adm_matter_tests.jl` from 50 to 84 s cold and from 34 to 51 s warm,
+which is its weight now. The gate tier passed bounds-checked in 930 s with only this
+change's kernels missing from the cache (job 647417; `recovery_tests.jl` 498 s) and in 922 s
+with none missing (job 647429; `recovery_tests.jl` 51 s, and `ball_tests.jl` 913 s, over the
+gate's ten minutes on this node); the gate weights are the second run's.
+
+The laptop's local run passed on 97fd6a1 in 423 s (groups of 204, 242 and 269 s, the spawning
+files 149 s) and on 79f62a2 in 558 s (249, 269 and 388 s, and 164 s), each beside other
+sessions' work, against 389 s on 2026-12-17: over its five minutes. The device half on
+Metal was not run.
+
+The first share's groups 1 and 2 took 322 and 414 s cold there, 318 and 396 s on GitHub's
+EPYC 9V74 (run 51097093104) and 405 and 495 s on its Xeon 8370C (run 51109810212), from
+which `CODE.md`'s estimate of a job's time on GitHub is made.
