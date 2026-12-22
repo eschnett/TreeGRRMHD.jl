@@ -262,10 +262,8 @@ struct TOVMetric{T,V<:AbstractVector{T},E} <: SpacetimeMetrics.AbstractMetric
     dα::V
 end
 
-# A metric as built, its tables `SVector{NK,T}`.
-const StaticTOVMetric{T,NK,E} = TOVMetric{T,SVector{NK,T},E}
-
-# Its tables where `to` puts them: a backend (`provider_on`) gets arrays of its own, copied
+# A star's tables where `to` puts them, the metric's and `TOVComposition`'s: a backend
+# (`provider_on`, `case_on`) gets arrays of its own, copied
 # from the static tables; any other adaptor — a kernel's — adapts what is there, so a
 # device array becomes its device view and a static table stays as it is.
 upload_table(to::Backend, x::SVector) = Adapt.adapt(to, Vector(x))

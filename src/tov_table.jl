@@ -245,29 +245,36 @@ function tov_solve(::Type{T}, b::ColdBarotrope; ρ_c, steps::Integer=4000) where
 end
 
 """
-    TOVComposition{T,NC}
+    TOVComposition{T,V}
 
-What a kernel needs of a tabulated star's matter, `isbits`: `log ρ★`, the
+What a kernel needs of a tabulated star's matter: `log ρ★`, the
 entropy `s` and the electron fraction `Yₑ` with their `u`-derivatives at `NC`
 knots uniform in `u = r̄²` over `[0, R̄²]`, as the metric's `ψ` and `α` are
 ([`TOVMetric`](@ref)), interpolated by cubic Hermite
 ([`composition_state`](@ref); `src/tov_table.jl`). Uniform in `u` rather than
 in `η`, the crust (where `ρ★` falls by decades in a few per cent of the
-radius) gets knots in proportion to its volume; `log ρ★` is smooth there.
+radius) gets knots in proportion to its volume; `log ρ★` is smooth there. The six
+tables are of type `V`, as the metric's are: `SVector{NC,T}` as built, so `isbits`; on a
+device, arrays there ([`case_on`](@ref)).
 """
-struct TOVComposition{T,NC}
+struct TOVComposition{T,V<:AbstractVector{T}}
     R̄²::T
     Δu::T
-    logρ::SVector{NC,T}
-    dlogρ::SVector{NC,T}
-    s::SVector{NC,T}
-    ds::SVector{NC,T}
-    Yₑ::SVector{NC,T}
-    dYₑ::SVector{NC,T}
+    logρ::V
+    dlogρ::V
+    s::V
+    ds::V
+    Yₑ::V
+    dYₑ::V
 end
 
+Adapt.adapt_structure(to, c::TOVComposition) =
+    TOVComposition(c.R̄², c.Δu, upload_table(to, c.logρ), upload_table(to, c.dlogρ),
+                   upload_table(to, c.s), upload_table(to, c.ds), upload_table(to, c.Yₑ),
+                   upload_table(to, c.dYₑ))
+
 """
-    TOVComposition(sol::TOVSolution{T,ColdBarotrope}; NC = 129) -> TOVComposition{T,NC}
+    TOVComposition(sol::TOVSolution{T,ColdBarotrope}; NC = 129) -> TOVComposition
 
 The solution's matter at `NC` knots uniform in `r̄²`: at each the `η` of the
 solve ([`tov_eta`](@ref)), the barotrope there, and `d/du = (dη/du) d/dη`.
@@ -290,7 +297,7 @@ function TOVComposition(sol::TOVSolution{T,ColdBarotrope}; NC::Integer=129) wher
         Y[k], dY[k] = st.Yₑ, st.dYₑ_dη * dη_du
     end
     V(v) = SVector{NC,T}(T.(v))
-    return TOVComposition{T,NC}(T(us), T(Δu), V(logρ), V(dlogρ), V(s), V(ds), V(Y), V(dY))
+    return TOVComposition(T(us), T(Δu), V(logρ), V(dlogρ), V(s), V(ds), V(Y), V(dY))
 end
 
 """
@@ -298,9 +305,9 @@ end
 
 The star's matter at `u = r̄² < R̄²`, `u ≥ 0`.
 """
-@inline function composition_state(c::TOVComposition{T,NC}, u::T) where {T,NC}
+@inline function composition_state(c::TOVComposition{T}, u::T) where {T}
     ξ = u / c.Δu
-    k = clamp(floor(Int, ξ), 0, NC - 2)
+    k = clamp(floor(Int, ξ), 0, length(c.logρ) - 2)
     t = ξ - k
     Δ = c.Δu
     lρ = @inbounds hermite(t, c.logρ[k + 1], Δ * c.dlogρ[k + 1], c.logρ[k + 2], Δ * c.dlogρ[k + 2])

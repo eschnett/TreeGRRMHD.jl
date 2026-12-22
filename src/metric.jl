@@ -103,8 +103,8 @@ copy whose tables live there. A provider is a kernel argument, taken by value; a
 that a kernel indexes at run time — an [`Analytic`](@ref) around a [`TOVMetric`](@ref), four
 `SVector`s of 129 knots — is copied by every GPU thread into its local memory, at every
 launch, which on an H100 made the TOV star's right-hand side 2.5 times slower. Uploaded,
-the table is read where it is needed. Called once, by [`MHDProblem`](@ref). Only an
-`Analytic` metric is copied, through its metric's `Adapt` rule, so an `isbits` one
+the table is read where it is needed. Called by [`MHDProblem`](@ref) and [`case_on`](@ref).
+Only an `Analytic` metric is copied, through its metric's `Adapt` rule, so an `isbits` one
 (`KerrSchild`) comes back as it was; `Flat` and the coupling's [`VertexMetric`](@ref), whose
 arrays are already the backend's, are returned themselves. See
 "Devices" in `CODE.md`.

@@ -257,16 +257,17 @@ function confined_field(m::TOVMetric{T}, B_c; P_cut=0.04) where {T}
 end
 
 """
-    MagnetizedTOVStar{T,NK,F}
+    MagnetizedTOVStar{S,F}
 
-The data of the magnetized star, `isbits`: rung 4's [`TOVStar`](@ref), at rest, and its
-field, a [`StellarDipole`](@ref) or a [`ConfinedField`](@ref). See
+The data of the magnetized star, `isbits` as built: rung 4's [`TOVStar`](@ref), at rest,
+and its field, a [`StellarDipole`](@ref) or a [`ConfinedField`](@ref). See
 `src/cases/magnetized_tov.jl`.
 """
-struct MagnetizedTOVStar{T,NK,F}
-    star::TOVStar{T,NK}
+struct MagnetizedTOVStar{S<:TOVStar,F}
+    star::S
     field::F
 end
+Adapt.@adapt_structure MagnetizedTOVStar
 
 star_metric(w::TOVStar) = w.metric
 star_metric(w::MagnetizedTOVStar) = w.star.metric

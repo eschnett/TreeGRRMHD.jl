@@ -4252,8 +4252,8 @@ steps. **The metric**, `TOVMetric{T,NK,E}` (`E` the polytrope, or
 there, where a symmetric mesh has a vertex and ForwardDiff's derivative of
 `√u` is not finite — with their `u`-derivatives at `NK` uniform knots over
 `[0, R̄²]`, cubic Hermite inside, the closed-form exterior outside: `isbits`
-`SVector`s, 4176 bytes at the default `NK = 129` (which pass as kernel
-parameters on CUDA and Metal, "Devices"), dual-generic. Measured: the table's error 2.8e−8, 1.8e−9,
+`SVector`s, 4176 bytes at the default `NK = 129` (uploaded to arrays on a
+device, "Devices"), dual-generic. Measured: the table's error 2.8e−8, 1.8e−9,
 1.2e−10 at `NK = 33, 65, 129` (fourth order); the field equations
 `∇²ψ = −2πψ⁵e` and `∇²(αψ) = 2παψ⁵(e + 6p)` hold to 2.1e−5 of `2πρ_c` at
 `NK = 129` (second order in the knots: the interpolant's second derivative;
@@ -5396,8 +5396,8 @@ recoveries, 304 of 304, in 15 minutes; the Cowling star at the default size to `
 (5.7·10⁻¹⁵ of it), in 1305 s against 13048 s on that node's 8 Xeon Gold 6442Y cores
 (`jobs/tov-cowling-device.toml`). At `Float32` the same run takes 771 s on the H200 and
 stays within 3.0·10⁻⁵ of `ρ_c` of the `Float64` run at every `10 M`, as Metal's does.
-These runs took `TOVMetric`'s tables by value, 4176 bytes of kernel parameters, which both
-devices pass; the kernels now read them from device arrays (below).
+These runs took `TOVMetric`'s tables by value; the kernels now read them from device arrays
+(below).
 
 **The recovery on a device.** Both recoveries run on both devices: the fused kernels, which
 call EntropyEOS's two levels in one kernel, pass on CUDA.jl 6.4.2, the version of the fault
@@ -5412,22 +5412,20 @@ wants the last 6.5% passes `two_phase = false` itself.
 **A table on a device.** A kernel's adaptor turns a device-resident table into an
 `isbits` view but cannot upload a host array, so a tabulated case's EOS is uploaded once
 where it enters the kernels: `eos_on(backend, eos)` (`src/device.jl`, `Adapt.adapt` to the
-backend: the CPU keeps its arrays, CUDA copies them) in `MHDProblem`, the initial data, the
-Dirichlet hooks and the interior; the hooks' wrappers (`DirichletBoundary`, `DirichletAt`,
-`AbsolutePotentialAt`) carry `Adapt` rules, without which the launch refuses the table's
-arrays inside them. A hook is a kernel argument, and CUDA limits a launch's arguments to
-32 KiB: each hook holds only what it reads (`case_boundary`: the matter's the fields, the
-EOS and the provider; a potential's the potential), since the tabulated star's fields and
-potential, each holding its metric twice (4.2 KB) and its composition (6.2 KB), are
-14.5 KB apiece, and a potential's hook with everything came to 32.8 KiB. Both were found by
-the first device run of a table (2026-11-25; until then the device tests ran ideal gases
-only): the device tests now run the DD2 star where the table is found. On an H200
-(Symmetry job 611271) every assertion holds at both types and both recoveries, 386 of 386:
-at `Float64` the DD2 star's central density is the host's to 3·10⁻¹⁶ and its reset counts
-are equal, at `Float32` they differ by 7 and 1 of 2·10⁶ (a block's share is 1.4·10⁴); and
-the same 386 on each rank of two H200s under MPI (`jobs/device-mpi.toml`, job 611272). On
-Apple's M3 Pro (Metal, `Float32`) 194 of 194, the central density within 5·10⁻⁸ of the
-host's and the reset counts equal.
+backend: the CPU keeps its arrays, CUDA copies them) in `MHDProblem` and, through `case_on`
+(below), for the initial data, the Dirichlet hooks and the interior; the hooks' wrappers
+(`DirichletBoundary`, `DirichletAt`, `AbsolutePotentialAt`) carry `Adapt` rules, without
+which the launch refuses the table's arrays inside them. A hook is a kernel argument, and
+CUDA limits a launch's arguments to 32 KiB: each hook holds only what it reads
+(`case_boundary`: the matter's the fields, the EOS and the provider; a potential's the
+potential). Both were found by the first device run of a table (2026-11-25; until then the
+device tests ran ideal gases only): the device tests now run the DD2 star where the table is
+found. On an H200 (Symmetry job 611271) every assertion holds at both types and both
+recoveries, 386 of 386: at `Float64` the DD2 star's central density is the host's to 3·10⁻¹⁶
+and its reset counts are equal, at `Float32` they differ by 7 and 1 of 2·10⁶ (a block's
+share is 1.4·10⁴); and the same 386 on each rank of two H200s under MPI
+(`jobs/device-mpi.toml`, job 611272). On Apple's M3 Pro (Metal, `Float32`) 194 of 194, the
+central density within 5·10⁻⁸ of the host's and the reset counts equal.
 
 **A metric's tables on a device.** A provider is a kernel argument, taken by value, and a
 GPU thread that indexes an argument's array at run time first copies the whole argument
@@ -5436,15 +5434,14 @@ indexed by the radius in every `point_metric`, so every thread of every kernel t
 evaluates the metric copied 4.1 KB, at every launch: Nsight Compute showed 600–1400 local
 stores a thread against 20–300 local loads in each of the right-hand side's kernels, and
 the EMF kernel's DRAM 82% busy with nothing else. So `TOVMetric{T,V,E}` is generic over its
-tables' storage, `SVector{NK,T}` as built (`StaticTOVMetric`), and `provider_on(backend,
-provider)` (`src/metric.jl`, beside `Analytic`) uploads an `Analytic` metric's tables once,
-in `MHDProblem`, as `eos_on` uploads a table: through `TOVMetric`'s `Adapt` rule, which
-copies static tables to a backend's arrays and adapts device arrays to their device views
-for a kernel. The CPU keeps the provider itself, so the host's bits are unchanged; `Flat`,
-`VertexMetric` and an `isbits` metric (`KerrSchild`) come back as they were. The hooks and
-the initial data still take the case's fields by value, the star's metric in them
-included: they run on the boundary or once. Measured on an H100 (Trillium, jobs 1418588
-and 1418794, `bin/benchmark.jl`, M2 of "The tabulated star's cost", `Float64`, ns a cell):
+tables' storage, `SVector{NK,T}` as built, and `provider_on(backend, provider)`
+(`src/metric.jl`, beside `Analytic`) uploads an `Analytic` metric's tables once, in
+`MHDProblem`, as `eos_on` uploads a table: through `TOVMetric`'s `Adapt` rule, which copies
+static tables to a backend's arrays and adapts device arrays to their device views for a
+kernel. The CPU keeps the provider itself, so the host's bits are unchanged; `Flat`,
+`VertexMetric` and an `isbits` metric (`KerrSchild`) come back as they were. Measured on an
+H100 (Trillium, jobs 1418588 and 1418794, `bin/benchmark.jl`, M2 of "The tabulated star's
+cost", `Float64`, ns a cell):
 
 | case | rhs, by value | rhs, uploaded | step, by value | step, uploaded |
 | --- | ---: | ---: | ---: | ---: |
@@ -5456,6 +5453,25 @@ flux kernels from 8.3 to 3.1 ms. The device tests pass on the H100, 386 of 386 (
 1418802), and on Metal, 154 of 154. What is left of local memory (the recovery's two
 passes, the gauge kernel: 800–1700 operations a thread at 251–255 registers) is register
 pressure, not a copy ([Where a device's step goes](#where-a-devices-step-goes)).
+
+**A case's tables on a device.** A star's `fields` and `potential` hold its metric, and a
+tabulated star's its composition too, for the initial data, the hooks and the interior. Metal
+allows one argument 4096 bytes (Metal.jl 1.13 refuses a larger one, where 1.11 passed it
+unchecked), and with the tables by value every star is over it at `Float32`: the Cowling star
+4236 bytes, the magnetized one 4260, the DD2 star 7276. So `case_on(backend, case)`
+(`src/driver.jl`) gives the case where the kernels run: its EOS and provider through
+`eos_on` and `provider_on`, its `fields` and `potential` through the `Adapt` rules of the
+structs that hold a table (`TOVStar`, `MagnetizedTOVStar`, `TabulatedTOVStar`,
+`TOVComposition`, and `WaveFields` and the turned cases' callbacks around them), which are
+generic over the tables' storage as `TOVMetric` is. It is called where a case enters the
+kernels, in `MHDProblem(f, case)`, `case_state!` and the initial adaptation; the CPU gets the
+case itself, so the host's bits are unchanged, and the host reads its own case, never the
+uploaded one. Measured on Metal at `Float32`, over the launches of every case's initial data
+and one right-hand side: a star's largest argument, the primitives' hook, is 496 bytes
+(Cowling), 520 (magnetized) and 864 (DD2) on a brick, 880 (magnetized) and 1288 (DD2) on the
+seven-patch ball, and every other case's largest is at most 224. A new case that holds a
+table gives its struct such a rule; `test/magnetized_tov_tests.jl` holds the stars to it
+without a device.
 
 **One construct crashes Metal's compiler**: a kernel's sum over the present directions
 written `sum(ntuple(j -> f(…, Val(j)), Val(D)))`, with the `Val` built from the closure's
@@ -7429,12 +7445,13 @@ it names has the reasons.
   diagnostic combines its sums before it forms a ratio ("Running
   distributed").
 - **A table on a device** ("Devices"). An EOS reaches a kernel through
-  `eos_on` (uploaded once, at `MHDProblem` and the case's initial data, hooks
-  and interior), and an analytic metric's tables through `provider_on` (at
-  `MHDProblem`); a struct that carries one into a kernel needs an `Adapt`
-  rule; a table a kernel indexes at run time is never a kernel argument by
-  value, or every GPU thread copies it; and a kernel's arguments stay under
-  CUDA's 32 KiB, so a hook carries only what it reads.
+  `eos_on`, an analytic metric's tables through `provider_on`, and a case's,
+  with those in its `fields` and `potential`, through `case_on` (at
+  `MHDProblem` and the case's initial data and adaptation); a struct that
+  carries one into a kernel needs an `Adapt` rule; a table a kernel indexes
+  at run time is never a kernel argument by value, or every GPU thread
+  copies it; and a kernel's arguments stay under CUDA's 32 KiB together and
+  Metal's 4096 bytes each, so a hook carries only what it reads.
 - **A script picks the integrator's partition from the state**:
   `partition = u isa Array ? :even : nothing`, as `mhd_integrator` does;
   `:even` on a device array is refused ("Precision and devices").
@@ -7654,7 +7671,8 @@ suite"](HISTORY.md#the-test-suite). The coupled suite shares two helpers,
   continuation pointwise; the confined field (Duez et al.'s, at GRaM-X's
   `B_c`) and the squared density profile pointwise; σ's threshold as a
   density, the same σ at `ρ_min = 10⁻¹⁰` and `10⁻¹²` on the initial data and
-  the studies' `10⁴ ρ_min` bit for bit; the magnetized star at `h = 1` to `2M` (∇·B, `E·B`,
+  the studies' `10⁴ ρ_min` bit for bit; the stars' tables uploaded by `case_on` to a
+  stand-in device; the magnetized star at `h = 1` to `2M` (∇·B, `E·B`,
   the drift, the rest mass, the outcome map); the convergence to `h = 1/2`
   is the full tier's, the star at `h = 1` and its outcome map the gate's.
 - `test/ye_advection_tests.jl`: a smooth `Yₑ` profile carried

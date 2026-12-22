@@ -29,6 +29,8 @@ struct WavePotential{W}
 end
 @inline (f::WaveFields)(x, t) = wave_fields(f.w, x, t)
 @inline (f::WavePotential)(x, t) = wave_potential(f.w, x, t)
+Adapt.@adapt_structure WaveFields                    # a star's tables ([`case_on`](@ref))
+Adapt.@adapt_structure WavePotential
 
 """
     case_gas(T, Γ) -> IdealGasEOS{T}
