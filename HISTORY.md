@@ -6881,6 +6881,13 @@ to `TreeAMR = "0.4"`, `KernelAbstractions = "0.10"`, TreeIOHDF5 0.2.13 and TreeM
   4m51 at four threads, and more than the gate's bounds-checked run holds.
 - **CI keeps PoCL's cache** between runs, as TreeAMR's does.
 
+**2026-12-22, TreeAMR 0.4.2.** Its M26 brought the checkpoint functions back from the
+companion package TreeIOHDF5 as TreeAMR's own exports, in its HDF5 extension. So
+`[compat]` took `TreeAMR = "0.4.2"` and HDF5 0.17 replaced TreeIOHDF5, whose last release
+(0.2.15) only re-exports TreeAMR's functions and does not admit TreeAMR 0.5; the calls are
+`TreeAMR.save_checkpoint` and `TreeAMR.load_checkpoint`. The files and their names did not
+change.
+
 ## Multi-patch domains
 
 **2026-12-01, the matter in the cube only (Erik).** On TreeGH's thirteen-patch ball this

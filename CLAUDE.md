@@ -158,7 +158,7 @@ Metal before 1.12.1, which needs KernelAbstractions 0.9: make it again). On the
 laptop, Metal in `Float32`, the local run's second half:
 
 ```bash
-julia --project=/tmp/grmhd-metal -e 'using Pkg; Pkg.develop(path="."); Pkg.add(["Metal", "Test", "TreeAMR", "KernelAbstractions", "StaticArrays", "ForwardDiff", "Random", "SpacetimeMetrics", "MPI", "MultiFloats", "TreeIOHDF5", "TreeMultiPatch"])'
+julia --project=/tmp/grmhd-metal -e 'using Pkg; Pkg.develop(path="."); Pkg.add(["Metal", "Test", "TreeAMR", "KernelAbstractions", "StaticArrays", "ForwardDiff", "Random", "SpacetimeMetrics", "MPI", "MultiFloats", "HDF5", "TreeMultiPatch"])'
 ```
 
 ```bash

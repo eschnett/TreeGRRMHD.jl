@@ -98,12 +98,12 @@ prereq_values(::Val{nvars}, tag) where {nvars} =
     end
 end
 
-@testset "The resolved TreeIOHDF5 exports the checkpoints this package writes" begin
+@testset "The resolved TreeAMR exports the checkpoints this package writes" begin
     # Guards an upstream rename of what `src/checkpoint.jl` calls ("Running distributed",
-    # "Checkpoints" in `CODE.md`).
+    # "Checkpoints" in `CODE.md`). They are TreeAMR's own exports from 0.4.2 on.
     for name in (:save_checkpoint, :load_checkpoint, :write_plain, :read_plain,
                  :checkpoint_environment)
-        @test name in names(TreeGRRMHD.TreeIOHDF5)
+        @test name in names(TreeAMR)
     end
 end
 

@@ -80,9 +80,9 @@ using StaticArrays: SArray, SMatrix, SVector
 # `init`/`solve!` read as the integrator's and not CommonSolve's.
 import Adapt
 import EntropyEOS
+import HDF5 # loads TreeAMR's checkpoint extension; nothing here calls HDF5
 import IMEXRungeKutta as IRK
 import SpacetimeMetrics
-import TreeIOHDF5
 import TreeMultiPatch
 
 # Devices

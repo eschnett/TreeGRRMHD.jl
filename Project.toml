@@ -6,12 +6,12 @@ authors = ["Erik Schnetter <schnetter@gmail.com>"]
 [deps]
 Adapt = "79e6a3ab-5dfb-504d-930d-738a2a938a0e"
 EntropyEOS = "75b96802-7bb2-4b1d-85f8-8113624a580e"
+HDF5 = "f67ccb44-e63f-5c2f-98bd-6dc0ccc4ba2f"
 IMEXRungeKutta = "6f46d5f7-e15e-41aa-a098-eed9d1a63ad8"
 KernelAbstractions = "63c18a36-062a-441e-b654-da1e3ab1ce7c"
 SpacetimeMetrics = "77e61b41-605e-43a6-b70f-04b7dcd1f572"
 StaticArrays = "90137ffa-7385-5640-81b9-e52037218182"
 TreeAMR = "91bc416d-811c-44c1-9bc4-b9c8bbdbbd08"
-TreeIOHDF5 = "49af10b2-b28a-4989-bafa-527ac30d3246"
 TreeMultiPatch = "7cd1219e-1b18-4d4d-a931-ceef91256e6d"
 
 # IMEXRungeKutta is not in the General registry, so a clean clone finds it here, from
@@ -35,20 +35,21 @@ TreeMultiPatch = "7cd1219e-1b18-4d4d-a931-ceef91256e6d"
 # 0.3.12's several-set `adapt_to_initial_data!` takes such a group (AMR-23), as
 # `adapt_case!` hands `A`'s on a layout. TreeAMR 0.4 is 0.3.12's API on KernelAbstractions
 # 0.10, whose CPU backend (PoCL) compiles every kernel as device code ("Precision and
-# devices" in `CODE.md`), and 0.4.1 the first to bound a CPU workgroup at 64 work-items,
-# which the tabulated stage solve needs (AMR-24); TreeIOHDF5 0.2.14 and TreeMultiPatch 0.1.5
-# are the first releases that admit it.
+# devices" in `CODE.md`), 0.4.1 the first to bound a CPU workgroup at 64 work-items,
+# which the tabulated stage solve needs (AMR-24), and 0.4.2 the first since 0.1 that has the
+# checkpoint functions itself, in the extension that HDF5 loads (the only use of HDF5 here).
+# TreeMultiPatch 0.1.5 is the first release that admits TreeAMR 0.4.
 [sources]
 IMEXRungeKutta = {rev = "main", url = "https://github.com/eschnett/IMEXRungeKutta.jl"}
 
 [compat]
 Adapt = "4"
 EntropyEOS = "2.5"
+HDF5 = "0.17"
 IMEXRungeKutta = "1.4"
 KernelAbstractions = "0.10"
 SpacetimeMetrics = "1.7"
 StaticArrays = "1"
-TreeAMR = "0.4.1"
-TreeIOHDF5 = "0.2.14"
+TreeAMR = "0.4.2"
 TreeMultiPatch = "0.1.5"
 julia = "1.13"

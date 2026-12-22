@@ -855,7 +855,7 @@ then collective, with the same arguments on every rank; the result is the
 serial run's, bit for bit but for its sums, which agree to rounding.
 `checkpoint` is a path the run writes ([`save_run`](@ref)) after every
 `checkpoint_every`-th chunk and after the last, at the chunk boundary
-before the next chunk's regrid, with `checkpoint_io` TreeIOHDF5's I/O
+before the next chunk's regrid, with `checkpoint_io` TreeAMR's I/O
 groups; `restart` is a path it continues from ([`load_run`](@ref)), at any
 rank count, refusing a checkpoint whose recipe differs (every parameter
 that decides the numbers; `t_end` may change). The restarted run is the
@@ -999,7 +999,7 @@ function evolve!(::Type{T}, case::MHDCase{T,D}, ::Val{D}; N::Integer, t_end, chu
         # a step, so the restarted run is the uninterrupted one bit for bit.
         ck = load_run(restart; backend, comm, types=(T,))
         check_recipe(ck.recipe, recipe)
-        # On a layout the forest is a forest of patches (TreeIOHDF5 keeps its patches and
+        # On a layout the forest is a forest of patches (the checkpoint keeps its patches and
         # glues), and the sets are built on the case's layout, which `mhd_fields` checks
         # it against (`check_layout`).
         p = build(mhd_fields(T, ck.forest; G=G, backend=backend, layout=layout))

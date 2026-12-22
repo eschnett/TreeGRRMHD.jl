@@ -214,7 +214,7 @@ rather than diverging silently.
   plan sequences the steps that need them to wait. Do not edit the sibling
   checkouts from here.
 - **Not yet a production code.** It runs on threads, devices and MPI ranks
-  in any combination and checkpoints through TreeIOHDF5 ([Running
+  in any combination and checkpoints through TreeAMR ([Running
   distributed](#running-distributed)), but no production-size run has been
   made distributed yet, and how many ranks a node should hold is not
   measured.
@@ -377,7 +377,7 @@ with their GitHub remotes; nothing resolves from a sibling checkout.
   leaves, and on a tabulated star a block's cost varies by four: the star's
   recoveries cost 5 times the atmosphere's, so the threads and ranks that
   hold the star set the pace ("The tabulated star's cost"). No workaround.
-- MPI (M7) and checkpoints (M9, now TreeIOHDF5's) are used
+- MPI (M7) and checkpoints (M9, in TreeAMR's HDF5 extension) are used
   ([Running distributed](#running-distributed)), with TreeAMR's public
   communicator verbs (AMR-13, landed in TreeAMR 0.2.11; `HISTORY.md`,
   "Upstream prerequisites"); point interpolation (M11) is not used yet.
@@ -386,10 +386,11 @@ This is a **physics package** in TreeAMR's sense (its `CODE.md`,
 "Companion interface"): it uses TreeAMR's exports and its `public`
 communicator verbs, with one exception — `tov_boxes!` reads `Forest`'s
 field `leaves` —, and bounds TreeAMR from below within a minor series,
-`TreeAMR = "0.4.1"`. 0.4 is 0.3.12's API on KernelAbstractions 0.10 (its M18),
+`TreeAMR = "0.4.2"`. 0.4 is 0.3.12's API on KernelAbstractions 0.10 (its M18),
 whose CPU backend compiles every kernel as device code ([Precision and
-devices](#precision-and-devices)), and 0.4.1 the first to bound a CPU workgroup
-at 64 work-items, which the tabulated stage solve needs (AMR-24); within it the
+devices](#precision-and-devices)), 0.4.1 the first to bound a CPU workgroup
+at 64 work-items, which the tabulated stage solve needs (AMR-24), and 0.4.2 the
+first since 0.1 with the checkpoint functions ([Checkpoints](#checkpoints)); within it the
 API is 0.3's, in which 0.3
 is the release of closed blocks (M22), 0.3.3 the
 first with `isunified` and `unified_deviation`, which check that every
@@ -401,8 +402,8 @@ first with a patch's chart basis and groups of sets (M25, AMR-16), as the
 staggered sets declare theirs, 0.3.10 the first to regrid a group with its
 members' own hooks (AMR-22), and 0.3.12 the first whose several-set initial
 adaptation takes a group (AMR-23). Beside it `[compat]` takes KernelAbstractions 0.10,
-TreeIOHDF5 0.2.14 and TreeMultiPatch 0.1.5, the first releases of each to admit TreeAMR
-0.4.1 (TreeIOHDF5 0.2.9 the first to save a chart set). The prerequisite tests check the
+TreeMultiPatch 0.1.5, the first release to admit TreeAMR 0.4, and HDF5 0.17, which loads
+TreeAMR's checkpoint extension. The prerequisite tests check the
 names it calls against the exports and the public names, and `src/device.jl` uploads its own metadata with
 `KernelAbstractions.allocate` rather than reaching for TreeAMR's internal
 `todevice`.
@@ -1106,8 +1107,7 @@ item is for `coupled/`, the environment that loads both.
   alone. `[sources]` of a dependency is ignored when TreeGRRMHD resolves
   it, so the TreeAMR features TreeGH uses must be in a released TreeAMR.
   TreeGH is on the registered TreeAMR 0.2. What is left, as of TreeGH's
-  fbfd416: TreeGH itself, TreeIOHDF5 (for its checkpoints) and
-  IMEXRungeKutta are unregistered, and its `ApparentHorizonFinder = "2.1"`
+  fbfd416: TreeGH itself and IMEXRungeKutta are unregistered, and its `ApparentHorizonFinder = "2.1"`
   is ahead of the registry, which has 2.0.0. KorzynskiSpin 1.1.0 and
   AbstractSphericalHarmonics are registered.
 - The Julia floor is 1.13 for every Tree* package ([Julia
@@ -5817,7 +5817,7 @@ and gives each a contiguous range of the Morton curve's leaves. It does everythi
 crosses ranks: the ghost exchange (bit-identical to a serial fill), the interface
 restriction, the regrid with its repartition and buffered flags, `mesh_mapreduce` (one
 partial per rank, folded in rank order), the initial adaptation's cycle, and point
-interpolation; TreeIOHDF5 writes the checkpoints. A field set's blocks are the rank's own
+interpolation; its HDF5 extension writes the checkpoints. A field set's blocks are the rank's own
 (`nblocks` is local), and every kernel, every state vector and the integrator see only
 those. What is left for this package is what TreeAMR cannot know:
 
@@ -5916,7 +5916,7 @@ collective and the same on every rank:
 
 ### Checkpoints
 
-TreeIOHDF5's `save_checkpoint` and `load_checkpoint` (TreeHydro's `src/checkpoint.jl` is
+TreeAMR's `save_checkpoint` and `load_checkpoint` (TreeHydro's `src/checkpoint.jl` is
 the model; here `src/checkpoint.jl`) replace the studies' `serialize` of one `state.jls`,
 which no other rank count could read and which carried no device array:
 
@@ -5949,7 +5949,9 @@ which no other rank count could read and which carried no device array:
   resumed serially and at two ranks from a serial checkpoint, its series byte for byte.
   Only `totals0` differs, at rounding, when the checkpoint was written at another rank
   count: it is a sum.
-- **TreeIOHDF5** (registered, 0.1.10) is in `[deps]`.
+- **HDF5 is in `[deps]` only to load TreeAMR's HDF5 extension**, which implements the
+  checkpoint functions TreeAMR exports: `TreeGRRMHD.jl` imports it, so a caller need not,
+  and nothing here calls it.
 
 ### Threads and devices under MPI
 
@@ -6099,7 +6101,7 @@ and rung P6, the coupled star on TreeGH's thirteen-patch ball (step 30).
   times, are the remedy, and the first run on a ball measures what the
   split loses without them.
 - **Checkpoints** hold the forest of patches (TreeAMR's `patch_keywords`,
-  through TreeIOHDF5) and the layout in the recipe, by value (its `repr`, the
+  through its HDF5 extension) and the layout in the recipe, by value (its `repr`, the
   type and every parameter) **(proposed**, step 29); a restart builds its sets
   on the case's layout, a restart on another layout is refused by the recipe,
   and `check_layout` refuses a forest that is not its own. *Built* (step 29):
@@ -7907,7 +7909,7 @@ step): `cell_profile`, `field_diagnostics`, `field_drift`, `ohm_map`,
   `agree_refusal`, `isroot`, `gather_cells`, on TreeAMR's public
   communicator verbs;
 - `src/checkpoint.jl`: `save_run`, `load_run`, `restore_run!`,
-  `checkpoint_recipe`, `check_recipe`, on TreeIOHDF5; `evolve!`'s
+  `checkpoint_recipe`, `check_recipe`, on TreeAMR's checkpoints; `evolve!`'s
   `checkpoint`, `checkpoint_every` and `restart` in `src/driver.jl`;
 - `bin/mpi.jl`: the scripts' `mpi=true` (`withcomm`, `withrun`,
   `select_device!`).

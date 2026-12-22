@@ -16,7 +16,7 @@
 # `t ρ_c ‖ℋ‖₂in ‖ℳ‖₂in ‖ℋ‖₂out ‖ℳ‖₂out injected_D steps ΔM resets injected_τ` per chunk:
 # the injections, the reset's writes and `steps` since `t = 0`, `ΔM` the rest mass's change),
 # `checkpoint` (a file, or a directory holding it as `state.h5`, as SimLaunch's restarts
-# give one, saved every `every` chunks, default 20, and resumed from if it exists; TreeIOHDF5's
+# give one, saved every `every` chunks, default 20, and resumed from if it exists; TreeAMR's
 # checkpoint through `MHD.save_run` with TreeGH's set beside the matter's, readable at any
 # rank count), `mpi` (`false`; `true` over `MPI.COMM_WORLD` under `mpiexec`, rank 0
 # writing; `bin/mpi.jl`, "Running distributed" in `CODE.md`), and *(added in step 13)* `table` (`dd2`, `sfho`: the star on that table in cold
