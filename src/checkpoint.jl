@@ -1,6 +1,6 @@
 # Checkpoints ("Running distributed", "Checkpoints" in `CODE.md`).
 #
-# Everything about the *file* is upstream: TreeIOHDF5's `save_checkpoint` writes the forest,
+# Everything about the *file* is upstream: TreeAMR's `save_checkpoint` writes the forest,
 # the evolved field sets and an application's plain data, atomically, one part file per I/O
 # group over MPI ranks, and its `load_checkpoint` reads them back at any rank count, or
 # serially, distributed over the reader's communicator. TreeHydro's `src/checkpoint.jl` is
@@ -34,7 +34,7 @@ const CHECKPOINT_TAU = "Tau"
 """
     checkpoint_sets(p::MHDProblem, u) -> Tuple of Pairs
 
-The five evolved sets of `p` with their segments of the state vector `u`, as TreeIOHDF5's
+The five evolved sets of `p` with their segments of the state vector `u`, as TreeAMR's
 `save_checkpoint` takes them: `"U"`, `"A1"`, `"A2"`, `"A3"`, `"Phi"`; with neutrinos also
 `"Nu"`, `Nν`'s segment, and `"Tau"`, the optical depth's set (unless `optical_depth =
 false`). A script that
@@ -53,23 +53,23 @@ neutrino_checkpoint_sets(s, p, u) =
     save_run(path, p::MHDProblem, u; run, recipe, extra = (), io = :node, sync = true) -> path
 
 Write the state `u` of the problem `p` — its five evolved sets, over the forest they live
-on — to the checkpoint `path` with TreeIOHDF5's `save_checkpoint`, with `run` (the caller's
+on — to the checkpoint `path` with TreeAMR's `save_checkpoint`, with `run` (the caller's
 run state) and `recipe` (its parameters, [`checkpoint_recipe`](@ref)) as plain data
-(TreeIOHDF5's `write_plain`: numbers, strings, symbols, tuples, named tuples, dicts and
+(TreeAMR's `write_plain`: numbers, strings, symbols, tuples, named tuples, dicts and
 arrays of numbers). `extra` are further `name => (set, state)` pairs over the same forest.
 Atomic: a failed write leaves the previous checkpoint at `path`.
 
 Over MPI ranks it is collective, with the same `path`, `run` and `recipe` on every rank
-(refused on every rank otherwise); `io` is TreeIOHDF5's number of I/O groups (`:node`, one
+(refused on every rank otherwise); `io` is TreeAMR's number of I/O groups (`:node`, one
 part file per node; `:all`; or a count).
 """
 function save_run(path::AbstractString, p::MHDProblem, u; run, recipe, extra=(), io=:node,
                   sync::Bool=true)
     forest = first(p.sets).forest
-    return TreeIOHDF5.save_checkpoint(path, forest;
-                                      fieldsets=(checkpoint_sets(p, u)..., extra...),
-                                      application=CHECKPOINT_APPLICATION => CHECKPOINT_VERSION,
-                                      data=(; recipe, run), io, sync)
+    return TreeAMR.save_checkpoint(path, forest;
+                                   fieldsets=(checkpoint_sets(p, u)..., extra...),
+                                   application=CHECKPOINT_APPLICATION => CHECKPOINT_VERSION,
+                                   data=(; recipe, run), io, sync)
 end
 
 """
@@ -79,7 +79,7 @@ Read a checkpoint [`save_run`](@ref) wrote: the forest, distributed over `comm` 
 `Forest` takes; collective then, and a checkpoint written at any rank count loads at any
 other, or serially), every set's state vector by name on `backend` (`states`, a `Dict`),
 and the `recipe` and `run` it was written with. A file of another application or format
-version is refused with the reason. `types` names element types TreeIOHDF5 cannot name on
+version is refused with the reason. `types` names element types TreeAMR cannot name on
 its own (a MultiFloats type).
 
 A restart builds its field sets on the returned forest ([`mhd_fields`](@ref)), checks the
@@ -87,7 +87,7 @@ recipe ([`check_recipe`](@ref)) and copies the states in ([`restore_run!`](@ref)
 `P`, `W` and the scratch sets are rebuilt from the state by the first fill.
 """
 function load_run(path::AbstractString; backend=CPU(), comm=nothing, types=())
-    ck = TreeIOHDF5.load_checkpoint(path; backend, comm, types)
+    ck = TreeAMR.load_checkpoint(path; backend, comm, types)
     name, version = ck.application
     written = "It was written by TreeAMR " *
               "$(something(ck.provenance.treeamr_version, "(unknown version)")) on " *
@@ -97,7 +97,7 @@ function load_run(path::AbstractString; backend=CPU(), comm=nothing, types=())
         "$CHECKPOINT_APPLICATION: its run state is that application's. $written"))
     version == CHECKPOINT_VERSION || throw(ArgumentError(
         "$(repr(path)) stores TreeGRRMHD's run state in format version $version, and this " *
-        "version reads version $CHECKPOINT_VERSION only; TreeIOHDF5's " *
+        "version reads version $CHECKPOINT_VERSION only; TreeAMR's " *
         "`checkpoint_environment(path, dir)` writes the environment that wrote it. $written"))
     (ck.data isa NamedTuple && haskey(ck.data, :recipe) && haskey(ck.data, :run) &&
      all(n -> haskey(ck.fieldsets, n), CHECKPOINT_SETS)) || throw(ArgumentError(
