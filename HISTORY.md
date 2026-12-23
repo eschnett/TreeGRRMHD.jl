@@ -10005,8 +10005,11 @@ cache empty, since the keys had changed, and passed:
 | 51162316181 | 8m00, suite 290 s (EPYC 9V45) | 12m35, 491 s (EPYC 7763) | 6m42, 208 s (EPYC 9V45) |
 | 51191505872 | 10m11, 379 s (Xeon 8573C) | 9m22, 355 s (Xeon 8573C) | 8m34, 269 s (Xeon 8573C) |
 
-150–219 s of each job went into precompiling 103 packages. No run has yet found both caches.
-Pull request 42, still on the old workflow, restored `main`'s Julia cache and precompiled for
+150–219 s of each job went into precompiling 103 packages. The first run to find both caches
+on `main` was pull request 42's after `main` was merged into it (c96fd85, run 51195173005):
+6m18 and 6m39 for the shares (the suite 332 and 350 s, both on an EPYC 9V74) and 4m03 for the
+spawning files (200 s, a Xeon 6975P-C), on caches a Xeon 8573C had saved. Before that merge,
+on the old workflow, it had restored `main`'s Julia cache and precompiled for
 138–209 s all the same (run 51180862537): LLVM.jl had gone from 10.12 to 10.13, and with it
 GPUCompiler, KernelAbstractions, TreeAMR and what loads them, 19 packages, were built again.
 The gate on e8e67d1 passed and was posted as the status `gate`: on a Trillium node (job

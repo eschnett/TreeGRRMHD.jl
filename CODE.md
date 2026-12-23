@@ -7542,6 +7542,7 @@ e8e67d1; the laptop's and the clean checkout's 2026-12-17, on TreeAMR 0.4.1):
 | gate, GPU | `jobs/gate-gpu.toml`, one H200 (Symmetry job 647647) | `Float64` 444 s, `Float32` 431 s |
 | quick, as GitHub runs it | `--plain --shard=k/2`, three processes, bounds-checked, on a Symmetry node (AMD EPYC 7532) | the shares 347 and 340 s with PoCL's cache warm, 440 and 402 s cold |
 | quick, GitHub | three jobs with every cache empty (runs 51162316181 and 51191505872: EPYC 9V45 and 7763, Xeon 8573C) | 8m00–10m11, 9m22–12m35 and 6m42–8m34 a job; the suite 290–379, 355–491 and 208–269 s |
+| quick, GitHub, warm | the same jobs with both caches restored (run 51195173005: EPYC 9V74 twice, Xeon 6975P-C) | 6m18, 6m39 and 4m03 a job; the suite 332, 350 and 200 s |
 
 **GitHub's caches.** A cold quick job has two things to compile: the packages (three to
 four minutes) and the CPU kernels (PoCL's, another minute or so a share). Both come from caches
@@ -7559,9 +7560,9 @@ another pull request's. Three rules in `CI.yml` keep them usable:
   commit kept a second scheduled run of one commit from saving what it had compiled after
   a dependency changed.
 
-On GitHub a quick job with every cache empty has taken 7 to 13 minutes. With both caches
-restored it should take seven or eight, which no run has measured yet. That holds until a
-package low in the tree has a release: LLVM.jl's alone made a pull request with a restored
+On GitHub a quick job with every cache empty has taken 7 to 13 minutes, and with both caches
+restored from `main` 4 to 7. The Julia cache serves until a package low in the tree has a
+release: LLVM.jl's alone made a pull request with a restored
 Julia cache precompile for 138–209 s, nearly what an empty one costs. For measurements
 elsewhere, a Symmetry node with an AMD EPYC 7532 takes as long as GitHub's EPYC 9V74
 runners; its slowest, the Xeon 8370C and the EPYC 7763, take about a quarter longer
