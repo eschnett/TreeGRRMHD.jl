@@ -8102,6 +8102,42 @@ glue", "The scheme on a mapped patch" and "The outer boundary"; what the step fo
   4260 bytes by value where Metal.jl takes 4096 (its fields' tables; not this step's, and
   outside the quick tier the local run asks of Metal).
 
+**2026-12-23, step 31: rung P7's studies.** Study `s31-p7`, submitted on 2026-12-22 from the
+tree committed as 5c1d4d8, Erik choosing all ten runs; Symmetry, 64 threads a run. The
+results are in `CODE.md`, "Every patch: the ladder", P7.
+
+| run | job | node | steps | s a step | elapsed |
+|---|---|---|---|---|---|
+| ball, `h = 0.375` | 647811 | cn107 | 5190 | 2.83 | 4h16 |
+| ball, `h = 0.5` | 647813 | cn102 | 3900 | 1.54 | 1h44 |
+| ball, `h = 0.75` | 647818 | cn086 | 2610 | 0.91 | 0h53 |
+| `L = 96` brick, `h = 0.375` | 647820 | cn099 | 5190 | 1.76 | 2h41 |
+| `L = 96` brick, `h = 0.5` | 647821 | cn109 | 3900 | 1.15 | 1h18 |
+| `L = 96` brick, `h = 0.75` | 647822 | cn084 | 2610 | 0.79 | 0h45 |
+| `L = 24` brick, `h = 0.375` | 647824 | cn088 | 1730 | 1.16 | 0h37 |
+| `L = 24` brick, `h = 0.5` | 647826 | cn085 | 1300 | 0.73 | 0h19 |
+| `L = 24` brick, `h = 0.75` | 647827 | cn083 | 870 | 0.49 | 0h17 |
+| ball, coupled, `h = 0.5` | 647828 | cn095 | 1300 | 3.53 | 1h23 |
+
+- **The acceptance against the brick's faces, changed by Erik** (2026-12-23). As proposed, the
+  sphere's luminosities averaged over 200–300 M were to be the `L = 96` brick's faces' to 4%,
+  the difference falling with `h`, at equal times; that is missed, ν_e 5–10% off and not
+  falling, the energies of ν̄_e and ν_x 4.2% and 5.1% off at `h = 0.75`. It compared two
+  boundaries at different distances at the same time, and a cube's faces are not even at one
+  distance. Erik took the comparison with the light's travel time in its place, which holds.
+  Each
+  boundary against the brick's shell at `r = 16`, delayed by the light's coordinate travel time
+  to it (for the faces the mean over the directions, 86 to 156 M), leaves the ball's sphere
+  within 0.5% and the brick's faces within 2.3, 1.7 and 0.7%, nearly all of them below it.
+- **The brick's shell at `r = 80`** agrees with its shell at `r = 16`, delayed, to 0.4%, as the
+  ball's does to 0.8%: what is lost on the brick is lost between 80 and its faces.
+- **The ball on an H200** (job 649315, cn113): `p7-cost-gpu.toml` again, from a trial merge
+  of this step with `main` (0587272), which uploads a star's tables with its case (`case_on`).
+  65 steps to 5 M, 0.344 s a step after the first M, 5.2 times the 64 threads' 1.778 s; the
+  series is the host's (job 647737) in every digit written but for the numbers below
+  `10⁻¹⁰⁰`. By 5 M the front has only begun to cross `r = 16`, so it is the neutrino totals and
+  the central temperature that this compares.
+
 ## Validation ladder
 
 **2026-10-14, step 5 — The staggered scheme in 1D: smooth problems (rung 1a).**

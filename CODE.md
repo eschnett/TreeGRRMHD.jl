@@ -6049,7 +6049,7 @@ groups in step 28), rung P4, a kinked glue in 2D on the five-patch disk
 (step 28), rung P5, the balls: a blast and two stars on the seven-patch
 ball, a refined cube, over ranks, from a checkpoint and on a device (step 29),
 and rung P6, the coupled star on TreeGH's thirteen-patch ball (step 30); of rung P7 the
-neutrinos on a ball are built and its studies are not run (step 31).
+neutrinos on a ball are built and studied, on the CPU and on a device (step 31).
 
 ### On a forest of patches
 
@@ -7303,8 +7303,8 @@ an **(open)** above.
     risks](#known-risks)).
 - **P7, the tabulated star with neutrinos** on a ball, distributed and on a
   device, the luminosity through a sphere against the brick's faces.
-  *Built at the suite's size* (step 31, `test/neutrino_ball_tests.jl`; gray rates in
-  flat space on seven-patch balls), the studies not run: the optical depth of a sphere
+  *(Done, step 31.)* At the suite's size
+  (`test/neutrino_ball_tests.jl`; gray rates in flat space on seven-patch balls): the optical depth of a sphere
   whose surface lies in the shells, beside a glue or on the cube's faces converges within
   −0.32 … +0.13 `κh` of `κ (R − r)`; in a right-hand side with feedback lepton number and
   energy cancel the outflow through the sphere to `2·10⁻¹⁶`; the uniform medium's
@@ -7316,6 +7316,40 @@ an **(open)** above.
   an affine atlas gives the brick's bits; over one, two and three ranks and from the
   three-rank checkpoint a blast with neutrinos is the serial run bit for bit; DD2's star
   without neutrinos on a ball is the brick's.
+
+  The studies (`jobs/p7-studies.toml`, `p7-coupled.toml`): rung 8g's hot DD2 star on its
+  Cowling metric, on rung P6's ball and on the `L = 96` brick to 300 M, and on 8g's `L = 24`
+  brick to 100 M, at `h = 0.75, 0.5, 0.375`.
+  - **Inside the cube** the luminosities and mean energies through `|r − 16| < 4` are 8g's
+    brick's to `1.6·10⁻⁶` over 40–100 M at every `h`.
+  - **Through the ball's sphere** at `r = 96` leaves what crossed `r = 16` earlier by the
+    light's travel, `Δr + 2M ln((96 − 2M)/(16 − 2M)) = 86 M` (`M = 1.5`): the means over
+    200–300 M agree to 0.5% for every species, number and energy, at every `h`.
+  - **Against the `L = 96` brick's faces**, each boundary compared with the brick's inner
+    shell delayed by the light's travel time to it, direction by direction, with nothing
+    fitted, the two luminosities agree within 2.0%, 1.8% and 0.7% by `h`, the acceptance's 4%
+    with the difference falling. The faces lie 96 to 166 from the star, so what leaves them at
+    one time left the star over 70 M, while its luminosities change; the same means at equal
+    times are further apart, the ball's sphere over the brick's faces:
+
+    | `h` | `L_N`, `L_𝓔` ν_e | ν̄_e | ν_x | with the travel times, at most |
+    |---|---|---|---|---|
+    | 0.75 | +6.8%, +7.8% | +3.3%, +4.2% | +3.7%, +5.1% | 2.0% |
+    | 0.5 | +9.0%, +9.6% | −0.5%, +0.8% | +2.0%, +3.1% | 1.8% |
+    | 0.375 | +5.3%, +5.0% | −1.1%, −0.1% | +2.0%, +3.3% | 0.7% |
+
+    The mean energies agree to 1.3% without the travel times.
+  - **Lepton number** net of the reset is the outflow through the boundary integrated in
+    time, to `5·10⁻⁴` of it or better in all nine runs.
+  - **Over ranks**, the ball at `h = 0.5` as 1, 4 and 8 ranks writes the threaded run's series
+    digit for digit to 3 M.
+  - **On one H200** the ball at `h = 0.5` writes the host's series to 5 M in every digit
+    (seven; the numbers below `10⁻¹⁰⁰` ahead of the front aside), at 0.34 s a step against 1.78 s
+    on 64 threads (EPYC 7532).
+  - **Coupled to TreeGH** on the ball, `h = 0.5`, PPM, to 100 M: rest mass net of the reset to
+    `4·10⁻¹⁵`, lepton number to `2·10⁻¹⁵` until the front reaches the sphere at about 95 M,
+    `ρ_c` −0.27% (8g's coupled brick −0.31%), `Σ𝓔` 6.5e−6 against the Cowling ball's 9.4e−6
+    under MC, whose star heats more.
 - **Then** the moving star and the binary, and the reduced balls
   ([Every patch: symmetric balls](#every-patch-symmetric-balls)).
 

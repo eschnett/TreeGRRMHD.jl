@@ -686,8 +686,9 @@ Accept (rung P7, the studies), each tolerance **(proposed)**:
 - **Through the sphere**: `neutrino_outflow` on the ball is the inner shell's luminosity,
   lagged by the light's travel, to 4% (8g's own agreement of shell and budget).
 - **Against the brick's faces**: averaged over 200–300 M, the sphere's number and energy
-  luminosities and mean energies are the `L = 96` brick's faces' to 4%, and the difference
-  falls with `h`.
+  luminosities and mean energies are the `L = 96` brick's faces' to 4%, each boundary
+  against the inner shell delayed by the light's travel time to it (Erik, 2026-12-23), and
+  the difference falls with `h`.
 - **Lepton number** net of the reset is the outflow integrated in time, to 4%.
 - **Distributed and on a device**: the `h = 0.5` ball run over ranks is the threaded one
   bit for bit, and on the H200 its luminosities are the host's to `sqrt(eps)`.
@@ -711,17 +712,19 @@ Then: `CODE.md`'s rung P7 *(Done)* with the numbers, "Neutrinos" and "The outer 
 stating what runs on a layout and the floor, "Code layout" and "Tests"; the studies in
 `HISTORY.md`; and this step's state here.
 
-*State (2026-12-22, branch `claude/step-31-neutrino-ball`):* built at the suite's size;
-the cost is measured (`jobs/p7-cost*.toml`), and the studies (`jobs/p7-studies.toml`,
-`p7-coupled.toml`; study `s31-p7`) are submitted, not finished. **The H200 run is blocked** until a
-star's tables are uploaded with its case (`claude/star-tables-on-devices`). The baseline
+*State (2026-12-23, branch `claude/step-31-neutrino-ball`):* built at the suite's size;
+the studies ran on 2026-12-22 and 23 and are in `CODE.md`'s ladder. They meet the acceptance,
+the sphere compared with the brick's faces with the light's travel time (Erik, 2026-12-23;
+2.0, 1.8 and 0.7%; at equal times 5–10% for ν_e, over the 4%). On an H200 the ball is the
+host's run in the digits written. The baseline
 coupled suite passed (181 of 181 three ways, job 647318), and the brick is `main`'s bit for
 bit. The acceptance's items for the suite pass on Symmetry (job 647369), the 1.1 times the
 brick's error on a ball whose shells are as fine as its cube. As built beyond the list: DD2's
 star on a ball needed no change; the pulse and the affine atlas run in 3D only, a testset's
 time being its kernels' compilation. `CODE.md` has the measurements, `HISTORY.md` the record.
 The local run and the coupled suite three ways pass; on Metal at `Float32` a ball with
-neutrinos is the host's run. Not run yet: the gate, a DD2 star on the ball on an H200.
+neutrinos is the host's run. Not done yet: the merge with
+`main`, the gate, and the device tests' full tier on an H200 with the ball's DD2 star.
 
 ## Step 32 — Review pass
 
