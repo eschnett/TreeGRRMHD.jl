@@ -4,6 +4,7 @@
 # scheme on the star, on `[−12, 12]³` with three roots and no boxes, so `h = 1` at `N = 8`
 # (the studies' box is `bin/magnetized_tov_study.jl`'s).
 
+using KernelAbstractions: Backend, CPU
 using StaticArrays: SVector
 
 const MT = TreeGRRMHD
@@ -142,6 +143,46 @@ end
                    MT.field_curl(f, m, x); rtol=1e-8)
     @test isbits(c.fields.w)
     @test_throws ArgumentError magnetized_tov_case(; σ₀=1, μ_max=10, field=:quadrupole)
+end
+
+# A stand-in for a device: its arrays are a pointer and a length, `isbits` as a kernel's are.
+struct MTDevice <: Backend end
+struct MTTable{T} <: AbstractVector{T}
+    ptr::Ptr{T}
+    n::Int
+end
+Base.size(a::MTTable) = (a.n,)
+Base.getindex(a::MTTable, i::Int) = (checkbounds(a, i); unsafe_load(a.ptr, i))
+const MT_UPLOADED = Any[]                            # what the pointers point at
+function MT.Adapt.adapt_storage(::MTDevice, a::Vector)
+    push!(MT_UPLOADED, a)
+    return MTTable(pointer(a), length(a))
+end
+
+@testset "A star's tables reach a device as arrays, outside every kernel argument" begin
+    # Guards `case_on` and the stars' `Adapt` rules: with its 129-knot tables by value the
+    # star's callbacks are over the 4096 bytes Metal allows an argument, and every run of a
+    # star there is refused at its initial data. The quick tier's device run is the
+    # wave's, which holds no table, so nothing before the full tier would show it.
+    for case in (tov_case(Float32; L=12, roots=3),
+                 magnetized_tov_case(Float32; σ₀=1e6, μ_max=10, L=12, roots=3),
+                 magnetized_tov_case(Float32; σ₀=1e6, μ_max=10, L=12, roots=3,
+                                     field=:confined))
+        @test sizeof(case.fields) > 4096             # what the upload is for
+        dev = MT.case_on(MTDevice(), case)
+        hooks = MT.case_boundary(dev)
+        W = MT.primitive_boundary(hooks[1]; kinked=true, potential=dev.potential)
+        for arg in (dev.fields, dev.potential,
+                    map(h -> MT.DirichletAt(h, 0.0f0), (hooks..., W))...)
+            @test isbits(arg) && sizeof(arg) < 1024
+            @test MT.Adapt.adapt(MTDevice(), arg) === arg    # the rules drop nothing
+        end
+        for x in (SVector(3.0f0, -2.0f0, 1.0f0), SVector(9.0f0, 4.0f0, -5.0f0))
+            @test dev.fields(x, 0.0f0) === case.fields(x, 0.0f0)
+            @test dev.potential(x, 0.0f0) === case.potential(x, 0.0f0)
+        end
+    end
+    @test MT.case_on(CPU(), MT_CASE) === MT_CASE
 end
 
 @testset "The squared density profile is the literature's, and power 1 is unchanged" begin

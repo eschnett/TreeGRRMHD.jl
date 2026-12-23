@@ -32,21 +32,27 @@
 # rest.
 
 """
-    TOVStar{T,NK}
+    TOVStar{T,M}
 
-The data of the Cowling TOV case, `isbits`: the star's [`TOVMetric`](@ref),
+The data of the Cowling TOV case, `isbits` as built: the star's [`TOVMetric`](@ref),
 the provider that serves it to the scheme, the star's entropy `s`, the
 electron fraction `Yₑ`, the atmosphere's density `ρ_atm`, and `δv`, the Chebyshev
 coefficients in `2r̄²/R̄² − 1` of the initial velocity's `vⁱ/xⁱ` inside the star
-([`tov_mode_velocity`](@ref)). See `src/cases/tov.jl`.
+([`tov_mode_velocity`](@ref)). On a device the metric's tables are arrays there
+([`case_on`](@ref)), one copy for the metric and the provider. See `src/cases/tov.jl`.
 """
-struct TOVStar{T,NK}
-    metric::StaticTOVMetric{T,NK,Polytrope{T}}
-    provider::Analytic{StaticTOVMetric{T,NK,Polytrope{T}}}
+struct TOVStar{T,M<:TOVMetric{T}}
+    metric::M
+    provider::Analytic{M}
     s::T
     Yₑ::T
     ρ_atm::T
     δv::SVector{TOV_NCHEB,T}
+end
+
+function Adapt.adapt_structure(to, w::TOVStar)
+    m = Adapt.adapt(to, w.metric)
+    return TOVStar(m, Analytic(m), w.s, w.Yₑ, w.ρ_atm, w.δv)
 end
 
 @inline function wave_fields(w::TOVStar, x::SVector{3,T}, t::T) where {T}

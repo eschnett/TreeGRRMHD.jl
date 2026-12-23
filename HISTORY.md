@@ -6888,6 +6888,31 @@ companion package TreeIOHDF5 as TreeAMR's own exports, in its HDF5 extension. So
 `TreeAMR.save_checkpoint` and `TreeAMR.load_checkpoint`. The files and their names did not
 change.
 
+**2026-12-22, the stars' tables on Metal.** Found while step 31 was built: the device tests'
+full tier on Metal refused the magnetized star ("Kernel arguments passed by value are limited
+to 4096 bytes, got one of 4260 bytes"; Metal.jl 1.13.0, Julia 1.13.5). The upload of the
+metric's tables (`provider_on`, 2026-11-26) had left them by value inside the case's `fields`
+and `potential`, because the hooks run on the boundary and the initial data once; Metal.jl
+1.11.1, on which the stars had passed, handed Metal an argument of any size, and 1.13
+checks. On `main` (79f62a2) the Cowling star (4236 bytes) and the DD2 star (7276) were refused
+as well. The quick tier's device run is the wave's, so nothing
+before the full tier showed it. `case_on` now uploads them (`CODE.md`, "Devices"), and a quick
+testset with a stand-in device holds the stars' arguments under the limit. Storing the metric
+once instead of twice in each star would have been enough for the polytrope's stars (about
+2.1 KB) but not for DD2's (5.2 KB), and every GPU thread would still have copied the tables,
+so it was not taken; `StaticTOVMetric`, the alias for the tables by value, came out. On the
+CPU, against `main`: `bin/bitwise_compare.jl`'s four cases equal to the bit, and so were the
+initial state, one right-hand side and seven steps of the magnetized star with the dipole and
+with the confined field, the perturbed Cowling star and the DD2 star (`N = 8`, three roots,
+one level), with the same allocations a right-hand side, and an adaptive rotor and an
+adaptive magnetized star. The device tests' full tier on Metal (Apple M3 Pro, one thread,
+1672 s): 234 passed, the magnetized and the DD2 star among them with both recoveries, their
+central densities the host's to 1.2·10⁻⁷ and the resets within 64 of 1.9·10⁶; the cube against
+the brick skipped, as Metal has no `Float64`; and the hot DD2 star with neutrinos refused with
+both recoveries, on `main` as here, for another reason: `M0Leakage`'s composition is a
+`Float64` table whatever the run's type (`placed`, `src/neutrinos/m0.jl`), which Metal cannot
+hold. The quick tier passed on the laptop in 458 s (16746, 5694, 15764 and 51 passed).
+
 ## Multi-patch domains
 
 **2026-12-01, the matter in the cube only (Erik).** On TreeGH's thirteen-patch ball this

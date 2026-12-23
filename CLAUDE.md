@@ -294,8 +294,9 @@ The sharp edges, each explained in `CODE.md`, "Sharp edges":
   `two_levels`; test flag words with `& … != 0`; an EOS wrapper forwards
   every interface method, the optional ones too; a case's entropy stays
   inside `srange`, or the recovery clamps it.
-- A table reaches a device through `eos_on`; a struct that carries it into a
-  kernel needs an `Adapt` rule; a kernel's arguments stay under 32 KiB.
+- A table reaches a device through `eos_on`, a case's through `case_on`; a struct that
+  carries it into a kernel needs an `Adapt` rule; a kernel's arguments stay under 32 KiB
+  together and 4096 bytes each.
 - A new recovery site computes `B`, `E` and the undensitized variables as
   `· inv(√γ)`, and a test that steps an integrator itself wraps the
   stepping in `with_step_cache` to use the step cache.

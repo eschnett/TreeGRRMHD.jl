@@ -51,9 +51,9 @@ copy whose coefficient arrays live on the device, through EntropyEOS's `Adapt` r
 and `GeometricEOS`'s. A kernel's own adaptor would turn a device-resident table into an
 `isbits` view, but it cannot upload a host array: without this a table reaches a device
 kernel as host `Array`s and the launch is refused ("passing non-bitstype argument").
-Called where an EOS enters the kernels: [`MHDProblem`](@ref), the case's initial data and
-Dirichlet hooks, and the interior. On a device a call copies the table, so a problem
-uploads it once and its kernels read `p.eos`. See "Devices" in `CODE.md`.
+Called where an EOS enters the kernels: [`MHDProblem`](@ref), and [`case_on`](@ref) for the
+case's initial data, Dirichlet hooks and interior. On a device a call copies the table, so
+a problem uploads it once and its kernels read `p.eos`. See "Devices" in `CODE.md`.
 """
 eos_on(backend::Backend, eos) = Adapt.adapt(backend, eos)
 
