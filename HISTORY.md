@@ -9995,4 +9995,20 @@ Metal was not run.
 
 The first share's groups 1 and 2 took 322 and 414 s cold there, 318 and 396 s on GitHub's
 EPYC 9V74 (run 51097093104) and 405 and 495 s on its Xeon 8370C (run 51109810212), from
-which `CODE.md`'s estimate of a job's time on GitHub is made.
+which a cold job was estimated at 11 minutes, 13 on the slowest runner.
+
+The first runs on GitHub, pull request 41 and the push that merged it (edbe070), found every
+cache empty, since the keys had changed, and passed:
+
+| Run | plain 1 of 2 | plain 2 of 2 | subprocesses |
+|---|---|---|---|
+| 51162316181 | 8m00, suite 290 s (EPYC 9V45) | 12m35, 491 s (EPYC 7763) | 6m42, 208 s (EPYC 9V45) |
+| 51191505872 | 10m11, 379 s (Xeon 8573C) | 9m22, 355 s (Xeon 8573C) | 8m34, 269 s (Xeon 8573C) |
+
+150–219 s of each job went into precompiling 103 packages. No run has yet found both caches.
+Pull request 42, still on the old workflow, restored `main`'s Julia cache and precompiled for
+138–209 s all the same (run 51180862537): LLVM.jl had gone from 10.12 to 10.13, and with it
+GPUCompiler, KernelAbstractions, TreeAMR and what loads them, 19 packages, were built again.
+The gate on e8e67d1 passed and was posted as the status `gate`: on a Trillium node (job
+3186771) bounds-checked 476 s, four threads 262 s, MPI 315 s; on one H200 (Symmetry job
+647647) `Float64` 444 s and `Float32` 431 s.
