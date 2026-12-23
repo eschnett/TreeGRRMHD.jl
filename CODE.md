@@ -7785,7 +7785,7 @@ suite"](HISTORY.md#the-test-suite). The coupled suite shares two helpers,
   composition table, the initial data's validity, and the star at `h = 1`
   to 4 M (the drift, rest mass and `D Yₑ` net of the reset, the entropy
   floors), and the same star on the seven-patch ball to 2 M against the brick's
-  (step 31). Every testset reads DD2 and is gated by `test/helpers/tables.jl`
+  (step 31; the full tier, for its kernels' compilation). Every testset reads DD2 and is gated by `test/helpers/tables.jl`
   (`@dd2_gated`): where `ENTROPYEOS_TABLE_DIR` does not hold the table, as
   on GitHub, it is one skipped test, named at the end of the run. The gate's
   and full run's specs set the variable.

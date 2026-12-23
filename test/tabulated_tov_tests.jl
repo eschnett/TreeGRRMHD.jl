@@ -156,7 +156,7 @@ end
     @test floors == 0
 end
 
-@dd2_gated @testset "DD2's star in the cube is the brick's, its atmosphere at rest in the shells" begin
+function tab_ball_star()
     # Guards a table on a ball (step 31, rung P7): the recovery, the reset and the pass beyond
     # a kinked glue, whose floor reads the table's entropy window, on curved patches. The
     # suite's DD2 star at `h = 1`, MC, to `t = 2M`: measured `ρ_c` −0.6896524% against the
@@ -177,4 +177,17 @@ end
     @test abs(net(BL.U_D, :injected_D)) < 1e-14 && abs(net(BL.U_DYE, :injected_DYₑ)) < 1e-14
     @test sum(c -> c.tally.s_floors, r.chunks) == 0
     @test bl_speeds(r.p, r.u).shells == 0
+    return nothing
+end
+
+# The full tier's: compiling the table's kernels on curved patches took 10m49 of a node's
+# four threads with a cold cache, and under forced bounds checks more than the gate's twenty
+# minutes (step 31). The gate's own table is on the brick; the coupled suite runs a DD2 star
+# with neutrinos on a ball.
+if tier_runs(:full)
+    @dd2_gated @testset "DD2's star in the cube is the brick's, its atmosphere at rest in the shells" begin
+        tab_ball_star()
+    end
+else
+    @tier :full @testset "DD2's star in the cube is the brick's, its atmosphere at rest in the shells" begin end
 end

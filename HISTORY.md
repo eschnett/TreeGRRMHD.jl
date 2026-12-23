@@ -8127,6 +8127,11 @@ glue", "The scheme on a mapped patch" and "The outer boundary"; what the step fo
   sphere takes 33.5 KiB of arguments against CUDA's 32, the star's tables by value in the
   hook's fields, potential and metric, and the hook carries the potential too on a layout
   with a kinked glue. The tables have to be uploaded with the case.
+- **The first gate was cut off** (389539d, Trillium job 3196409, 2026-12-23): the bounds-checked
+  run reached the job's twenty minutes with one file of 42 left, `tabulated_tov_tests`, whose
+  new testset, DD2's star on the seven-patch ball, compiles a table's kernels on curved
+  patches. It moved to the full tier. The others passed: four threads 512 s (that file 477 s of
+  it), MPI 377 s, an H200 (job 649352) `Float64` 384 s and `Float32` 370 s.
 - **The local run**: the quick tier in 492 s (three groups 257, 341 and 277 s, the files that
   spawn 147 s; `neutrino_ball_tests` 65 s of it). On Metal at `Float32` the device tests' full
   tier, without a table: the blast with neutrinos on the seven-patch ball is the host's run
