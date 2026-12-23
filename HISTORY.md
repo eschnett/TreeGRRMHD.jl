@@ -8043,6 +8043,65 @@ the ladder", P6.
   long enough for the sphere to reach the hole; its solved binaries' `ℋ` does not converge in
   the cells beside the boundary, and its runs are judged by radial bands.
 
+**2026-12-22, step 31: the neutrinos on a ball (rung P7), at the suite's size.** On
+`claude/step-31-neutrino-ball`, from `main` (dd2de26). The design is `CODE.md`'s "Across a
+glue", "The scheme on a mapped patch" and "The outer boundary"; what the step found:
+- **The baseline**: the coupled suite on `main` on Symmetry (job 647318), 181 of 181 at one
+  thread in 24m54, at four in 19m03, bounds-checked in 31m24. The gate had passed on 4c9f421,
+  whose tree `main`'s is.
+- **The optical depth ran away without a floor.** With `Nτ` interpolated across the glues at
+  width 2 and nothing else, none of three spheres with a surface beside a glue had converged
+  after 1500 sweeps, `τ` at −14 and −24 in two of them (`SevenPatchBall(1, 3, (2, 1))` and
+  `(2, 2)`): the ghosts that extrapolate hold a negative `κ`, and the sweep takes the
+  minimum. A medium that fills the ball converged without it, in the same sweeps as with it.
+  The floor at zero is AMR-18's workaround extended.
+- **The first ball compared was too coarse to compare.** On `SevenPatchBall(0.4, 1, (2, 1))`,
+  whose shells' radial cells are 1.5 times the cube's, M0's error across the glues was up to
+  1.38 times the brick's at the cube's `h`, over the acceptance's 1.1. The comparison is made
+  where the cells are equal, `SevenPatchBall(0.4, 1.2, (2, 2))`; the first ball stays in the
+  gate for the transport to the sphere, held to its measured errors.
+- **`neutrino_outflow`'s kernel was first a recursion over the dimensions**, which compiled in
+  2D and left a dynamic call in 3D; it is written out per dimension.
+- **A table on a ball**, never run before, needed nothing: DD2's star without neutrinos on
+  the stars' ball is the brick's to `4·10⁻⁸` in `ρ_c`.
+- **The brick bit for bit**: `bin/bitwise_compare.jl` on this tree against `main`, one
+  Symmetry node, four threads (job 647369): every array of its four cases equal to the bit,
+  the star with neutrinos among them (1341504 numbers).
+- **The files the step changes**, the same job, side by side on the node with a cold PoCL
+  cache: `neutrino_ball_tests` in the gate tier 50 passed in 627 s, in the full 62 in 870 s;
+  the optical depth, M0 and coupling files (gate) in 361 s; the star, annulus and
+  tensor-component files (gate) in 595 s; the MPI comparison (gate) 461 in 712 s; the device
+  tests' full tier with the CPU standing in 168 in 1906 s, the hot DD2 star on the
+  seven-patch ball 615 s of it. Nearly all of a new testset's time is the compilation of its
+  kernels, so the pulse and the affine atlas were cut to their 3D instances afterwards.
+- **The coupled suite with the step's changes** (job 647416): 186 of 186 at one thread in
+  37m43 and at four in 31m51, on a cold PoCL cache; DD2's hot star with neutrinos on the
+  suite's ball changes its rest mass by the reset's injection to `2.4·10⁻¹⁵` and its lepton
+  number to `1.1·10⁻¹⁵`. The bounds-checked run was cut off at the job's hour and,
+  run alone on the warm cache (job 647463), passed 186 of 186 in 44m07. DD2's star
+  without neutrinos on a ball took 10m49 of `tabulated_tov_tests` cold (job 647413).
+- **`bin/neutrino_star.jl` on a ball** ran there too: the hot star on `ThirteenPatchBall(16, 40,
+  60, (4, 2, 1))` at `h = 1` to 2 M, lepton number net of the reset to `3·10⁻¹⁶` of it.
+- **What a step costs** (jobs 647734, 647735, 647737; the hot DD2 star with neutrinos on its
+  Cowling metric, `h = 0.5`, 64 threads, EPYC 7532, after the first M): 1.78 s on the ball
+  (408 blocks), 1.23 s on the `L = 96` brick (232), 0.82 s on 8g's (120), 13 steps an M on
+  each. At 5 M the ball's and the bricks' luminosity through `r = 16`, neutrino totals and
+  central temperature agree in all seven digits written, but for the last one or two of the
+  luminosity's.
+- **Over ranks** (job 647738; one such node, the ball): 1.84 s a step as one rank of 64
+  threads, 1.57 as 4 of 16, 1.81 as 8 of 8; the recovery on the slowest rank takes 1.20 and
+  1.21 times the ranks' mean, what the split by leaf count loses without AMR-14's weights.
+- **No DD2 star runs on the ball on an H200 yet** (job 647741): the kernel of `W`'s hook at the
+  sphere takes 33.5 KiB of arguments against CUDA's 32, the star's tables by value in the
+  hook's fields, potential and metric, and the hook carries the potential too on a layout
+  with a kinked glue. The tables have to be uploaded with the case.
+- **The local run**: the quick tier in 492 s (three groups 257, 341 and 277 s, the files that
+  spawn 147 s; `neutrino_ball_tests` 65 s of it). On Metal at `Float32` the device tests' full
+  tier, without a table: the blast with neutrinos on the seven-patch ball is the host's run
+  with either recovery; the magnetized star is refused at its first kernel, an argument of
+  4260 bytes by value where Metal.jl takes 4096 (its fields' tables; not this step's, and
+  outside the quick tier the local run asks of Metal).
+
 ## Validation ladder
 
 **2026-10-14, step 5 — The staggered scheme in 1D: smooth problems (rung 1a).**

@@ -561,10 +561,167 @@ The bounds-checked run's 1092 s was a cold PoCL cache, the first gate since Tree
 
 ## Step 31 — The tabulated star with neutrinos on a ball (P7)
 
-`CODE.md`: "The outer boundary" (the neutrinos), "Neutrinos". GH-11 landed
-(TreeGH 0.1.4).
+`CODE.md`: "Neutrinos" (all of it), "The outer boundary" (the neutrinos), "Across a
+glue", "The scheme on a mapped patch", "Known risks" (M0's mean energy, the cold star's
+heating), "Validation ladder" 7 and 8g, rung P7. Waits: none (GH-11 landed in TreeGH
+0.1.4; AMR-18 has the workaround below). Branch `claude/step-31-neutrino-ball`, from
+`main`.
 
-Accept: rung P7 as `CODE.md` states it, distributed and on a device.
+What is brick-only in the code is the neutrinos' part: `M0Leakage` refuses every layout,
+`OpticalDepth` a non-affine patch. The matter, the checkpoints and the coupled script run
+on a ball already, but only with a polytrope or an ideal gas: no table has been run on
+one, so the step runs the star without neutrinos there first.
+
+**The star and the ball** **(proposed)**: rung 8g's hot DD2 star (`s = 1`, `ρ_c =
+9.4e−4`, MC, `ρ_min = 1e−10`, `r_core = 1`) on its Cowling metric, on rung P6's ball
+`ThirteenPatchBall(24, 64, 96, (4, 2, 1))`, whose cube with one box level is 8g's brick
+`[−24, 24]³`, at 8g's `h = 0.75, 0.5, 0.375` (`N = 8, 12, 16`; the ball takes the box at
+each, 408 blocks, checked). The hot star, since the cold one's luminosity is the mesh's
+heating.
+
+**The references** **(proposed)**: 8g's brick, run again (its runs predate TreeAMR 0.4),
+and the `L = 96` brick (four roots, three box levels), whose faces are what the rung
+compares the sphere with.
+
+**Measured while planning** (2026-12-22, a throwaway prototype of the changes below on
+the laptop, not committed; `GrayRates`, flat space, seven-patch balls):
+- **The optical depth needs a floor beyond a kinked glue.** With `Nτ` interpolated at
+  width 2 and nothing else, a surface near a glue leaves negative `κ` in the ghosts that
+  extrapolate (AMR-18), and the sweep's minimum carries them inward: none of three such
+  cases had converged after 1500 sweeps, `τ` at −14 and −24 in two of them. A medium that
+  fills the ball has no such ghost and converges. With the ghosts floored at zero every
+  case converges, in 8 to 50 sweeps, `τ` within −0.79 … +0.38 `κh` of `κ (R − r)` (`h`
+  the mesh's longest cell diagonal over `√3`), against the brick's −0.76 … +0.30.
+- **M0 through the glues is as accurate as on the brick.** 8c's uniform medium on
+  `SevenPatchBall(0.4, 1.2, (2, 2))` at `N = 8`, `t = 0.7`, inside `r ≤ 0.6`: L1 errors
+  1.16, 2.02 and 2.47·10⁻⁴ for the three species against the brick's 1.18, 2.12 and
+  2.67·10⁻⁴; `𝓔/N` the emitted energy to `4·10⁻¹⁵`, no negative `N`. One resolution
+  only: the rate is this step's to measure.
+
+Changes:
+- **First, the baseline**: the gate and the coupled suite three ways
+  (`jobs/coupled-suite.toml`) on `main`, green before anything changes.
+- **The table on a ball, without neutrinos**: DD2's star on its Cowling metric, before the
+  neutrinos' code is touched; what it finds is fixed first.
+- **`Nν` and `Nτ` on a layout.** Both built with `mhd_fields`' glue (`:interpolate` where
+  the layout has a kinked glue) and the matter's operators, whose glue order is 2 ("Across
+  a glue"); `m0_state` hands the layout to `OpticalDepth`. The two refusals go, and
+  `test/annulus_tests.jl`'s assertion of one turns into the claim. A forest periodic in any
+  direction stays refused.
+- **The floor beyond a kinked glue**, after `Nν`'s fill and after `Nτ`'s in each sweep:
+  `N`, `𝓔`, `τ` and `κ` at least zero in the ghosts `kinked_faces` marks. For `Nτ` it is
+  needed (above); for `Nν` it keeps the upwind flux positive where a front crosses a glue
+  **(proposed**, not measured). It is AMR-18's workaround extended, so AMR-18's request
+  lists it, with a downstream check that retires it, before the code has it.
+- **M0's fluxes**: the closure's velocity contracted with the face's covector,
+  `v^i n_a,i`, on each side; `Fν_d` per logical area, as `F_d`. `Fν`'s chart group is
+  unified across a glue already (step 28).
+- **M0's tendencies**: the flux difference over `V h`, as the matter's. The emission, the
+  absorption and the matter's share are pointwise and do not change.
+- **The sweep's distance**: between the two cells' mapped centres, a ghost's in the
+  block's own continuation, with the two cells' mean metric. `OpticalDepth` carries the
+  origins for it, through `rebuild` too.
+- **`neutrino_luminosity`** weighs each cell by `V` (today by `hᴰ` alone, right only on an
+  affine patch); `neutrino_totals` does already.
+- **`neutrino_outflow(p)`** (new) **(proposed)**: per species the number and the energy
+  leaving through the outer faces, the sum of `Fν_d` over them as the last right-hand side
+  left it, by `mesh_mapreduce`, on a brick, on a layout and on a device: the sphere's
+  luminosity on a ball, the faces' on a brick. The tests' own host sums become its check.
+- **`bin/neutrino_star.jl`**: `ball=Lc,Rm,R1,n,m,m′` as the coupled study's, `backend`
+  and `type` (`bin/backend.jl`), several shells (`r_L`, `width` lists), the outflow in the
+  series; its profiles and central temperature take positions through the provider and copy
+  from a device.
+- Every kernel branches on `brick_block` and keeps the brick's arithmetic, so that the
+  brick is `main`'s bit for bit.
+
+Accept (the suite's; small, `GrayRates` but where DD2 is named; the quick tier takes 2D on
+the five-patch disk, the gate the balls):
+- **The brick bit for bit**: `bin/bitwise_compare.jl` against `main`, its star with
+  neutrinos among the cases; and a one-patch affine atlas the brick's bit for bit.
+- **DD2's star without neutrinos** on a small ball: `ρ_c` the brick's, as P5's polytrope,
+  the rest mass and `D Yₑ` net of the reset to `1e−14`, the shells' atmosphere at rest
+  (DD2-gated).
+- **The optical depth**: 8b's uniform sphere with its surface in the shells, across a glue
+  and in the cube: converged, no `τ` or `κ` negative, `τ` within `±κh` of `κ (R − r)`; the
+  negative control without the floor recorded once, in the report.
+- **M0's steady state** through the cube's faces and corners converges at 1.8 or better,
+  and at each `h` is no worse than 1.1 times the brick's error.
+- **Conservation**: in a right-hand side `Σ V hᴰ du` plus `neutrino_outflow` is zero to
+  rounding for `N` and `𝓔`, and with feedback for the lepton number and, in flat space, the
+  energy; each glued face's `Fν` one number after the unify; every state unified.
+- **The front** (8c's, `r = t`) through a glue and a patch corner leaves no negative
+  `N` or `𝓔` beyond rounding and no non-finite tally.
+- **The luminosity** of the uniform emitter through a shell in the cube, one across the
+  glues and one in the shells, and `neutrino_outflow` through the sphere, each the radial
+  solution's at the brick's accuracy.
+- **Distributed**: a ball with neutrinos, feedback and an optical depth over one, two and
+  three ranks is the serial run bit for bit, and restarted from the three-rank checkpoint
+  the uninterrupted run (`test/mpi_workload.jl`).
+- **On a device**: the same ball in `test/device_tests.jl`, at `Float32` and `Float64` the
+  host's to the tolerances its other runs hold; DD2's hot star with neutrinos on a ball in
+  the device full tier.
+- **The coupled script**: DD2's hot star with neutrinos on the suite's ball (`N = 10`, a
+  few steps, before the neutrinos reach the sphere): rest mass and lepton number net of the
+  reset to `1e−14`, no fallback, and the study's restart bit for bit. Without DD2 the
+  polytrope with gray rates.
+
+Measure, then ask Erik before the studies (each is a cluster job beyond the gate and the
+full tier, `CLAUDE.md`):
+- **The cost** of a step of the ball against both bricks at `h = 0.5`, on 64 threads. 8g's
+  finest run took 40 min to 100 M on 120 blocks; the ball has 408 and the `L = 96` brick
+  232, so at the same cost a block the finest ball to 300 M is about 7 h (an estimate).
+- **The split over ranks**, which step 30 left: the ball at `h = 0.5` on one node as 64
+  threads and as 4 and 8 ranks, the slowest rank's step against the mean's, for AMR-14's
+  weights.
+- **One H200** against the node, the same run.
+- **The studies** (`jobs/`, SimLaunch specs): the hot star on the ball and
+  the `L = 96` brick at the three `h` to 300 M, on 8g's brick to 100 M, shells at `r_L =
+  16` (`width = 4`) and 80 (`width = 8`). To 300 M because the front reaches the sphere at
+  about 100 M and the brick's corners, 166 away, at about 170 M.
+- **The coupled star with neutrinos** at `h = 0.5` to 100 M on the ball, as 8g's.
+
+Accept (rung P7, the studies), each tolerance **(proposed)**:
+- **The luminosities at `r_L = 16`** on the ball are 8g's brick's to `10⁻³` at each `h`,
+  the star and the shell lying in the cube and the neutrinos only leaving it.
+- **Through the sphere**: `neutrino_outflow` on the ball is the inner shell's luminosity,
+  lagged by the light's travel, to 4% (8g's own agreement of shell and budget).
+- **Against the brick's faces**: averaged over 200–300 M, the sphere's number and energy
+  luminosities and mean energies are the `L = 96` brick's faces' to 4%, and the difference
+  falls with `h`.
+- **Lepton number** net of the reset is the outflow integrated in time, to 4%.
+- **Distributed and on a device**: the `h = 0.5` ball run over ranks is the threaded one
+  bit for bit, and on the H200 its luminosities are the host's to `sqrt(eps)`.
+- **Coupled**: rest mass net of the reset to round-off, as P6, and lepton number too until
+  the front reaches the sphere. The study records no luminosity; its `Σ𝓔` and `ρ_c` are
+  recorded beside the Cowling ball's, with no tolerance (PPM against MC).
+- A number that misses is reported, not loosened.
+
+Erik's to choose, not part of the acceptance:
+- **Rung 7's coupled study on the ball**, the cold DD2 star without neutrinos: whether the
+  oscillation that the `L = 24` box feeds decays on the ball as it does at `L = 96`. It is
+  the reason the balls were built ("Multi-patch domains"). At `h = 0.6` to 600 M first;
+  the cost from the cost job.
+- **The coupled run on a device**, never made ("Known risks"): `coupled/device_tests.jl`
+  on an H200 would set its tolerances.
+
+Not changed: the leakage rates, the closure, the time integrator's split, the brick's
+results, and every layout's results without neutrinos.
+
+Then: `CODE.md`'s rung P7 *(Done)* with the numbers, "Neutrinos" and "The outer boundary"
+stating what runs on a layout and the floor, "Code layout" and "Tests"; the studies in
+`HISTORY.md`; and this step's state here.
+
+*State (2026-12-22, branch `claude/step-31-neutrino-ball`):* built at the suite's size;
+the cost is measured (`jobs/p7-cost*.toml`), and the studies (`jobs/p7-studies.toml`,
+`p7-coupled.toml`; study `s31-p7`) are submitted, not finished. **The H200 run is blocked** until a
+star's tables are uploaded with its case (`claude/star-tables-on-devices`). The baseline
+coupled suite passed (181 of 181 three ways, job 647318), and the brick is `main`'s bit for
+bit. The acceptance's items for the suite pass on Symmetry (job 647369), the 1.1 times the
+brick's error on a ball whose shells are as fine as its cube. As built beyond the list: DD2's
+star on a ball needed no change; the pulse and the affine atlas run in 3D only, a testset's
+time being its kernels' compilation. `CODE.md` has the measurements, `HISTORY.md` the record.
+The local run and the coupled suite three ways pass; on Metal at `Float32` a ball with
+neutrinos is the host's run. Not run yet: the gate, a DD2 star on the ball on an H200.
 
 ## Step 32 — Review pass
 

@@ -57,8 +57,10 @@ function mpi_compare(files, mode)
         amr = only(filter(startswith("ballamr nsteps="), serial))
         @test !occursin("passes=0", amr) && !occursin("nregrids=0", amr)
         @test count(l -> occursin(r"^ball(amr)?( restarted)? sweeps=[1-9]", l), serial) == 3
-        # The blast on the seven-patch ball ran, its state unified (step 29).
+        # The blast on the seven-patch ball ran, its state unified (step 29), its optical
+        # depth converged (step 31).
         @test any(startswith("seven nsteps="), serial)
+        @test count(l -> occursin(r"^seven( restarted)? sweeps=[1-9]", l), serial) == 2
     end
     # Every run's final state is unified (`mpi_workload.jl`'s `unified=`; "Every state is
     # unified" in `CODE.md`); the other groups' lines are the serial ones.

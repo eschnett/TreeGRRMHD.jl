@@ -1,0 +1,14 @@
+# Step 31 (rung P7): the hot DD2 star with neutrinos coupled to TreeGH on the thirteen-patch
+# ball, rung 8g's coupled run (`neutrino-star-coupled.toml`) on the ball: `h = 0.5`, PPM,
+# `ρ_min = 1e−12`, to 100 M. Rung P6's polytrope took 31 s an M on this ball at this `h`.
+name = "p7-coupled"
+project = "coupled"
+threads = 64
+vars = { ENTROPYEOS_TABLE_DIR = "/mnt/beegfs/eschnetter/EOS" }
+
+[site.symmetry]
+time = "12:00:00"
+
+[[run]]
+label = "ball-h0.5"
+cmd = "tov_coupled_study.jl table=dd2 ρ_c=9.4e-4 s=1 neutrinos=true N=12 ball=24,64,96,4,2,1 t_end=100 chunk=1 out=series.txt"

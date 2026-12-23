@@ -153,12 +153,22 @@ function device_runs(::Type{T}) where {T}
                     (; N=8, t_end=1, chunk=1 // 2, limiter=:mc, neutrinos=nu,
                      refine=forest -> tov_boxes!(forest, hot; levels=1)))
         end
-        # Both stars are the full tier's on the CPU too: the hot one, which uploads the same
+        # The same on the seven-patch ball (step 31, rung P7), the cube `[−16, 16]³` at
+        # `h = 1` and no boxes: the table's and the composition's kernels on curved patches.
+        function hot_ball_run()
+            hot, vD, kw = hot_run()
+            ball = tabulated_tov_case(T; dd2_table().table, dd2_table().eos, ρ_c=9.4e-4,
+                                      ρ_min=1e-10, s=1, L=16, roots=4)
+            return (MHDCase(ball; layout=SevenPatchBall{T}(BL_STAR_BALL)), vD,
+                    (; kw.N, kw.t_end, kw.chunk, kw.limiter, kw.neutrinos))
+        end
+        # The stars are the full tier's on the CPU too: the hot one, which uploads the same
         # table with the composition and the neutrinos' kernels besides, took 4m51 on the
         # CPU at four threads and did not finish in the gate's bounds-checked run once
         # PoCL compiled the CPU's kernels (TreeAMR 0.4; a Trillium node).
         (("tabulated TOV star (DD2)", :full, :full, dd2_run),
-         ("hot DD2 star with neutrinos", :full, :full, hot_run))
+         ("hot DD2 star with neutrinos", :full, :full, hot_run),
+         ("hot DD2 star with neutrinos on the seven-patch ball", :full, :full, hot_ball_run))
     else
         ()
     end
@@ -174,14 +184,19 @@ function device_runs(::Type{T}) where {T}
              () -> (magnetic_rotor_case(T; roots=4), Val(2),
                     (; N=8, t_end=1 // 20, chunk=1 // 40, limiter=:mc, maxlevel=1,
                      refine_tol=T(0.08), coarsen_tol=T(0.02), buffer=4))),
-            # The spherical blast on the seven-patch ball (step 29, rung P5): the geometry
+            # The spherical blast on the seven-patch ball (step 29, rung P5), with gray
+            # neutrinos (step 31, rung P7): the geometry
             # provider in every kernel, the glues' interpolation and the pass beyond a
             # kinked glue, `A`'s chart group, the hooks at the sphere; under MPI, a ball
             # over the ranks. On a device the full tier's: in the gate it took the H200's
             # `Float64` run to 550 s and then 634 s, past the gate's ten minutes (step 29).
             ("spherical blast on the seven-patch ball", :gate, :full,
              () -> (bl_blast_case(T; layout=BL_BLAST_BALL), Val(3),
-                    (; N=8, t_end=1 // 4, chunk=1 // 8, limiter=:mc))),
+                    (; N=8, t_end=1 // 4, chunk=1 // 8, limiter=:mc,
+                     neutrinos=M0Leakage(GrayRates{T}(; κa=(400, 100, 0), κs=(100, 100, 200),
+                                                      η=(0.05, 0.02, 0.03),
+                                                      E=(1e-3, 1.2e-3, 1.5e-3));
+                                         center=(0.0, 0.0, 0.0), r_core=0.05)))),
             ("magnetized TOV star", :gate, :full,
              () -> (s = star();
                     (s, Val(3),
@@ -196,7 +211,8 @@ function device_run(::Type{T}, case, vD, kw, backend, two_phase) where {T}
             scales=max.(conserved_scales(r.p, r.u), conserved_scales(r.p, u0)),
             divB=max_div_B(r.p, r.u, r.t), ρ_max=TreeGRRMHD.central_density(r.p, r.u, r.t),
             l1=l1_errors(r.p, r.u, exact_state(r.p, case, r.t)),
-            nu=r.p.neutrinos === nothing ? nothing : neutrino_totals(r.p, r.u))
+            nu=r.p.neutrinos === nothing ? nothing : neutrino_totals(r.p, r.u),
+            nu_out=r.p.neutrinos === nothing ? nothing : neutrino_outflow(r.p))
 end
 
 # The agreement asked of a continuous result — an error norm, a density, `∇·𝔅`: `≈` at
@@ -309,6 +325,10 @@ function device_testsets()
             @test device_close(dev.ρ_max, host.ρ_max, T)
             # The neutrinos' totals, continuous results like the density (step 20).
             host.nu === nothing || @test all(device_close.(dev.nu, host.nu, T))
+            # What leaves through the outer faces, against the totals: zero to rounding where
+            # nothing has reached them (step 31).
+            host.nu === nothing ||
+                @test all(abs.(dev.nu_out .- host.nu_out) .≤ sqrt(eps(T)) .* host.nu)
             # The error norms only where there is an exact solution to measure against, and
             # of the components the wave carries — `S_y`, `S_z`, `𝔈ʸ`, `𝔈ᶻ`, `A_y`, `A_z` —
             # whose error is its truncation error; the others' is rounding, which a device

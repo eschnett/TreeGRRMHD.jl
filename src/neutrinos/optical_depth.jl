@@ -11,6 +11,11 @@
 # previous τ and writes the new one apart (Jacobi), so that a sweep is the
 # same at any thread count and on any backend.
 #
+# On a forest of patches (step 31, rung P7) `ℓ_cn` is between the two cells' mapped
+# centres, a ghost's in its block's own continuation, and beyond a kinked glue the
+# interpolated τ and κ are floored at zero (AMR-18): a surface near a glue leaves negative
+# values in the ghosts that extrapolate, which the minimum would carry inward without end.
+#
 # The sets: `Nτ` holds τ⁰, τ¹ and κ⁰, κ¹ of ν_e, ν̄_e, ν_x (12 variables), with
 # one ghost layer — the sweep reads one, and three would triple the fill (the
 # design's three, changed in step 17, proposed); an owned-only work set
@@ -98,13 +103,11 @@ end
     end
 end
 
-# The proper distance between the centres of the cells `c` and `c + o` of a
-# block of spacing `h`, with `γ_ij` the mean of the two cells' (P_GAMMA: xx,
-# xy, xz, yy, yz, zz).
-@inline function proper_step(Pw, pc::NTuple{D}, pn::NTuple{D}, b::Int, h::T,
-                             o::NTuple{3,Int}) where {D,T}
+# The proper length of the coordinate displacement `(Δ1, Δ2, Δ3)` between two cells'
+# centres, with `γ_ij` the mean of the two cells' (P_GAMMA: xx, xy, xz, yy, yz, zz).
+@inline function proper_step(Pw, pc::NTuple{D}, pn::NTuple{D}, b::Int, Δ1::T, Δ2::T,
+                             Δ3::T) where {D,T}
     g(k) = @inbounds (Pw[pc..., P_GAMMA + k, b] + Pw[pn..., P_GAMMA + k, b]) / 2
-    Δ1, Δ2, Δ3 = o[1] * h, o[2] * h, o[3] * h
     ℓ² = g(0) * Δ1 * Δ1 + g(3) * Δ2 * Δ2 + g(5) * Δ3 * Δ3 +
          2 * (g(1) * Δ1 * Δ2 + g(2) * Δ1 * Δ3 + g(4) * Δ2 * Δ3)
     return sqrt(ℓ²)
@@ -124,8 +127,8 @@ end
 # largest relative change among the six. A change from or to zero that is
 # not zero counts as infinite, so that a sweep converges only once every τ
 # is fixed.
-@kernel function sweep_kernel!(Sw, @Const(Tw), @Const(Pw), @Const(spacings), geom, patches,
-                               ::Val{D},
+@kernel function sweep_kernel!(Sw, @Const(Tw), @Const(Pw), @Const(origins),
+                               @Const(spacings), geom, patches, ::Val{D},
                                ::Val{GT}, ::Val{GP}, ::Val{GS}) where {D,GT,GP,GS}
     I = @index(Global, NTuple)
     b = I[D + 1]
@@ -139,12 +142,23 @@ end
     best = ntuple(_ -> T(Inf), Val(6))
     r2 = D ≥ 2 ? 1 : 0
     r3 = D ≥ 3 ? 1 : 0
+    # On a non-affine patch (step 31) the displacement of the mapped centres.
+    brick = brick_block(geom, patches, b)
+    C = Val(cell_staggers(Val(D)))
+    xc = brick ? zero(SVector{3,T}) :
+         point_position(geom, patches, @inbounds(origins[b]), h, n, C, b)
     for o3 in (-r3):r3, o2 in (-r2):r2, o1 in -1:1
         (o1 == 0 && o2 == 0 && o3 == 0) && continue
         o = (o1, o2, o3)
         tn = ntuple(e -> tc[e] + o[e], Val(D))
         pn = ntuple(e -> pc[e] + o[e], Val(D))
-        ℓ = proper_step(Pw, pc, pn, b, h, o)
+        ℓ = if brick
+            proper_step(Pw, pc, pn, b, o[1] * h, o[2] * h, o[3] * h)
+        else
+            nn = ntuple(e -> n[e] + o[e], Val(D))
+            Δ = point_position(geom, patches, @inbounds(origins[b]), h, nn, C, b) - xc
+            proper_step(Pw, pc, pn, b, Δ[1], Δ[2], Δ[3])
+        end
         best = relax_through(best, Tw, tn, κc, ℓ, b)
     end
     change = zero(T)
@@ -193,41 +207,40 @@ other outer faces.
 are `Nτ`'s and the work set's entries for TreeAMR's `regrid!`.
 
 `layout` *(step 23)*: the TreeMultiPatch layout of the forest, or `nothing` for a brick;
-the sweep reads the spacings of its geometry provider ([`GeometryProvider`](@ref)).
+the sweep reads the positions of its geometry provider ([`GeometryProvider`](@ref)), and
+on a layout with a kinked glue `Nτ` is interpolated across it and floored at zero beyond
+it (step 31; "Across a glue" in `CODE.md`).
 """
-struct OpticalDepth{FT,FS,S,H,V,WG,GE,PA}
+struct OpticalDepth{FT,FS,S,H,O,V,WG,GE,PA,K}
     Nτ::FT
     work::FS
     ops::Operators
     schedule::S
     hook::H
+    origins::O
     spacings::V
     workgroupsize::WG
     geometry::GE                 # the geometry provider (step 23)
     patches::PA                  # per block its patch, `nothing` on a brick
+    kinked::K                    # `kinked_faces`, `nothing` without a kinked glue
 end
 
 function OpticalDepth(::Type{T}, forest::Forest{D}; backend=CPU(),
-                      ops=Operators(; prolongation=3, restriction=2, family=Conservative,
-                                    bounded=true),
-                      workgroupsize=nothing, layout=nothing) where {T,D}
+                      ops=default_ops_U(), workgroupsize=nothing, layout=nothing) where {T,D}
     geom = geometry(T, layout)
     check_geometry(geom, forest)
-    nonaffine_blocks(geom, forest) && throw(ArgumentError(
-        "OpticalDepth on a non-affine patch is rung P7's (PLAN.md, step 31): its sweep " *
-        "takes the distance between two cells' centres from the spacing, which on a " *
-        "curved patch is their mapped positions' (CODE.md, \"The outer boundary\")"))
     all(forest.periodic) && throw(ArgumentError(
         "OpticalDepth needs an outer face: on a forest periodic in every direction the " *
         "optical depth has no boundary to be measured to, and every sweep would raise it."))
     Nτ = FieldSet{T}(forest, NTAU; G=1, centering=cellcentered(D),
+                     glue=has_kinked_glue(layout) ? :interpolate : :copy,
                      components=set_components(:Nτ), backend=backend)
     work = FieldSet{T}(forest, NTAU_WORK; G=0, centering=cellcentered(D), backend=backend)
-    _, spacings, patches = block_geometry(geom, forest, T, backend)
+    origins, spacings, patches = block_geometry(geom, forest, T, backend)
     return OpticalDepth(Nτ, work, ops, GhostSchedule(Nτ, ops; atlas=layout),
-                        CellBoundary(AllVariables(OpacityEscape())), spacings,
-                        workgroupsize,
-                        geometry_on(backend, geom), patches)
+                        CellBoundary(AllVariables(OpacityEscape())), origins, spacings,
+                        workgroupsize, geometry_on(backend, geom), patches,
+                        kinked_flags(Nτ, geom, backend))
 end
 OpticalDepth(forest::Forest; kwargs...) = OpticalDepth(Float64, forest; kwargs...)
 
@@ -235,7 +248,7 @@ OpticalDepth(forest::Forest; kwargs...) = OpticalDepth(Float64, forest; kwargs..
     rebuild(od::OpticalDepth)
 
 `od` on its forest as the forest now is: a new ghost schedule and the
-blocks' spacings, after a regrid that moved the mesh (TreeAMR refuses a
+blocks' geometry, after a regrid that moved the mesh (TreeAMR refuses a
 stale schedule). The sets are the same, resized by the regrid.
 """
 function rebuild(od::OpticalDepth)
@@ -243,9 +256,10 @@ function rebuild(od::OpticalDepth)
     backend = get_backend(od.Nτ.work)
     forest = od.Nτ.forest
     layout = geometry_layout(od.geometry)
-    _, spacings, patches = block_geometry(od.geometry, forest, T, backend)
+    origins, spacings, patches = block_geometry(od.geometry, forest, T, backend)
     return OpticalDepth(od.Nτ, od.work, od.ops, GhostSchedule(od.Nτ, od.ops; atlas=layout),
-                        od.hook, spacings, od.workgroupsize, od.geometry, patches)
+                        od.hook, origins, spacings, od.workgroupsize, od.geometry, patches,
+                        kinked_flags(od.Nτ, od.geometry, backend))
 end
 
 """
@@ -292,10 +306,10 @@ function sweep!(od::OpticalDepth, P::FieldSet)
     T = eltype(od.Nτ.work)
     D = length(od.Nτ.G)
     fill_ghosts!(od.Nτ, od.schedule; boundary=od.hook)
+    kinked_positive!(od.Nτ, od.kinked; od.workgroupsize)
     GT, GP, GS = Val(first(od.Nτ.G)), Val(first(P.G)), Val(first(od.work.G))
-    map_blocks!(sweep_kernel!, od.work, od.work.work, od.Nτ.work, P.work, od.spacings,
-                od.geometry, od.patches, Val(D),
-                GT, GP, GS; workgroupsize=od.workgroupsize)
+    map_blocks!(sweep_kernel!, od.work, od.work.work, od.Nτ.work, P.work, od.origins,
+                od.spacings, od.geometry, od.patches, Val(D), GT, GP, GS; workgroupsize=od.workgroupsize)
     map_blocks!(sweep_copy_kernel!, od.Nτ, od.Nτ.work, od.work.work, Val(D), GT, GS;
                 workgroupsize=od.workgroupsize)
     return mesh_mapreduce(identity, max, zero(T), od.work; vars=TAU_CHANGE)

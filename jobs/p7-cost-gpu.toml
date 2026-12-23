@@ -1,0 +1,13 @@
+# Step 31 (rung P7): the ball of `p7-cost.toml` on one H200, `Float64`: the wall time a step
+# against the node's, and its luminosities against the host run's.
+name = "p7-cost-gpu"
+env = "cuda"
+vars = { ENTROPYEOS_TABLE_DIR = "/mnt/beegfs/eschnetter/EOS" }
+
+[site.symmetry]
+resources = { gpus = 1 }
+time = "1:00:00"
+
+[[run]]
+label = "ball-h200"
+cmd = "bin/neutrino_star.jl s=1 N=12 ball=24,64,96,4,2,1 t_end=5 chunk=1 r_L=16,80 width=4,8 backend=cuda out=series.txt"

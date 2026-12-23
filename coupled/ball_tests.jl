@@ -99,12 +99,22 @@ end
     @test unified
 end
 
+# Gray rates with feedback and an optical depth for the polytrope, `mpi_workload.jl`'s.
+const CB6_NU = MHD.M0Leakage(MHD.GrayRates{Float64}(; κa=(400.0, 100.0, 0.0),
+                                                    κs=(100.0, 100.0, 200.0),
+                                                    η=(0.05, 0.02, 0.03),
+                                                    E=(1e-3, 1.2e-3, 1.5e-3));
+                             center=(0.0, 0.0, 0.0), r_core=1.0)
+
 @testset "The coupled study on the ball restarts from its checkpoint bit for bit" begin
     # Guards the study's checkpoint on a layout: TreeGH's set beside the matter's on the
     # forest of patches, the layout in the recipe. A run of two chunks is the run of one
     # chunk resumed from its checkpoint for the second, row for row, and a restart on
-    # another ball is refused by the recipe.
-    kw = (; N=10, levels=0, chunk=1 // 4, limiter=:mc, ball=(16.0, 36.0, 48.0, 2, 1, 1))
+    # another ball is refused by the recipe. With neutrinos (step 31), so that `Nν` and the
+    # optical depth on the glues are in the checkpoint too, and their lepton number is the
+    # matter's loss net of the reset.
+    kw = (; N=10, levels=0, chunk=1 // 4, limiter=:mc, ball=(16.0, 36.0, 48.0, 2, 1, 1),
+          neutrinos=CB6_NU)
     whole = CB6Study.study(; kw..., t_end=1 // 2)
     dir = mktempdir()
     ck = joinpath(dir, "state.h5")
@@ -113,6 +123,8 @@ end
     @info "The study on the ball: rows uninterrupted $(length(whole.rows)), resumed " *
           "$(length(resumed.rows)); the same: $(isequal(whole.rows, resumed.rows))"
     @test isequal(whole.rows, resumed.rows)
+    @test last(whole.rows).nuE > 0
+    @test abs(last(whole.rows).nuY) < 1e-14 * whole.Y0
     @test_throws ArgumentError CB6Study.study(; kw..., ball=(16.0, 36.0, 40.0, 2, 1, 1),
                                               t_end=1 // 2, checkpoint=ck)
 end

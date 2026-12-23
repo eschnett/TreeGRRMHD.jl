@@ -238,9 +238,8 @@ end
     # since step 26): a ghost below `r₀` or above `r₁` is TreeAMR's logical position on its
     # patch, which the hook maps through the atlas before it calls the case; a static
     # potential's absolute hook does the same at a wall; a relative potential's is refused
-    # until AMR-21, a layout with an outer face and no hooks is refused, and so are the
-    # optical depth on a curved patch (rung P7) and the vertex metric with no boundary
-    # beyond an outer face; the vertex metric's boundary is the provider at the mapped
+    # until AMR-21, a layout with an outer face and no hooks is refused, and so is the
+    # vertex metric with no boundary beyond an outer face; the vertex metric's boundary is the provider at the mapped
     # point.
     case = an_wave_case(; sound=false, layout=AN_RING)
     hooks = AN.case_boundary(case)
@@ -284,7 +283,6 @@ end
                        layout=AN_RING)
     @test_throws ArgumentError an_problem(hookless, AN_RING)
     fa = layout_forest(Float64, AN_RING; N=8)
-    @test_throws ArgumentError AN.OpticalDepth(Float64, fa; layout=AN_RING)
     ball = SevenPatchBall(1.0, 4.0, (2, 1))
     fb = layout_forest(Float64, ball; N=10)
     @test_throws ArgumentError VertexMetricSet(Float64, fb; boundary=nothing, layout=ball)

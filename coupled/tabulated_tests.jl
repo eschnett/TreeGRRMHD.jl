@@ -73,3 +73,20 @@ end
     @test abs(ΔY - tl.injected_DYₑ) < 1e-14 * tot0[MHD.U_DYE]
     @test all(==(0), values(fb))
 end
+
+@dd2_gated @testset "The coupled hot star with neutrinos on the ball conserves rest mass and lepton number" begin
+    # Guards the tabulated rates, the composition and M0 in the evolved metric on every patch
+    # (step 31, rung P7): DD2's hot star (`s = 1`) through the study on `ball_tests.jl`'s
+    # ball, two chunks to `t = 1/2` at `N = 10`, before anything reaches the sphere: the rest
+    # mass and lepton number, matter plus neutrinos, change by what the reset injects.
+    r = CB6Study.study(; N=10, levels=0, chunk=1 // 4, t_end=1 // 2, limiter=:mc,
+                       ball=(16.0, 36.0, 48.0, 2, 1, 1), table="dd2", ρ_c=9.4e-4, s=1.0,
+                       ρ_min=1e-10, neutrinos=true)
+    q = last(r.rows)
+    @info "Coupled hot DD2 star with neutrinos on the ball, t = 1/2: rest mass net " *
+          "$((r.ΔM - r.injected) / r.M0), lepton number net $(q.nuY / r.Y0), Σ𝓔 $(q.nuE), " *
+          "ρ_c $(q.ρ_c), entropy floors $(r.floors)"
+    @test abs(r.ΔM - r.injected) < 1e-14 * r.M0
+    @test abs(q.nuY) < 1e-14 * r.Y0
+    @test q.nuE > 0 && isfinite(q.ρ_c)
+end

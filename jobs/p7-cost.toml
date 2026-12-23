@@ -1,0 +1,24 @@
+# Step 31 (rung P7): what a step of the hot DD2 star with neutrinos costs on its Cowling
+# metric at `h = 0.5` (`N = 12`) on TreeGH's thirteen-patch ball (408 blocks), on the
+# `L = 96` brick (232) and on rung 8g's `L = 24` brick (120), on 64 threads, so that the
+# studies can be sized: the summary gives the wall time a step after the first chunk. Each run
+# to 5 M on a node of its own. `p7-cost-ranks.toml` and `p7-cost-gpu.toml` are the ball over
+# ranks and on a device.
+name = "p7-cost"
+threads = 64
+vars = { ENTROPYEOS_TABLE_DIR = "/mnt/beegfs/eschnetter/EOS" }
+
+[site.symmetry]
+time = "1:00:00"
+
+[[run]]
+label = "brick24"
+cmd = "bin/neutrino_star.jl s=1 N=12 t_end=5 chunk=1 r_L=16 width=4 out=series.txt"
+
+[[run]]
+label = "brick96"
+cmd = "bin/neutrino_star.jl s=1 N=12 L=96 levels=3 t_end=5 chunk=1 r_L=16,80 width=4,8 out=series.txt"
+
+[[run]]
+label = "ball"
+cmd = "bin/neutrino_star.jl s=1 N=12 ball=24,64,96,4,2,1 t_end=5 chunk=1 r_L=16,80 width=4,8 out=series.txt"

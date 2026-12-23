@@ -13,9 +13,10 @@ const M0 = TreeGRRMHD
 # explosion case's profile with equal pressures and no field. The contrast
 # is mild because the scheme reconstructs entropy and density apart, and a
 # steep ramp at uniform pressure moves the gas (step 18: v ≈ 0.09 at a
-# 1000:1 ramp over three cells); here |v| stays below 3e−5.
+# 1000:1 ramp over three cells); here |v| stays below 3e−5. On a `layout` (step 31) the
+# case's zero potential is declared static, which the hook at its sphere needs (AMR-21).
 function m0_ball(; L=0.8, roots=2, r_in=0.2, r_out=0.7, ρ_in=1.0, ρ_out=0.25, p=1e-4,
-                 dim=3)
+                 dim=3, layout=nothing)
     T = Float64
     eos = M0.explosion_gas(T, 4 // 3)
     s₁ = M0.EntropyEOS.polytropic_entropy(eos, one(T))
@@ -24,7 +25,8 @@ function m0_ball(; L=0.8, roots=2, r_in=0.2, r_out=0.7, ρ_in=1.0, ρ_out=0.25, 
     return MHDCase(T, Val(dim); fields=M0.WaveFields(w), potential=M0.WavePotential(w),
                    eos=eos, M0.recovery_options(eos, 1e-10)..., model=IdealConductor(),
                    𝔅̄=SVector(0.0, 0.0, 0.0), periodic=false,
-                   extents=ntuple(_ -> (-L, L), Val(dim)), roots=roots)
+                   extents=ntuple(_ -> (-L, L), Val(dim)), roots=roots, layout,
+                   static_potential=layout !== nothing)
 end
 
 const M0_GRAY = GrayRates{Float64}(; κa=(4.0, 1.0, 0.0), κs=(0.0, 0.0, 0.0),
