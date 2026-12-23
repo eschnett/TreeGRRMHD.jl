@@ -6881,6 +6881,38 @@ to `TreeAMR = "0.4"`, `KernelAbstractions = "0.10"`, TreeIOHDF5 0.2.13 and TreeM
   4m51 at four threads, and more than the gate's bounds-checked run holds.
 - **CI keeps PoCL's cache** between runs, as TreeAMR's does.
 
+**2026-12-22, TreeAMR 0.4.2.** Its M26 brought the checkpoint functions back from the
+companion package TreeIOHDF5 as TreeAMR's own exports, in its HDF5 extension. So
+`[compat]` took `TreeAMR = "0.4.2"` and HDF5 0.17 replaced TreeIOHDF5, whose last release
+(0.2.15) only re-exports TreeAMR's functions and does not admit TreeAMR 0.5; the calls are
+`TreeAMR.save_checkpoint` and `TreeAMR.load_checkpoint`. The files and their names did not
+change.
+
+**2026-12-22, the stars' tables on Metal.** Found while step 31 was built: the device tests'
+full tier on Metal refused the magnetized star ("Kernel arguments passed by value are limited
+to 4096 bytes, got one of 4260 bytes"; Metal.jl 1.13.0, Julia 1.13.5). The upload of the
+metric's tables (`provider_on`, 2026-11-26) had left them by value inside the case's `fields`
+and `potential`, because the hooks run on the boundary and the initial data once; Metal.jl
+1.11.1, on which the stars had passed, handed Metal an argument of any size, and 1.13
+checks. On `main` (79f62a2) the Cowling star (4236 bytes) and the DD2 star (7276) were refused
+as well. The quick tier's device run is the wave's, so nothing
+before the full tier showed it. `case_on` now uploads them (`CODE.md`, "Devices"), and a quick
+testset with a stand-in device holds the stars' arguments under the limit. Storing the metric
+once instead of twice in each star would have been enough for the polytrope's stars (about
+2.1 KB) but not for DD2's (5.2 KB), and every GPU thread would still have copied the tables,
+so it was not taken; `StaticTOVMetric`, the alias for the tables by value, came out. On the
+CPU, against `main`: `bin/bitwise_compare.jl`'s four cases equal to the bit, and so were the
+initial state, one right-hand side and seven steps of the magnetized star with the dipole and
+with the confined field, the perturbed Cowling star and the DD2 star (`N = 8`, three roots,
+one level), with the same allocations a right-hand side, and an adaptive rotor and an
+adaptive magnetized star. The device tests' full tier on Metal (Apple M3 Pro, one thread,
+1672 s): 234 passed, the magnetized and the DD2 star among them with both recoveries, their
+central densities the host's to 1.2·10⁻⁷ and the resets within 64 of 1.9·10⁶; the cube against
+the brick skipped, as Metal has no `Float64`; and the hot DD2 star with neutrinos refused with
+both recoveries, on `main` as here, for another reason: `M0Leakage`'s composition is a
+`Float64` table whatever the run's type (`placed`, `src/neutrinos/m0.jl`), which Metal cannot
+hold. The quick tier passed on the laptop in 458 s (16746, 5694, 15764 and 51 passed).
+
 ## Multi-patch domains
 
 **2026-12-01, the matter in the cube only (Erik).** On TreeGH's thirteen-patch ball this
@@ -8124,8 +8156,7 @@ results are in `CODE.md`, "Every patch: the ladder", P7.
   the difference falling with `h`, at equal times; that is missed, ν_e 5–10% off and not
   falling, the energies of ν̄_e and ν_x 4.2% and 5.1% off at `h = 0.75`. It compared two
   boundaries at different distances at the same time, and a cube's faces are not even at one
-  distance. Erik took the comparison with the light's travel time in its place, which holds.
-  Each
+  distance. Erik took the comparison with the light's travel time in its place, which holds. Each
   boundary against the brick's shell at `r = 16`, delayed by the light's coordinate travel time
   to it (for the faces the mean over the directions, 86 to 156 M), leaves the ball's sphere
   within 0.5% and the brick's faces within 2.3, 1.7 and 0.7%, nearly all of them below it.
@@ -10010,3 +10041,96 @@ device tests on Metal (quick) in 435 s; in the gate tier `ball_tests.jl` 342 s (
 adaptive blast 94 s of it), `geometry_tests.jl` 122 s and `prerequisite_tests.jl` 8 s,
 passed in 519 s (291 passed). `coupled/` resolves under `TreeAMR = "0.3.12"` beside
 TreeGeneralizedHarmonic's `main`.
+
+**2026-12-22, the quick job back in its budget.** From TreeAMR 0.4 on, GitHub's job `Quick -
+plain 1 of 2` was cancelled at its 15 minutes whenever PoCL's cache was cold: on pull request
+37's first attempt, on the push that merged it (run 50107971402), on pull requests 39 and
+40 (runs 51097093104 and 51109810212) and on the pushes that merged them. The one run that passed (50099222479, second
+attempt) took 13m21, 584 s of it `recovery_tests.jl`. Five causes:
+
+- *One kernel.* The quick files run bounds-checked on a Symmetry node (AMD EPYC 7532, study
+  `grrmhd-ci-time`, job 647159; TreeAMR 0.4.2, PoCL 7.2.3+10), the cache empty and then
+  warm: `recovery_tests.jl` 1209 s and 49 s, no other file more than 37 s apart. Of the 1209 s,
+  1180 s are PoCL compiling the kernel of "A table in g/cm³ runs the recovery inside a kernel
+  through the adapter", which held the hydrodynamic and the ideal recovery around the
+  synthetic table. Alone, the two take 240 s and 248 s; around an ideal gas 4.1 s and 4.3 s,
+  and 5.1 s in one kernel. The file's weight, 4 s, was from before PoCL (2026-12-08).
+- *A cancelled job never caches the kernel it was compiling*, so the next one began it
+  again. That is the 584 s of the second attempt, whose other kernels were restored.
+- *`main` had no quick caches.* The scheduled run saved a Julia cache of 0.4 GB for each of
+  its cells, 8.7 GB of the repository's 10 GB on 2026-12-22, and GitHub dropped the quick
+  jobs' caches, the packages' too: a new pull request also precompiled for 173–210 s.
+- *A cache keyed by the commit.* The scheduled runs of 2026-12-18 and 2026-12-21 were of one
+  commit; between them PoCL went from 7.2.3+9 to +10 and GPUCompiler from 2.31 to 2.32, the
+  kernels were compiled again (`recovery_tests.jl` 596–1141 s), and the new cache could not
+  be saved under the old one's key. On macOS, where no cache had stood in the way, the file
+  went from 1303 s to 62 s the next day.
+- *Two kinds of runner.* The push that merged pull request 39 (run 51131877797) saved kernels
+  compiled on a Xeon 6975P-C and an EPYC 9V45, with AVX-512. The push after it (run
+  51143241321) restored them on an EPYC 7763, which has none, and compiled every one again:
+  the caches it saved were twice the size (16.6 MB after 8.7, and 10.8 after 5.6), the second
+  share took 454 s and the first was cancelled.
+
+What changed: the table's recovery went to the gate tier, as two kernels (the second reads
+its warm start from the first's result, so the numbers are the ones of the single kernel);
+in the quick tier the adapter's claim is one evaluation of the table in a kernel against the
+host's (3.0·10⁻¹⁴ of a value on both machines, asserted at 10⁻¹²), and the recovery around a
+table is `units_tests.jl`'s on the host. No assertion was loosened. The quick weights are the
+bounds-checked times of that run, by which the six groups weigh 294–301 s; by the old ones
+they took 243–354 s. In `CI.yml` one Julia cache serves every cell with the same options,
+the kernel cache's key names the run, and PoCL compiles for one variant of CPU.
+
+Measured after it on the same node (study `grrmhd-ci-time2`, three processes a share):
+
+| | before, cold | before, warm | after, cold | after, warm |
+|---|---|---|---|---|
+| `--plain --shard=1/2` | 1475 s | 363 s | 389 s | 325 s |
+| `--plain --shard=2/2` | 390 s | 345 s | 405 s | 339 s |
+| `recovery_tests.jl`, quick | 1209 s | 49 s | 27 s | 20 s |
+| `recovery_tests.jl`, gate | | | 497 s | 56 s |
+
+A cache across CPUs and groupings (job 647347, an EPYC 8534P with AVX-512, on caches made
+by the EPYC 7532, which has AVX2 only): with `POCL_KERNELLIB_NAME=avx2` both shares found
+all of their kernels (1890 in the cache, none added), and so did `recovery_tests.jl` and
+`scheme_tests.jl` on an Intel Xeon 4214R; without it `recovery_tests.jl` compiled its four
+again. `POCL_LLVM_CPU_NAME`, tried first, changed nothing on x86-64, though it does on
+macOS. On caches made under the old weights, whose groups were others, the two shares added
+5 and 3 kernels, so new weights do not empty a cache. Not done, since a cold job fits its
+timeout: a quick job could therefore also restore the scheduled cells' kernels, should
+`main`'s own go missing.
+
+On `main` as of 79f62a2, with pull requests 39 and 40 in it (study `grrmhd-ci-budget`, same
+node type, jobs 647414 and 647427): the shares 440 and 402 s cold, 347 and 340 s warm.
+Step 30's testset took `adm_matter_tests.jl` from 50 to 84 s cold and from 34 to 51 s warm,
+which is its weight now. The gate tier passed bounds-checked in 930 s with only this
+change's kernels missing from the cache (job 647417; `recovery_tests.jl` 498 s) and in 922 s
+with none missing (job 647429; `recovery_tests.jl` 51 s, and `ball_tests.jl` 913 s, over the
+gate's ten minutes on this node); the gate weights are the second run's.
+
+The laptop's local run passed on 97fd6a1 in 423 s (groups of 204, 242 and 269 s, the spawning
+files 149 s) and on 79f62a2 in 558 s (249, 269 and 388 s, and 164 s), each beside other
+sessions' work, against 389 s on 2026-12-17: over its five minutes. The device half on
+Metal was not run.
+
+The first share's groups 1 and 2 took 322 and 414 s cold there, 318 and 396 s on GitHub's
+EPYC 9V74 (run 51097093104) and 405 and 495 s on its Xeon 8370C (run 51109810212), from
+which a cold job was estimated at 11 minutes, 13 on the slowest runner.
+
+The first runs on GitHub, pull request 41 and the push that merged it (edbe070), found every
+cache empty, since the keys had changed, and passed:
+
+| Run | plain 1 of 2 | plain 2 of 2 | subprocesses |
+|---|---|---|---|
+| 51162316181 | 8m00, suite 290 s (EPYC 9V45) | 12m35, 491 s (EPYC 7763) | 6m42, 208 s (EPYC 9V45) |
+| 51191505872 | 10m11, 379 s (Xeon 8573C) | 9m22, 355 s (Xeon 8573C) | 8m34, 269 s (Xeon 8573C) |
+
+150–219 s of each job went into precompiling 103 packages. The first run to find both caches
+on `main` was pull request 42's after `main` was merged into it (c96fd85, run 51195173005):
+6m18 and 6m39 for the shares (the suite 332 and 350 s, both on an EPYC 9V74) and 4m03 for the
+spawning files (200 s, a Xeon 6975P-C), on caches a Xeon 8573C had saved. Before that merge,
+on the old workflow, it had restored `main`'s Julia cache and precompiled for
+138–209 s all the same (run 51180862537): LLVM.jl had gone from 10.12 to 10.13, and with it
+GPUCompiler, KernelAbstractions, TreeAMR and what loads them, 19 packages, were built again.
+The gate on e8e67d1 passed and was posted as the status `gate`: on a Trillium node (job
+3186771) bounds-checked 476 s, four threads 262 s, MPI 315 s; on one H200 (Symmetry job
+647647) `Float64` 444 s and `Float32` 431 s.

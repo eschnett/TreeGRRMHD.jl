@@ -1,7 +1,7 @@
 # Checkpoints and restarts, serially ("Running distributed", "Checkpoints" in `CODE.md`).
 # Their restart at another rank count is `mpi_tests.jl`'s.
 
-using TreeIOHDF5: TreeIOHDF5
+using HDF5: HDF5 # TreeAMR's checkpoint extension, for the direct `save_checkpoint` below
 
 const CK_ROTOR = (; N=8, chunk=1 // 80, limiter=:mc, maxlevel=1, refine_tol=0.08,
                   coarsen_tol=0.02, buffer=4)
@@ -37,7 +37,7 @@ end
 @tier :gate @testset "A run on the seven-patch ball restarts from its checkpoint bit for bit, on its own layout only" begin
     # Guards a checkpoint of a forest of patches (step 29, rung P5; "Every patch: ranks,
     # devices and checkpoints" in `CODE.md`): the file holds the forest with its patches
-    # and glues (TreeIOHDF5), the restart builds every set on the case's layout, `A`'s chart
+    # and glues, the restart builds every set on the case's layout, `A`'s chart
     # group and the glues' interpolation among them, and the recipe holds the layout by
     # value, so that a restart on another layout is refused by name rather than by
     # `check_layout` at the first build. `helpers/balls.jl`'s blast on its ball at `N = 6`,
@@ -83,9 +83,9 @@ end
     @test_throws ArgumentError restore_run!(similar(r.u), r.p, ck)
     # Another application's checkpoint of the same forest.
     other = joinpath(dir, "other.h5")
-    TreeIOHDF5.save_checkpoint(other, first(r.p.sets).forest;
-                               fieldsets=("U" => r.p.sets[1],),
-                               application="SomethingElse.jl" => 1, data=(;))
+    TreeAMR.save_checkpoint(other, first(r.p.sets).forest;
+                            fieldsets=("U" => r.p.sets[1],),
+                            application="SomethingElse.jl" => 1, data=(;))
     @test_throws "not of TreeGRRMHD.jl" load_run(other)
     @test_throws ArgumentError check_recipe((; a=1, b=2), (; a=1))
     @test check_recipe(checkpoint_recipe(; a=1, b=:x, c=(1, 2.5)),

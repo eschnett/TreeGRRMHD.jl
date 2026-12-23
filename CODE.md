@@ -214,7 +214,7 @@ rather than diverging silently.
   plan sequences the steps that need them to wait. Do not edit the sibling
   checkouts from here.
 - **Not yet a production code.** It runs on threads, devices and MPI ranks
-  in any combination and checkpoints through TreeIOHDF5 ([Running
+  in any combination and checkpoints through TreeAMR ([Running
   distributed](#running-distributed)), but no production-size run has been
   made distributed yet, and how many ranks a node should hold is not
   measured.
@@ -377,7 +377,7 @@ with their GitHub remotes; nothing resolves from a sibling checkout.
   leaves, and on a tabulated star a block's cost varies by four: the star's
   recoveries cost 5 times the atmosphere's, so the threads and ranks that
   hold the star set the pace ("The tabulated star's cost"). No workaround.
-- MPI (M7) and checkpoints (M9, now TreeIOHDF5's) are used
+- MPI (M7) and checkpoints (M9, in TreeAMR's HDF5 extension) are used
   ([Running distributed](#running-distributed)), with TreeAMR's public
   communicator verbs (AMR-13, landed in TreeAMR 0.2.11; `HISTORY.md`,
   "Upstream prerequisites"); point interpolation (M11) is not used yet.
@@ -386,10 +386,11 @@ This is a **physics package** in TreeAMR's sense (its `CODE.md`,
 "Companion interface"): it uses TreeAMR's exports and its `public`
 communicator verbs, with one exception — `tov_boxes!` reads `Forest`'s
 field `leaves` —, and bounds TreeAMR from below within a minor series,
-`TreeAMR = "0.4.1"`. 0.4 is 0.3.12's API on KernelAbstractions 0.10 (its M18),
+`TreeAMR = "0.4.2"`. 0.4 is 0.3.12's API on KernelAbstractions 0.10 (its M18),
 whose CPU backend compiles every kernel as device code ([Precision and
-devices](#precision-and-devices)), and 0.4.1 the first to bound a CPU workgroup
-at 64 work-items, which the tabulated stage solve needs (AMR-24); within it the
+devices](#precision-and-devices)), 0.4.1 the first to bound a CPU workgroup
+at 64 work-items, which the tabulated stage solve needs (AMR-24), and 0.4.2 the
+first since 0.1 with the checkpoint functions ([Checkpoints](#checkpoints)); within it the
 API is 0.3's, in which 0.3
 is the release of closed blocks (M22), 0.3.3 the
 first with `isunified` and `unified_deviation`, which check that every
@@ -401,8 +402,8 @@ first with a patch's chart basis and groups of sets (M25, AMR-16), as the
 staggered sets declare theirs, 0.3.10 the first to regrid a group with its
 members' own hooks (AMR-22), and 0.3.12 the first whose several-set initial
 adaptation takes a group (AMR-23). Beside it `[compat]` takes KernelAbstractions 0.10,
-TreeIOHDF5 0.2.14 and TreeMultiPatch 0.1.5, the first releases of each to admit TreeAMR
-0.4.1 (TreeIOHDF5 0.2.9 the first to save a chart set). The prerequisite tests check the
+TreeMultiPatch 0.1.5, the first release to admit TreeAMR 0.4, and HDF5 0.17, which loads
+TreeAMR's checkpoint extension. The prerequisite tests check the
 names it calls against the exports and the public names, and `src/device.jl` uploads its own metadata with
 `KernelAbstractions.allocate` rather than reaching for TreeAMR's internal
 `todevice`.
@@ -1109,8 +1110,7 @@ item is for `coupled/`, the environment that loads both.
   alone. `[sources]` of a dependency is ignored when TreeGRRMHD resolves
   it, so the TreeAMR features TreeGH uses must be in a released TreeAMR.
   TreeGH is on the registered TreeAMR 0.2. What is left, as of TreeGH's
-  fbfd416: TreeGH itself, TreeIOHDF5 (for its checkpoints) and
-  IMEXRungeKutta are unregistered, and its `ApparentHorizonFinder = "2.1"`
+  fbfd416: TreeGH itself and IMEXRungeKutta are unregistered, and its `ApparentHorizonFinder = "2.1"`
   is ahead of the registry, which has 2.0.0. KorzynskiSpin 1.1.0 and
   AbstractSphericalHarmonics are registered.
 - The Julia floor is 1.13 for every Tree* package ([Julia
@@ -4258,8 +4258,8 @@ steps. **The metric**, `TOVMetric{T,NK,E}` (`E` the polytrope, or
 there, where a symmetric mesh has a vertex and ForwardDiff's derivative of
 `√u` is not finite — with their `u`-derivatives at `NK` uniform knots over
 `[0, R̄²]`, cubic Hermite inside, the closed-form exterior outside: `isbits`
-`SVector`s, 4176 bytes at the default `NK = 129` (which pass as kernel
-parameters on CUDA and Metal, "Devices"), dual-generic. Measured: the table's error 2.8e−8, 1.8e−9,
+`SVector`s, 4176 bytes at the default `NK = 129` (uploaded to arrays on a
+device, "Devices"), dual-generic. Measured: the table's error 2.8e−8, 1.8e−9,
 1.2e−10 at `NK = 33, 65, 129` (fourth order); the field equations
 `∇²ψ = −2πψ⁵e` and `∇²(αψ) = 2παψ⁵(e + 6p)` hold to 2.1e−5 of `2πρ_c` at
 `NK = 129` (second order in the knots: the interpolant's second derivative;
@@ -5402,8 +5402,8 @@ recoveries, 304 of 304, in 15 minutes; the Cowling star at the default size to `
 (5.7·10⁻¹⁵ of it), in 1305 s against 13048 s on that node's 8 Xeon Gold 6442Y cores
 (`jobs/tov-cowling-device.toml`). At `Float32` the same run takes 771 s on the H200 and
 stays within 3.0·10⁻⁵ of `ρ_c` of the `Float64` run at every `10 M`, as Metal's does.
-These runs took `TOVMetric`'s tables by value, 4176 bytes of kernel parameters, which both
-devices pass; the kernels now read them from device arrays (below).
+These runs took `TOVMetric`'s tables by value; the kernels now read them from device arrays
+(below).
 
 **The recovery on a device.** Both recoveries run on both devices: the fused kernels, which
 call EntropyEOS's two levels in one kernel, pass on CUDA.jl 6.4.2, the version of the fault
@@ -5418,22 +5418,20 @@ wants the last 6.5% passes `two_phase = false` itself.
 **A table on a device.** A kernel's adaptor turns a device-resident table into an
 `isbits` view but cannot upload a host array, so a tabulated case's EOS is uploaded once
 where it enters the kernels: `eos_on(backend, eos)` (`src/device.jl`, `Adapt.adapt` to the
-backend: the CPU keeps its arrays, CUDA copies them) in `MHDProblem`, the initial data, the
-Dirichlet hooks and the interior; the hooks' wrappers (`DirichletBoundary`, `DirichletAt`,
-`AbsolutePotentialAt`) carry `Adapt` rules, without which the launch refuses the table's
-arrays inside them. A hook is a kernel argument, and CUDA limits a launch's arguments to
-32 KiB: each hook holds only what it reads (`case_boundary`: the matter's the fields, the
-EOS and the provider; a potential's the potential), since the tabulated star's fields and
-potential, each holding its metric twice (4.2 KB) and its composition (6.2 KB), are
-14.5 KB apiece, and a potential's hook with everything came to 32.8 KiB. Both were found by
-the first device run of a table (2026-11-25; until then the device tests ran ideal gases
-only): the device tests now run the DD2 star where the table is found. On an H200
-(Symmetry job 611271) every assertion holds at both types and both recoveries, 386 of 386:
-at `Float64` the DD2 star's central density is the host's to 3·10⁻¹⁶ and its reset counts
-are equal, at `Float32` they differ by 7 and 1 of 2·10⁶ (a block's share is 1.4·10⁴); and
-the same 386 on each rank of two H200s under MPI (`jobs/device-mpi.toml`, job 611272). On
-Apple's M3 Pro (Metal, `Float32`) 194 of 194, the central density within 5·10⁻⁸ of the
-host's and the reset counts equal.
+backend: the CPU keeps its arrays, CUDA copies them) in `MHDProblem` and, through `case_on`
+(below), for the initial data, the Dirichlet hooks and the interior; the hooks' wrappers
+(`DirichletBoundary`, `DirichletAt`, `AbsolutePotentialAt`) carry `Adapt` rules, without
+which the launch refuses the table's arrays inside them. A hook is a kernel argument, and
+CUDA limits a launch's arguments to 32 KiB: each hook holds only what it reads
+(`case_boundary`: the matter's the fields, the EOS and the provider; a potential's the
+potential). Both were found by the first device run of a table (2026-11-25; until then the
+device tests ran ideal gases only): the device tests now run the DD2 star where the table is
+found. On an H200 (Symmetry job 611271) every assertion holds at both types and both
+recoveries, 386 of 386: at `Float64` the DD2 star's central density is the host's to 3·10⁻¹⁶
+and its reset counts are equal, at `Float32` they differ by 7 and 1 of 2·10⁶ (a block's
+share is 1.4·10⁴); and the same 386 on each rank of two H200s under MPI
+(`jobs/device-mpi.toml`, job 611272). On Apple's M3 Pro (Metal, `Float32`) 194 of 194, the
+central density within 5·10⁻⁸ of the host's and the reset counts equal.
 
 **A metric's tables on a device.** A provider is a kernel argument, taken by value, and a
 GPU thread that indexes an argument's array at run time first copies the whole argument
@@ -5442,15 +5440,14 @@ indexed by the radius in every `point_metric`, so every thread of every kernel t
 evaluates the metric copied 4.1 KB, at every launch: Nsight Compute showed 600–1400 local
 stores a thread against 20–300 local loads in each of the right-hand side's kernels, and
 the EMF kernel's DRAM 82% busy with nothing else. So `TOVMetric{T,V,E}` is generic over its
-tables' storage, `SVector{NK,T}` as built (`StaticTOVMetric`), and `provider_on(backend,
-provider)` (`src/metric.jl`, beside `Analytic`) uploads an `Analytic` metric's tables once,
-in `MHDProblem`, as `eos_on` uploads a table: through `TOVMetric`'s `Adapt` rule, which
-copies static tables to a backend's arrays and adapts device arrays to their device views
-for a kernel. The CPU keeps the provider itself, so the host's bits are unchanged; `Flat`,
-`VertexMetric` and an `isbits` metric (`KerrSchild`) come back as they were. The hooks and
-the initial data still take the case's fields by value, the star's metric in them
-included: they run on the boundary or once. Measured on an H100 (Trillium, jobs 1418588
-and 1418794, `bin/benchmark.jl`, M2 of "The tabulated star's cost", `Float64`, ns a cell):
+tables' storage, `SVector{NK,T}` as built, and `provider_on(backend, provider)`
+(`src/metric.jl`, beside `Analytic`) uploads an `Analytic` metric's tables once, in
+`MHDProblem`, as `eos_on` uploads a table: through `TOVMetric`'s `Adapt` rule, which copies
+static tables to a backend's arrays and adapts device arrays to their device views for a
+kernel. The CPU keeps the provider itself, so the host's bits are unchanged; `Flat`,
+`VertexMetric` and an `isbits` metric (`KerrSchild`) come back as they were. Measured on an
+H100 (Trillium, jobs 1418588 and 1418794, `bin/benchmark.jl`, M2 of "The tabulated star's
+cost", `Float64`, ns a cell):
 
 | case | rhs, by value | rhs, uploaded | step, by value | step, uploaded |
 | --- | ---: | ---: | ---: | ---: |
@@ -5462,6 +5459,25 @@ flux kernels from 8.3 to 3.1 ms. The device tests pass on the H100, 386 of 386 (
 1418802), and on Metal, 154 of 154. What is left of local memory (the recovery's two
 passes, the gauge kernel: 800–1700 operations a thread at 251–255 registers) is register
 pressure, not a copy ([Where a device's step goes](#where-a-devices-step-goes)).
+
+**A case's tables on a device.** A star's `fields` and `potential` hold its metric, and a
+tabulated star's its composition too, for the initial data, the hooks and the interior. Metal
+allows one argument 4096 bytes (Metal.jl 1.13 refuses a larger one, where 1.11 passed it
+unchecked), and with the tables by value every star is over it at `Float32`: the Cowling star
+4236 bytes, the magnetized one 4260, the DD2 star 7276. So `case_on(backend, case)`
+(`src/driver.jl`) gives the case where the kernels run: its EOS and provider through
+`eos_on` and `provider_on`, its `fields` and `potential` through the `Adapt` rules of the
+structs that hold a table (`TOVStar`, `MagnetizedTOVStar`, `TabulatedTOVStar`,
+`TOVComposition`, and `WaveFields` and the turned cases' callbacks around them), which are
+generic over the tables' storage as `TOVMetric` is. It is called where a case enters the
+kernels, in `MHDProblem(f, case)`, `case_state!` and the initial adaptation; the CPU gets the
+case itself, so the host's bits are unchanged, and the host reads its own case, never the
+uploaded one. Measured on Metal at `Float32`, over the launches of every case's initial data
+and one right-hand side: a star's largest argument, the primitives' hook, is 496 bytes
+(Cowling), 520 (magnetized) and 864 (DD2) on a brick, 880 (magnetized) and 1288 (DD2) on the
+seven-patch ball, and every other case's largest is at most 224. A new case that holds a
+table gives its struct such a rule; `test/magnetized_tov_tests.jl` holds the stars to it
+without a device.
 
 **One construct crashes Metal's compiler**: a kernel's sum over the present directions
 written `sum(ntuple(j -> f(…, Val(j)), Val(D)))`, with the `Val` built from the closure's
@@ -5522,7 +5538,12 @@ what the CPU's numbers are claimed to be follows from it.
 - **A table's arrays reach a CPU kernel through `Adapt`**, as on a device: a
   `GeometricEOS` around a table is adapted by the launch.
 - **A large kernel's first compile is long.** PoCL compiles each kernel on first use and
-  keeps it in its cache (`~/.cache/pocl`, or `POCL_CACHE_DIR`), keyed by the kernel. The
+  keeps it in its cache (`~/.cache/pocl`, or `POCL_CACHE_DIR`), keyed by the kernel and the
+  CPU (its exact name on macOS, on x86-64 one of a few variants such as `avx2` and
+  `avx512`, which `POCL_KERNELLIB_NAME` chooses); a cache made before a release of PoCL and
+  GPUCompiler was found not to serve after it. The time grows faster than
+  the kernel: two table recoveries take 1180 s in one kernel and 240 s and 248 s in two, so
+  a kernel around a table holds one solve where it can. The
   tabulated star's kernels took 14 minutes in PoCL's register allocator on the laptop;
   afterwards the tabulated tests run in 89 s. CI keeps the cache between runs, and
   SimLaunch keeps one on scratch for every study of a site, which a Trillium job needs
@@ -5823,7 +5844,7 @@ and gives each a contiguous range of the Morton curve's leaves. It does everythi
 crosses ranks: the ghost exchange (bit-identical to a serial fill), the interface
 restriction, the regrid with its repartition and buffered flags, `mesh_mapreduce` (one
 partial per rank, folded in rank order), the initial adaptation's cycle, and point
-interpolation; TreeIOHDF5 writes the checkpoints. A field set's blocks are the rank's own
+interpolation; its HDF5 extension writes the checkpoints. A field set's blocks are the rank's own
 (`nblocks` is local), and every kernel, every state vector and the integrator see only
 those. What is left for this package is what TreeAMR cannot know:
 
@@ -5922,7 +5943,7 @@ collective and the same on every rank:
 
 ### Checkpoints
 
-TreeIOHDF5's `save_checkpoint` and `load_checkpoint` (TreeHydro's `src/checkpoint.jl` is
+TreeAMR's `save_checkpoint` and `load_checkpoint` (TreeHydro's `src/checkpoint.jl` is
 the model; here `src/checkpoint.jl`) replace the studies' `serialize` of one `state.jls`,
 which no other rank count could read and which carried no device array:
 
@@ -5955,7 +5976,9 @@ which no other rank count could read and which carried no device array:
   resumed serially and at two ranks from a serial checkpoint, its series byte for byte.
   Only `totals0` differs, at rounding, when the checkpoint was written at another rank
   count: it is a sum.
-- **TreeIOHDF5** (registered, 0.1.10) is in `[deps]`.
+- **HDF5 is in `[deps]` only to load TreeAMR's HDF5 extension**, which implements the
+  checkpoint functions TreeAMR exports: `TreeGRRMHD.jl` imports it, so a caller need not,
+  and nothing here calls it.
 
 ### Threads and devices under MPI
 
@@ -6106,7 +6129,7 @@ neutrinos on a ball are built and studied, on the CPU and on a device (step 31).
   times, are the remedy, and the first run on a ball measures what the
   split loses without them.
 - **Checkpoints** hold the forest of patches (TreeAMR's `patch_keywords`,
-  through TreeIOHDF5) and the layout in the recipe, by value (its `repr`, the
+  through its HDF5 extension) and the layout in the recipe, by value (its `repr`, the
   type and every parameter) **(proposed**, step 29); a restart builds its sets
   on the case's layout, a restart on another layout is refused by the recipe,
   and `check_layout` refuses a forest that is not its own. *Built* (step 29):
@@ -7497,12 +7520,13 @@ it names has the reasons.
   diagnostic combines its sums before it forms a ratio ("Running
   distributed").
 - **A table on a device** ("Devices"). An EOS reaches a kernel through
-  `eos_on` (uploaded once, at `MHDProblem` and the case's initial data, hooks
-  and interior), and an analytic metric's tables through `provider_on` (at
-  `MHDProblem`); a struct that carries one into a kernel needs an `Adapt`
-  rule; a table a kernel indexes at run time is never a kernel argument by
-  value, or every GPU thread copies it; and a kernel's arguments stay under
-  CUDA's 32 KiB, so a hook carries only what it reads.
+  `eos_on`, an analytic metric's tables through `provider_on`, and a case's,
+  with those in its `fields` and `potential`, through `case_on` (at
+  `MHDProblem` and the case's initial data and adaptation); a struct that
+  carries one into a kernel needs an `Adapt` rule; a table a kernel indexes
+  at run time is never a kernel argument by value, or every GPU thread
+  copies it; and a kernel's arguments stay under CUDA's 32 KiB together and
+  Metal's 4096 bytes each, so a hook carries only what it reads.
 - **A script picks the integrator's partition from the state**:
   `partition = u isa Array ? :even : nothing`, as `mhd_integrator` does;
   `:even` on a device array is refused ("Precision and devices").
@@ -7566,7 +7590,9 @@ The commands are in `CLAUDE.md`, "Commands"; the rule for a new testset in its
   step, the multi-patch geometry's queries, sets and refusals in 2D, the Cowling star, the
   matter adapter, M0 on the Cowling star, the neutrinos' feedback in 2D, a checkpoint's
   restart, the thread comparison on the tube (`thread_workload.jl quick`) and the MPI
-  comparison of the Alfvén wave's two cases at two ranks of one thread (`mpi_workload.jl … quick`). The
+  comparison of the Alfvén wave's two cases at two ranks of one thread (`mpi_workload.jl … quick`). A
+  table reaches a kernel there as one evaluation of the EOS (`recovery_tests.jl`); the recovery around it,
+  whose two kernels PoCL compiles in four minutes each, is the gate's. The
   device tests' CPU stand-in compares a run with itself, so on the CPU every device run is
   the gate's; the local run's Metal half and the gate's GPU job run the quick tier's wave on
   a device.
@@ -7591,18 +7617,43 @@ The commands are in `CLAUDE.md`, "Commands"; the rule for a new testset in its
   two DD2 stars of the device tests on the CPU too (the hot one took 4m51 there at four
   threads under PoCL, more than the gate holds bounds-checked).
 
-**The runs and their times** (2026-12-17, on TreeAMR 0.4.1; the gate's CPU half on a
-Trillium node on 9e99dc8, TreeAMR 0.4.0; GitHub's last on TreeAMR 0.3, 2026-12-08 on
-68f0d75):
+**The runs and their times** (2026-12-22, on TreeAMR 0.4.2, the gate and GitHub's on
+e8e67d1; the laptop's and the clean checkout's 2026-12-17, on TreeAMR 0.4.1):
 
 | Run | Where | Time |
 |---|---|---|
 | local, quick tier | `Pkg.test()` on the laptop (Apple M3 Pro, 3 cores) | 389 s |
 | local, device half | `device_tests.jl` on Metal, `Float32`, after it | 80 s |
 | clean checkout | the quick tier with no `Manifest.toml`, Julia 1.13 | 447 s with PoCL's cache warm, 1393 s cold |
-| gate, CPU | `jobs/gate.toml`, one Trillium node (job 3140347) | bounds-checked 474 s, four threads 273 s, MPI 307 s |
-| gate, GPU | `jobs/gate-gpu.toml`, one H200 (Symmetry job 641952, on 15cdc24) | `Float64` 406 s, `Float32` 376 s |
-| quick, GitHub | three jobs on an AMD EPYC 9V74 runner (run 48214070110, TreeAMR 0.3) | 7m03, 6m55 and 6m34 a job; the suite 294, 270 and 241 s |
+| gate, CPU | `jobs/gate.toml`, one Trillium node (job 3186771) | bounds-checked 476 s, four threads 262 s, MPI 315 s |
+| gate, GPU | `jobs/gate-gpu.toml`, one H200 (Symmetry job 647647) | `Float64` 444 s, `Float32` 431 s |
+| quick, as GitHub runs it | `--plain --shard=k/2`, three processes, bounds-checked, on a Symmetry node (AMD EPYC 7532) | the shares 347 and 340 s with PoCL's cache warm, 440 and 402 s cold |
+| quick, GitHub | three jobs with every cache empty (runs 51162316181 and 51191505872: EPYC 9V45 and 7763, Xeon 8573C) | 8m00–10m11, 9m22–12m35 and 6m42–8m34 a job; the suite 290–379, 355–491 and 208–269 s |
+| quick, GitHub, warm | the same jobs with both caches restored (run 51195173005: EPYC 9V74 twice, Xeon 6975P-C) | 6m18, 6m39 and 4m03 a job; the suite 332, 350 and 200 s |
+
+**GitHub's caches.** A cold quick job has two things to compile: the packages (three to
+four minutes) and the CPU kernels (PoCL's, another minute or so a share). Both come from caches
+that a run on `main` saved, since a pull request restores its own and `main`'s and never
+another pull request's. Three rules in `CI.yml` keep them usable:
+
+- *One CPU for both.* On x86-64 PoCL compiles for one of a few variants of CPU, and
+  GitHub's runners of one label have AVX-512 or not (the EPYC 7763 among those seen), so
+  `POCL_KERNELLIB_NAME` is set to `avx2`, as `JULIA_CPU_TARGET` is to `x86-64-v3`. On
+  x86-64 `POCL_LLVM_CPU_NAME` does nothing.
+- *One Julia cache per set of Julia options* (CPU, bounds checks, coverage), shared by the
+  quick and the scheduled cells. A repository has 10 GB; one cache for every scheduled
+  cell took 8.7 GB of it, and GitHub dropped the quick jobs' caches on `main`.
+- *A key per run, not per commit.* A cache is never overwritten, so a key made of the
+  commit kept a second scheduled run of one commit from saving what it had compiled after
+  a dependency changed.
+
+On GitHub a quick job with every cache empty has taken 7 to 13 minutes, and with both caches
+restored from `main` 4 to 7. The Julia cache serves until a package low in the tree has a
+release: LLVM.jl's alone made a pull request with a restored
+Julia cache precompile for 138–209 s, nearly what an empty one costs. For measurements
+elsewhere, a Symmetry node with an AMD EPYC 7532 takes as long as GitHub's EPYC 9V74
+runners; its slowest, the Xeon 8370C and the EPYC 7763, take about a quarter longer
+([HISTORY.md, "The test suite"](HISTORY.md#the-test-suite)).
 
 The suite is compilation-bound: a file costs about as much inside a group as alone (each
 case compiles its own kernels), so the quick tier was cut by instances, not by mesh size.
@@ -7722,7 +7773,8 @@ suite"](HISTORY.md#the-test-suite). The coupled suite shares two helpers,
   continuation pointwise; the confined field (Duez et al.'s, at GRaM-X's
   `B_c`) and the squared density profile pointwise; σ's threshold as a
   density, the same σ at `ρ_min = 10⁻¹⁰` and `10⁻¹²` on the initial data and
-  the studies' `10⁴ ρ_min` bit for bit; the magnetized star at `h = 1` to `2M` (∇·B, `E·B`,
+  the studies' `10⁴ ρ_min` bit for bit; the stars' tables uploaded by `case_on` to a
+  stand-in device; the magnetized star at `h = 1` to `2M` (∇·B, `E·B`,
   the drift, the rest mass, the outcome map); the convergence to `h = 1/2`
   is the full tier's, the star at `h = 1` and its outcome map the gate's.
 - `test/ye_advection_tests.jl`: a smooth `Yₑ` profile carried
@@ -7985,7 +8037,7 @@ step): `cell_profile`, `field_diagnostics`, `field_drift`, `ohm_map`,
   `agree_refusal`, `isroot`, `gather_cells`, on TreeAMR's public
   communicator verbs;
 - `src/checkpoint.jl`: `save_run`, `load_run`, `restore_run!`,
-  `checkpoint_recipe`, `check_recipe`, on TreeIOHDF5; `evolve!`'s
+  `checkpoint_recipe`, `check_recipe`, on TreeAMR's checkpoints; `evolve!`'s
   `checkpoint`, `checkpoint_every` and `restart` in `src/driver.jl`;
 - `bin/mpi.jl`: the scripts' `mpi=true` (`withcomm`, `withrun`,
   `select_device!`).

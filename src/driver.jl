@@ -110,6 +110,28 @@ MHDCase(c::MHDCase{T,D}; layout) where {T,D} =
             static_potential=c.static_potential, gauge_damping=c.gauge_damping, layout)
 
 """
+    case_on(backend, case::MHDCase) -> MHDCase
+
+`case` where `backend`'s kernels read it: on the CPU the same case; on a device the case
+with its EOS ([`eos_on`](@ref)), its metric ([`provider_on`](@ref)) and the tables in its
+`fields` and `potential` uploaded, through the `Adapt` rules of the structs that hold them.
+The callbacks are kernel arguments, taken by value: a star's tables of 129 knots inside
+them are over the 4096 bytes Metal allows one argument, and every GPU thread would copy
+them. Called where a case enters the kernels — [`MHDProblem`](@ref), so its hooks and
+interior, the initial data ([`case_state!`](@ref)) and the initial adaptation — with the
+host's case, which stays the one the host reads. See "Devices" in `CODE.md`.
+"""
+case_on(::CPU, case::MHDCase) = case
+case_on(backend::Backend, c::MHDCase{T,D}) where {T,D} =
+    MHDCase(T, Val(D); fields=Adapt.adapt(backend, c.fields),
+            potential=Adapt.adapt(backend, c.potential), eos=eos_on(backend, c.eos),
+            opts=c.opts, proj=c.proj, pol=c.pol, model=c.model,
+            provider=provider_on(backend, c.provider), 𝔅̄=c.𝔅̄, periodic=c.periodic,
+            extents=c.extents, roots=c.roots, interior=c.interior,
+            static_potential=c.static_potential, gauge_damping=c.gauge_damping,
+            layout=c.layout)
+
+"""
     recovery_options(eos, ρ_min) -> (; proj, pol)
 
 The two levels of EntropyEOS's recovery as every case of this package sets
@@ -274,9 +296,9 @@ holds it.
 """
 function case_state!(u, p::MHDProblem{T,D}, case::MHDCase, t) where {T,D}
     sets = p.sets
-    eos = eos_on(get_backend(sets[SEG_U].work), case.eos)
+    case = case_on(get_backend(sets[SEG_U].work), case)
     map_blocks!(cell_average_kernel!, sets[SEG_U], statearray(u, sets, SEG_U), case.fields,
-                eos, case.provider, T(t), p.origins, p.spacings, p.geometry, p.patches,
+                case.eos, case.provider, T(t), p.origins, p.spacings, p.geometry, p.patches,
                 Val(D))
     for j in 1:3
         i = SEG_A + j - 1
@@ -474,8 +496,9 @@ end
 @inline (a::AbsolutePotentialAt)(x::NTuple{D,T}, δ) where {D,T} = (a.at(x),)
 
 # A kernel's adaptor makes a device-resident table `isbits` only through a rule for every
-# struct around it: the hooks carry the EOS ([`eos_on`](@ref) uploads it; these unwrap it
-# at the launch). Without them a tabulated case's boundary kernel is refused on a device.
+# struct around it: the hooks carry the EOS and the stars' tables ([`case_on`](@ref) uploads
+# them; these unwrap them at the launch). Without them a tabulated case's boundary kernel is
+# refused on a device.
 Adapt.adapt_structure(to, h::DirichletBoundary{R}) where {R} =
     DirichletBoundary{R}(Adapt.adapt(to, h.fields), Adapt.adapt(to, h.potential),
                          Adapt.adapt(to, h.eos), Adapt.adapt(to, h.provider);
@@ -642,21 +665,19 @@ wall_rate!(dui, p, s, m::MappedBoundary, t, δ) = wall_rate!(dui, p, s, m.hook, 
 `nothing` for a case periodic in every dimension, and otherwise one
 [`DirichletBoundary`](@ref) per evolved set, in the order `(U, A₁, A₂, A₃,
 Φ̃)` that [`MHDProblem`](@ref)'s `boundary` takes: the case's solution as the
-boundary of every set, through each set's own hook (AMR-2), its EOS `eos` (the case's,
-or the case's uploaded where the hooks run on a device, [`eos_on`](@ref)). Each hook holds
-only what it reads — the matter's the fields, `eos` and the provider, a potential's the
-potential — since a hook is a kernel argument and CUDA's are limited to 32 KiB. The potentials'
+boundary of every set, through each set's own hook (AMR-2). For hooks that run on a device
+`case` is the one there ([`case_on`](@ref)). Each hook holds only what it reads — the
+matter's the fields, the EOS and the provider, a potential's the potential — since a hook
+is a kernel argument, whose size a device limits. The potentials'
 hooks are absolute where the case declares its potential static
 (`static_potential`, decided by Erik 2026-11-03), and relative otherwise.
 """
-function case_boundary(case::MHDCase; static_potential::Bool=case.static_potential,
-                       eos=case.eos)
+function case_boundary(case::MHDCase; static_potential::Bool=case.static_potential)
     all(case.periodic) && return nothing
     # Each hook carries only what it reads: the matter's the fields, the EOS and the
     # provider (and so the primitives' hook made from it), a potential's the potential. A
-    # hook is a kernel argument, and CUDA's limit is 32 KiB: the tabulated star's fields
-    # and potential are 14.5 KB each, and a potential's hook with everything came to 32.8.
-    matter = DirichletBoundary{:U}(case.fields, nothing, eos, case.provider;
+    # hook is a kernel argument, whose size a device limits (`case_on`).
+    matter = DirichletBoundary{:U}(case.fields, nothing, case.eos, case.provider;
                                    absolute=static_potential)
     mk(R) = DirichletBoundary{R}(nothing, case.potential, nothing, nothing;
                                  absolute=static_potential)
@@ -855,7 +876,7 @@ then collective, with the same arguments on every rank; the result is the
 serial run's, bit for bit but for its sums, which agree to rounding.
 `checkpoint` is a path the run writes ([`save_run`](@ref)) after every
 `checkpoint_every`-th chunk and after the last, at the chunk boundary
-before the next chunk's regrid, with `checkpoint_io` TreeIOHDF5's I/O
+before the next chunk's regrid, with `checkpoint_io` TreeAMR's I/O
 groups; `restart` is a path it continues from ([`load_run`](@ref)), at any
 rank count, refusing a checkpoint whose recipe differs (every parameter
 that decides the numbers; `t_end` may change). The restarted run is the
@@ -999,7 +1020,7 @@ function evolve!(::Type{T}, case::MHDCase{T,D}, ::Val{D}; N::Integer, t_end, chu
         # a step, so the restarted run is the uninterrupted one bit for bit.
         ck = load_run(restart; backend, comm, types=(T,))
         check_recipe(ck.recipe, recipe)
-        # On a layout the forest is a forest of patches (TreeIOHDF5 keeps its patches and
+        # On a layout the forest is a forest of patches (the checkpoint keeps its patches and
         # glues), and the sets are built on the case's layout, which `mhd_fields` checks
         # it against (`check_layout`).
         p = build(mhd_fields(T, ck.forest; G=G, backend=backend, layout=layout))
@@ -1104,12 +1125,12 @@ function MHDProblem(f::MHDFields, case::MHDCase; limiter, ξ=nothing, interior=c
                     kw...)
     T = eltype(f.U.work)
     backend = get_backend(f.U.work)
-    eos = eos_on(backend, case.eos)                  # uploaded once, for all three
-    return MHDProblem(f; eos, opts=case.opts, proj=case.proj, pol=case.pol,
+    case = case_on(backend, case)                    # uploaded once, for all three
+    return MHDProblem(f; eos=case.eos, opts=case.opts, proj=case.proj, pol=case.pol,
                       model=case.model, provider=case.provider, 𝔅̄=case.𝔅̄,
                       ξ=resolve_ξ(T, ξ, case), limiter=limiter,
-                      boundary=case_boundary(case; eos),
-                      interior=interior_target(interior, case; eos), layout=case.layout,
+                      boundary=case_boundary(case),
+                      interior=interior_target(interior, case), layout=case.layout,
                       kw...)
 end
 
@@ -1185,10 +1206,10 @@ function adapt_case!(f::MHDFields{D}, case::MHDCase{T,D}, build; ops_U, ops_A, o
     case.layout === nothing ||
         return adapt_case_layout!(f, case, build; ops_U, ops_A, ops_Φ, refine_tol,
                                   coarsen_tol, maxlevel, ε, ε_g, buffer, maxpasses)
-    eos = eos_on(get_backend(f.U.work), case.eos)
-    hooks = case_boundary(case; eos)
+    on = case_on(get_backend(f.U.work), case)    # the case where the kernels run
+    hooks = case_boundary(on)
     hook(i) = hooks === nothing ? nothing : boundary_at(hooks[i], zero(T))
-    fl, pt, prov = case.fields, case.potential, case.provider
+    fl, pt, eos, prov = on.fields, on.potential, on.eos, on.provider
     initU = AllVariables(x -> case_cons(fl, eos, prov, point3(x), zero(T)))
     initA(R) = AllVariables(x -> (let (A, Φ̃) = pt(point3(x), zero(T))
                                       R ≤ 3 ? A[R] : Φ̃
@@ -1245,17 +1266,17 @@ function adapt_case_layout!(f::MHDFields{D}, case::MHDCase{T,D}, build; ops_U, o
                             ops_Φ, refine_tol, coarsen_tol, maxlevel, ε, ε_g, buffer,
                             maxpasses) where {T,D}
     layout = case.layout
-    eos = eos_on(get_backend(f.U.work), case.eos)
+    on = case_on(get_backend(f.U.work), case)    # the case where the kernels run
     sp = patch_spacings(geometry(T, layout), f.U.forest, T)
-    hooks = case_boundary(case; eos)
+    hooks = case_boundary(on)
     hook(i) = hooks === nothing ? nothing :
               boundary_at(with_spacings(hooks[i], sp), zero(T))
     # The initial data whether or not the case has hooks (a layout that glues every face).
-    matter = DirichletBoundary{:U}(case.fields, nothing, eos, case.provider; absolute=true)
+    matter = DirichletBoundary{:U}(on.fields, nothing, on.eos, on.provider; absolute=true)
     initU = WithPatch(AllVariables(PointFill(MappedAt(DirichletAt(matter, zero(T)),
                                                       layout))))
     initA(R) = WithPatch(AllVariables(PointFill(MappedPotentialAt(
-        DirichletAt(DirichletBoundary{R}(nothing, case.potential, nothing, nothing;
+        DirichletAt(DirichletBoundary{R}(nothing, on.potential, nothing, nothing;
                                          absolute=true), zero(T)), layout, sp))))
     ev = evolved_sets(f)                         # (U, A₁, A₂, A₃, Φ̃)
     evolved = (ev[1] => (ops_U, hook(1)),

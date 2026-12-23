@@ -15,7 +15,7 @@
 # chunk; default none), `checkpoint` (a file, or a directory holding it as `state.h5`, as
 # SimLaunch's restarts give one, that the run saves its state to every `every` chunks,
 # default 20, and resumes from if it exists: for pre-emptible queues; default none;
-# TreeIOHDF5's checkpoint, `save_run`, readable at any rank count),
+# TreeAMR's checkpoint, `save_run`, readable at any rank count),
 # `metric` (`analytic`, the default, `Analytic(TOVMetric)` at every point; or `vertex`, the
 # same metric sampled at the owned vertices into the vertex metric set and interpolated,
 # step 10's round 2, `N ≥ 10`), `state` (a file the final state is serialized to, for

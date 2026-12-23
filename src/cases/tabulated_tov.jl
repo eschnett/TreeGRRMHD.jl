@@ -20,20 +20,26 @@
 # `τ` raised). What that costs is measured, not avoided.
 
 """
-    TabulatedTOVStar{T,NK,NC}
+    TabulatedTOVStar{T,M,C}
 
-The data of the tabulated TOV case, `isbits`: the star's [`TOVMetric`](@ref)
+The data of the tabulated TOV case, `isbits` as built: the star's [`TOVMetric`](@ref)
 and the provider that serves it, its [`TOVComposition`](@ref), and the
-atmosphere `(ρ_atm, s_atm, Yₑ_atm)`, the slice's state at `ρ_min`. See
-`src/cases/tabulated_tov.jl`.
+atmosphere `(ρ_atm, s_atm, Yₑ_atm)`, the slice's state at `ρ_min`. On a device the
+tables are arrays there ([`case_on`](@ref)). See `src/cases/tabulated_tov.jl`.
 """
-struct TabulatedTOVStar{T,NK,NC}
-    metric::StaticTOVMetric{T,NK,Nothing}
-    provider::Analytic{StaticTOVMetric{T,NK,Nothing}}
-    comp::TOVComposition{T,NC}
+struct TabulatedTOVStar{T,M<:TOVMetric{T},C<:TOVComposition{T}}
+    metric::M
+    provider::Analytic{M}
+    comp::C
     ρ_atm::T
     s_atm::T
     Yₑ_atm::T
+end
+
+function Adapt.adapt_structure(to, w::TabulatedTOVStar)
+    m = Adapt.adapt(to, w.metric)
+    return TabulatedTOVStar(m, Analytic(m), Adapt.adapt(to, w.comp), w.ρ_atm, w.s_atm,
+                            w.Yₑ_atm)
 end
 
 @inline function wave_fields(w::TabulatedTOVStar, x::SVector{3,T}, t::T) where {T}

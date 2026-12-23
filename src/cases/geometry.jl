@@ -28,9 +28,11 @@ A case's `fields` and `potential` callbacks seen through the rotation
 struct TurnedFields{F}
     f::F
 end
+Adapt.@adapt_structure TurnedFields
 struct TurnedPotential{F}
     f::F
 end
+Adapt.@adapt_structure TurnedPotential
 @inline function (t::TurnedFields)(x::SVector{3}, τ)
     ρ, v, s, Yₑ, E, B = t.f(turn_xy(x), τ)
     return ρ, turn_xy(v), s, Yₑ, turn_xy(E), turn_xy(B)
@@ -98,10 +100,12 @@ struct ObliqueFields{F,T}
     f::F
     n::SVector{3,T}
 end
+Adapt.@adapt_structure ObliqueFields
 struct ObliquePotential{F,T}
     f::F
     n::SVector{3,T}
 end
+Adapt.@adapt_structure ObliquePotential
 @inline oblique_turn(n::SVector{3,T}, w::SVector{3,T}) where {T} =
     SVector(w[1] * n[1] - w[2] * n[2], w[1] * n[2] + w[2] * n[1], w[3])
 @inline function (o::ObliqueFields)(x::SVector{3,T}, t) where {T}
@@ -163,10 +167,12 @@ struct Oblique3Fields{F,T}
     f::F
     frame::NTuple{3,SVector{3,T}}
 end
+Adapt.@adapt_structure Oblique3Fields
 struct Oblique3Potential{F,T}
     f::F
     frame::NTuple{3,SVector{3,T}}
 end
+Adapt.@adapt_structure Oblique3Potential
 @inline oblique3_turn(fr, w::SVector{3}) = w[1] * fr[1] + w[2] * fr[2] + w[3] * fr[3]
 @inline function (o::Oblique3Fields)(x::SVector{3,T}, t) where {T}
     ρ, v, s, Yₑ, E, B = o.f(SVector(sum(o.frame[1] .* x), zero(T), zero(T)), t)
