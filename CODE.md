@@ -386,11 +386,12 @@ This is a **physics package** in TreeAMR's sense (its `CODE.md`,
 "Companion interface"): it uses TreeAMR's exports and its `public`
 communicator verbs, with one exception — `tov_boxes!` reads `Forest`'s
 field `leaves` —, and bounds TreeAMR from below within a minor series,
-`TreeAMR = "0.4.2"`. 0.4 is 0.3.12's API on KernelAbstractions 0.10 (its M18),
+`TreeAMR = "0.4.3"`. 0.4 is 0.3.12's API on KernelAbstractions 0.10 (its M18),
 whose CPU backend compiles every kernel as device code ([Precision and
 devices](#precision-and-devices)), 0.4.1 the first to bound a CPU workgroup
-at 64 work-items, which the tabulated stage solve needs (AMR-24), and 0.4.2 the
-first since 0.1 with the checkpoint functions ([Checkpoints](#checkpoints)); within it the
+at 64 work-items, which the tabulated stage solve needs (AMR-24), 0.4.2 the
+first since 0.1 with the checkpoint functions ([Checkpoints](#checkpoints)), and 0.4.3 the
+first to interpolate across a glue without negative weights (AMR-18); within it the
 API is 0.3's, in which 0.3
 is the release of closed blocks (M22), 0.3.3 the
 first with `isunified` and `unified_deviation`, which check that every
@@ -487,7 +488,14 @@ their record: [HISTORY.md, "TreeAMR"](HISTORY.md#treeamr)):
   form `adapt_case_layout!` hands `A`'s group in, so that an adaptive run on a
   layout refines its cube (step 29a).
 
-Waiting, for [multi-patch domains](#multi-patch-domains): AMR-17 to AMR-19
+- **AMR-18 (req, multi-patch) Interpolation across a glue without negative
+  weights.** The optical depth's sweep takes a minimum over the neighbours and need
+  not converge from ghosts that extrapolate. *Landed in TreeAMR 0.4.3* as
+  `Operators(…; glue = 2, glue_positive = true)`, which `Nτ` takes
+  (`depth_operators`; "Across a glue"); the matter and `Nν` do not, for whom its
+  first-order ghosts are too coarse.
+
+Waiting, for [multi-patch domains](#multi-patch-domains): AMR-17 and AMR-19
 improve on what AMR-16 gave.
 
 - **AMR-17 (later, multi-patch) Chart components beyond a kinked glue.**
@@ -495,11 +503,6 @@ improve on what AMR-16 gave.
   package derives them from three slots of the interpolated cell set `W`;
   TreeAMR interpolating a chart group with the maps' Jacobians would
   retire the slots ([AMR-17](#amr-17--chart-components-beyond-a-kinked-glue-later)).
-- **AMR-18 (wanted, multi-patch) Bounded interpolation across a glue.** The
-  matter's ghosts across a glue want what its ghosts at a coarse-fine face
-  have, no new extremum (AMR-4, AMR-10); the glue's interpolation is
-  unbounded at every width today
-  ([AMR-18](#amr-18--bounded-interpolation-across-a-glue-wanted)).
 - **AMR-19 (later, multi-patch) A face kind per set**, for the matter's
   outflow through a ball's outer sphere while TreeGH's set keeps its own
   condition there ("The outer boundary";
@@ -919,40 +922,6 @@ is rerun.
 
 **Workaround:** `W`'s `A_i`, from which the pass after `W`'s fill writes the
 ghost edges ("Across a glue"), marked AMR-17 in the code.
-
-#### AMR-18 — Bounded interpolation across a glue (wanted)
-
-**Why.** A ghost across a glue is a Lagrange value of `k` points a
-dimension, unbounded at every `k`: at width 2 too where the stencil is
-clamped into the patch across and extrapolates, within half a cell of that
-patch's glued face. A stellar surface or a shock crossing a glue then
-hands the matter's reconstruction a new extremum, a negative density at
-worst, as the unbounded prolongation did at a coarse-fine face (AMR-4,
-AMR-10).
-
-**API.** None new: `Operators(…; glue = k, bounded = true)`, on a cell or
-vertex set built with `glue = :interpolate`.
-
-**Semantics.** The glue's value is clamped into the range of the `2^D`
-stored points of the patch across nearest the located point — its
-bracket, or at the patch's face the stencil's own points at `k = 2` —
-and is the unbounded value, bit for bit, where no clamp acts, as AMR-10's
-is.
-
-**Upstream acceptance.** A step across a glue of the seven-patch ball and
-of a kinked 2D layout, cell- and vertex-centred, `k = 2, 4, 6`: every ghost
-within the range of its bracket; smooth data: the unbounded bits.
-
-**Downstream check.** `test/prerequisite_tests.jl` probes a bounded fill of
-a step across a glue; then P4's rotor and blast through a corner without
-the floor, at `k = 2` and 4; and the optical depth of a sphere whose surface lies
-beside a glue (`test/neutrino_ball_tests.jl`) without the neutrinos' floor.
-
-**Workaround:** `glue = 2`, and the pass after `W`'s fill floors a ghost
-beyond a kinked glue into the EOS's window (`kinked_floor_kernel!` in
-`src/kinked.jl`); and the fills of the neutrinos' `Nν` and `Nτ` are followed by a
-floor at zero of `N`, `𝓔`, `τ` and `κ` there (`kinked_positive!`), without which
-the optical depth runs away ("Across a glue"). Both marked AMR-18.
 
 #### AMR-19 — A face kind per set (later)
 
@@ -3236,8 +3205,9 @@ one cell per sweep, `1/cfl` times the speed of light, it shows the matter as
 it was about `L h · cfl` earlier, `L` the optical path in cells: on a sphere
 of 13 cells' radius moving at `v = 0.1` (step 17), 0.69 `κh` behind the
 converged `τ`. At the initial data the sweeps repeat until no cell's `τ`
-changes by more than `10⁻¹⁰` of itself (`converge!`), as many as the longest
-path is cells long. **After a regrid** `τ` is transferred with the matter's
+changes by more than `max(10⁻¹⁰, 8 eps)` of itself (`converge!`; the second is
+`Float32`'s), about as many as the longest path is cells long (up to 267 on small
+balls where the opacity spreads over four decades). **After a regrid** `τ` is transferred with the matter's
 bounded conservative operators and the sweeps go on one per step from it,
 without converging again: a Bellman–Ford fixed point is reached only once
 the boundary's information has crossed the whole path, whatever the start,
@@ -6362,7 +6332,8 @@ neutrinos' luminosity reach far beyond any cube of blocks a run can afford.
 
 Upstream it needs AMR-16 (from rung P4, and for P3 since TreeAMR 0.3.5),
 which landed in TreeAMR 0.3.9, AMR-22 (from P5), which landed in 0.3.10, and GH-11
-(from P6), which landed in TreeGH 0.1.4; AMR-17, AMR-18, AMR-19 and MP-1 improve on it ([Requests still
+(from P6), which landed in TreeGH 0.1.4, and AMR-18 (from P7), which landed in TreeAMR 0.4.3;
+AMR-17, AMR-19 and MP-1 improve on it ([Requests still
 waiting](#requests-still-waiting)).
 Rungs P0–P2 need nothing upstream. P0 is built (step 23), P1 (steps 24 and 25:
 the cells, then the fields), P2, the annulus (step 26), P3, the cube is the
@@ -6745,7 +6716,8 @@ the second is AMR-16's group of chart components:
 | `B_d` (faces), derived | chart pair `𝔅_{bc}` | the curl of `A_d` | from `W`'s `𝔅` |
 | `F_d`, `EMF_d` (`G = 0`) | chart flux, chart one-form | one number through the glue's map (AMR-16) | no ghosts |
 | `A_z`, `EMF_z` in 2D | Cartesian | one number: the patches' mean | `A_z` interpolated, order 2 |
-| `Nν`, `Nτ` (cells) | Cartesian | no point there | interpolated, order 2, at least zero |
+| `Nν` (cells) | Cartesian | no point there | interpolated, order 2, at least zero |
+| `Nτ` (cells) | Cartesian | no point there | interpolated without negative weights, first order nearest the glue |
 | `P`, `X`, the step cache | scratch | — | computed, never exchanged |
 
 - **A group of chart components.** A glue's map is a signed permutation
@@ -6814,10 +6786,10 @@ the second is AMR-16's group of chart components:
   across, so that a stellar surface or a shock crossing a glue creates no
   new extremum there. Within half a cell of that patch's own glued face
   TreeAMR clamps the stencil into the patch, and two points then
-  extrapolate; AMR-18 bounds the value there too, and at width 4, which
-  the reconstruction's constant may want **(open, measured when it
-  lands)**. Until then the pass below floors such a ghost into the EOS's
-  window. `Φ̃` takes 4 as in its prolongation, `Mv` 6 as in its fill. The
+  extrapolate; the pass below floors such a ghost into the EOS's window.
+  Weights that are not negative (AMR-18) would make it first order, which
+  the matter does not take. Width 4, for the reconstruction's constant, is
+  **(open)**. `Φ̃` takes 4 as in its prolongation, `Mv` 6 as in its fill. The
   orders are the default operators' (`default_ops_U`, `_W`, `_A`, `_Φ`: `glue
   = 2`, 2, 2 and 4; a set that copies across its glue ignores them, so a
   brick's and the annulus's runs are unchanged). `U`'s 2 builds its schedule
@@ -6848,13 +6820,13 @@ point is beyond a kinked glue when it lies past a face of its block that
 `chart_aligned`; "The mapped patch"). The stage solve and the reset read `𝔅`
 at owned cells only, and need neither the pass nor `W`'s fill.
 
-**The neutrinos' ghosts beyond a kinked glue are at least zero** (step 31;
-`kinked_positive!`, after `Nν`'s fill and after `Nτ`'s in every sweep; AMR-18). `Nτ`
-needs it: a surface beside a glue leaves a negative `κ` in the ghosts that
-extrapolate, the sweep's minimum takes it, and `τ` falls at every sweep without end
-(−14 and −24 after 1500 sweeps on small balls). With the floor every sphere
-measured converges, in 8 to 50 sweeps. For `Nν` it keeps the upwind flux from
-carrying a negative density in where a front crosses a glue **(proposed)**.
+**The neutrinos across a kinked glue** (step 31). `Nτ` is interpolated without negative
+weights (`depth_operators`; TreeAMR's `glue_positive`,
+AMR-18): its sweep
+takes a minimum, which need not converge from ghosts that extrapolate. A crossing costs
+`τ` at most about `κh/2`. `Nν` keeps the matter's stencil and is floored at zero beyond the
+glue after its fill (`kinked_positive!`), so that the upwind flux carries no negative
+density in where a front crosses **(proposed)**.
 
 ### Conservation across a glue
 
@@ -7326,7 +7298,7 @@ an **(open)** above.
     risks](#known-risks)).
 - **P7, the tabulated star with neutrinos** on a ball, distributed and on a
   device, the luminosity through a sphere against the brick's faces.
-  *(Done, step 31.)* At the suite's size
+  *(Done, step 31, with AMR-18.)* At the suite's size
   (`test/neutrino_ball_tests.jl`; gray rates in flat space on seven-patch balls): the optical depth of a sphere
   whose surface lies in the shells, beside a glue or on the cube's faces converges within
   −0.32 … +0.13 `κh` of `κ (R − r)`; in a right-hand side with feedback lepton number and
@@ -10138,8 +10110,8 @@ One is open, in the [Neutrinos](#neutrinos) section:
 - **A moving centre** for M0's closure, for when a binary is built.
 
 And these, in [Multi-patch domains](#multi-patch-domains):
-- **Width 4 for the cells' ghosts across a glue**, once it can be bounded
-  (AMR-18; "Across a glue").
+- **Width 4 for the cells' ghosts across a glue**, not bounded at a surface
+  ("Across a glue").
 - **`Mv` beyond the outer sphere** for sampled data: a cubic
   extrapolation along the radial axis ("The outer boundary").
 

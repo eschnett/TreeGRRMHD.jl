@@ -25,7 +25,8 @@
 # public communicator verbs, which had no probe), AMR-16 (TreeAMR 0.3.9, its
 # M25, the chart basis and `SetGroup`, in step 28), AMR-22 (TreeAMR 0.3.10, a group's
 # members' hooks in `regrid!`, in step 28), and AMR-23 (TreeAMR 0.3.12, a group in the
-# several-set `adapt_to_initial_data!`, in step 29a);
+# several-set `adapt_to_initial_data!`, in step 29a), and AMR-18 (TreeAMR 0.4.3, the keyword
+# `glue_positive` of `Operators`, in step 31, which had no probe);
 # the behaviour this package relies on from them is tested where it is used
 # (`test/refinement_tests.jl` for the bounded prolongations, the relative
 # hook's fixed point and the conservative transfer of the potentials,

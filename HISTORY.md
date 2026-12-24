@@ -2615,6 +2615,48 @@ run with the workaround removed. Until then `test/runtests.jl`, `coupled/runtest
 `POCL_MAX_WORK_GROUP_SIZE = 64` before any kernel runs, unless it is set already; marked
 AMR-24. It has no probe: a crash cannot be tried in a testset.
 
+#### AMR-18 — Interpolation across a glue without negative weights (landed in TreeAMR 0.4.3)
+
+*2026-12-24, landed* (TreeAMR's pull request 102), adopted in step 31. Asked for as a wish in
+step 28, for the matter, with the value clamped into its bracket; made a requirement on
+2026-12-23 by the optical depth, and changed to weights that are not negative, which Erik took.
+
+**Why.** A patch's cell centres end half a cell short of its faces, so a ghost
+across a glue can lie past the last of them, where even the stencil of width 2
+extrapolates, with a negative weight. The optical depth's sweep takes a minimum
+over the neighbours: where a ghost falls as its source rises, a disturbance goes
+round between two patches for ever. On `SevenPatchBall(1, 3, (2, 1))` at `N = 8`,
+with 10% noise on the opacity, 28 of 30 media that fill the ball never settled at
+`Float64`, nor 28 of 30 stars in the cube with a thin atmosphere; the changes from
+one sweep to the next reached twice the value itself. On a larger ball the usual end
+is a flicker of a few last digits, which `Float64`'s tolerance of `10⁻¹⁰` hides and
+`Float32` cannot resolve: DD2's hot star with neutrinos failed so on an H200. Smooth
+data converge, and so does a brick always, a refined one too (48 of 48).
+
+**API.** `Operators(…; glue = 2, glue_positive = true)`, `false` by default and
+refused for a wider `glue`, whose weights are negative between the points too.
+
+**Semantics.** Along each dimension where the ghost lies past the last centre, the
+nearest centre alone with weight 1; linear between centres as before, bit for bit.
+Every weight is at least zero and they sum to one, so a sweep is monotone, reaches an
+exact fixed point from `τ = 0`, and never enlarges a difference. The ghosts concerned,
+most of those nearest a glue, are first order.
+
+**Why not the value clamped into its bracket**, which this request first asked for:
+it bounds a ghost and is not monotone. TreeAMR's measurement: 441 of 480 noisy media
+settled with the clamp, all 480 with the keyword.
+
+**Not for the matter.** A first-order ghost beside every glue would cost it about an order
+there (not measured), so `U`, `W` and `Nν` keep the extrapolating stencil and their floors:
+`W`'s into the EOS's window (`kinked_floor_kernel!`), `Nν`'s at zero (`kinked_positive!`),
+since a surface, a shock or a front crossing a glue hands them a new extremum. A
+second-order stencil without negative weights, between the target block's last cell and the
+patch across, would serve them **(later)**.
+
+**Downstream check.** `test/neutrino_ball_tests.jl`: noisy media across the glues of the
+five-patch disk and the seven-patch ball reach a fixed point to the last bit, at both types,
+and from a random start no change grows; with the extrapolating weights both fail.
+
 ### TreeGeneralizedHarmonic
 
 **Undated.** GH-4's verbs were `gh_*` names, and "the coupled driver lives
@@ -8173,6 +8215,38 @@ results are in `CODE.md`, "Every patch: the ladder", P7.
   series is the host's (job 647737) in every digit written but for the numbers below
   `10⁻¹⁰⁰`. By 5 M the front has only begun to cross `r = 16`, so it is the neutrino totals and
   the central temperature that this compares.
+
+**2026-12-23, step 31: the optical depth does not always converge on a ball.** The device
+tests' full tier on an H200, split by type (Symmetry), passed at `Float64` (job 649733, 332 of
+332 in 54m10) and failed at `Float32` (job 649734): DD2's hot star with neutrinos on the
+seven-patch ball, with either recovery, was still changing after `converge!`'s 100000 sweeps.
+The full tier on Trillium passed (job 3198059: bounds-checked 1944 s, four threads 883 s, MPI
+360 s), as had the gate; no test had an uneven medium across a glue but that one, and at
+`Float64` its flicker is below the tolerance.
+- **What it is.** Gray opacities with noise on small balls, on the laptop, show two things: a
+  flicker of a few last digits that never dies, and an oscillation of the size of `τ` itself
+  beside the glues, at both types. Both come from the ghosts that extrapolate, whose negative
+  weights make the sweep's minimum fall where a neighbour rises. A brick settles always. The
+  floor at zero, found while planning the step, had stopped only the runaway.
+- **What cures it**: weights that are not negative. Both the glue's value clamped into its bracket
+  and the nearest centre alone, each in a scratch copy of TreeAMR, settled all of 180 media here;
+  the request first asked for the clamp, as the more accurate. The TreeAMR session's harder media
+  settled in 441 of 480 with it, and Erik took the nearest centre, `glue_positive` (TreeAMR's pull
+  request 102, 75ca579), which settles all of them and cannot let a disturbance grow.
+- **With it** (Symmetry, 2026-12-23 and 24, against that branch): the new testsets settle to the last
+  bit in 21 to 58 sweeps, in 2D and 3D at both types, and fail with the old stencil; the full tier of
+  `neutrino_ball_tests` in 742 s, the optical depth, coupling and star files (gate) in 715 s, the MPI
+  comparison in 741 s (job 650010); the device tests' full tier at `Float32` on an H200 in 1830 s, the
+  star that had failed among them (job 650011); the brick `main`'s (dd2de26) bit for bit.
+- **On TreeAMR 0.4.3** (2026-12-24), before that tolerance: the full tier on Trillium (job 3206837),
+  bounds-checked 1374 s, four threads 893 s, MPI 359 s; on an H200 at `Float64` (job 650877) 2077 s;
+  the coupled suite on Symmetry, 186 of 186 at one thread in 36m03 and at four in 27m55; on the laptop
+  the quick tier in 494 s and Metal's in 101 s.
+- **`converge!`'s tolerance** became `max(10⁻¹⁰, 8 eps(T))`, Erik's decision (2026-12-24): `10⁻¹⁰` is below
+  `Float32`'s resolution and asked for an exact fixed point there. The tests ask for that by
+  `tol = 0`, so that they would find this fault again. At `Float64` nothing changes.
+- **P7's studies stand**: the ball at `h = 0.5` to 300 M again, with it, on an H200 (job 650012, 0.26 s
+  a step): from 100 M on every luminosity, outflow and total is the first study's to `10⁻⁶`.
 
 ## Validation ladder
 

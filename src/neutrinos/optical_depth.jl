@@ -12,9 +12,11 @@
 # same at any thread count and on any backend.
 #
 # On a forest of patches (step 31, rung P7) `ℓ_cn` is between the two cells' mapped
-# centres, a ghost's in its block's own continuation, and beyond a kinked glue the
-# interpolated τ and κ are floored at zero (AMR-18): a surface near a glue leaves negative
-# values in the ghosts that extrapolate, which the minimum would carry inward without end.
+# centres, a ghost's in its block's own continuation, and across a kinked glue `Nτ` is
+# interpolated with weights that are not negative (`depth_operators`; TreeAMR's
+# `glue_positive`, AMR-18). A ghost that extrapolates falls where its source rises, and the
+# minimum then need not converge: it ran to negative τ from a surface near a glue, and
+# oscillated in an uneven medium.
 #
 # The sets: `Nτ` holds τ⁰, τ¹ and κ⁰, κ¹ of ν_e, ν̄_e, ν_x (12 variables), with
 # one ghost layer — the sweep reads one, and three would triple the fill (the
@@ -208,10 +210,10 @@ are `Nτ`'s and the work set's entries for TreeAMR's `regrid!`.
 
 `layout` *(step 23)*: the TreeMultiPatch layout of the forest, or `nothing` for a brick;
 the sweep reads the positions of its geometry provider ([`GeometryProvider`](@ref)), and
-on a layout with a kinked glue `Nτ` is interpolated across it and floored at zero beyond
-it (step 31; "Across a glue" in `CODE.md`).
+on a layout with a kinked glue `Nτ` is interpolated across it without negative weights
+([`depth_operators`](@ref); step 31; "Across a glue" in `CODE.md`).
 """
-struct OpticalDepth{FT,FS,S,H,O,V,WG,GE,PA,K}
+struct OpticalDepth{FT,FS,S,H,O,V,WG,GE,PA}
     Nτ::FT
     work::FS
     ops::Operators
@@ -222,8 +224,21 @@ struct OpticalDepth{FT,FS,S,H,O,V,WG,GE,PA,K}
     workgroupsize::WG
     geometry::GE                 # the geometry provider (step 23)
     patches::PA                  # per block its patch, `nothing` on a brick
-    kinked::K                    # `kinked_faces`, `nothing` without a kinked glue
 end
+
+"""
+    depth_operators(ops::Operators) -> Operators
+
+The operators `ops` of the matter's cells as `Nτ` takes them: the same between levels, and
+across a kinked glue of order 2 with no negative weight (TreeAMR's `glue_positive`, AMR-18),
+so that a sweep is monotone and no disturbance grows in it. The ghosts nearest a glue are
+then first order, an error of at most about `κh/2` in τ a crossing ("Across a glue" in
+`CODE.md`). Nothing changes on a brick, which has no glue.
+"""
+depth_operators(ops::Operators) =
+    Operators(; ops.prolongation, ops.restriction, ops.family, ops.bounded,
+              vertex_prolongation=ops.vertex_prolongation == 0 ? nothing :
+                                  ops.vertex_prolongation, glue=2, glue_positive=true)
 
 function OpticalDepth(::Type{T}, forest::Forest{D}; backend=CPU(),
                       ops=default_ops_U(), workgroupsize=nothing, layout=nothing) where {T,D}
@@ -237,10 +252,10 @@ function OpticalDepth(::Type{T}, forest::Forest{D}; backend=CPU(),
                      components=set_components(:Nτ), backend=backend)
     work = FieldSet{T}(forest, NTAU_WORK; G=0, centering=cellcentered(D), backend=backend)
     origins, spacings, patches = block_geometry(geom, forest, T, backend)
+    ops = depth_operators(ops)
     return OpticalDepth(Nτ, work, ops, GhostSchedule(Nτ, ops; atlas=layout),
                         CellBoundary(AllVariables(OpacityEscape())), origins, spacings,
-                        workgroupsize, geometry_on(backend, geom), patches,
-                        kinked_flags(Nτ, geom, backend))
+                        workgroupsize, geometry_on(backend, geom), patches)
 end
 OpticalDepth(forest::Forest; kwargs...) = OpticalDepth(Float64, forest; kwargs...)
 
@@ -258,8 +273,7 @@ function rebuild(od::OpticalDepth)
     layout = geometry_layout(od.geometry)
     origins, spacings, patches = block_geometry(od.geometry, forest, T, backend)
     return OpticalDepth(od.Nτ, od.work, od.ops, GhostSchedule(od.Nτ, od.ops; atlas=layout),
-                        od.hook, origins, spacings, od.workgroupsize, od.geometry, patches,
-                        kinked_flags(od.Nτ, od.geometry, backend))
+                        od.hook, origins, spacings, od.workgroupsize, od.geometry, patches)
 end
 
 """
@@ -306,7 +320,6 @@ function sweep!(od::OpticalDepth, P::FieldSet)
     T = eltype(od.Nτ.work)
     D = length(od.Nτ.G)
     fill_ghosts!(od.Nτ, od.schedule; boundary=od.hook)
-    kinked_positive!(od.Nτ, od.kinked; od.workgroupsize)
     GT, GP, GS = Val(first(od.Nτ.G)), Val(first(P.G)), Val(first(od.work.G))
     map_blocks!(sweep_kernel!, od.work, od.work.work, od.Nτ.work, P.work, od.origins,
                 od.spacings, od.geometry, od.patches, Val(D), GT, GP, GS; workgroupsize=od.workgroupsize)
@@ -316,17 +329,21 @@ function sweep!(od::OpticalDepth, P::FieldSet)
 end
 
 """
-    converge!(od, P; tol = 1e-10, maxsweeps = 100_000) -> sweeps
+    converge!(od, P; tol = max(1e-10, 8eps(T)), maxsweeps = 100_000) -> sweeps
 
 Sweeps until no τ changes by more than `tol` of itself, and the number of
-sweeps that took, the last being the one that changed nothing beyond `tol`.
+sweeps that took, the last being the one that changed nothing beyond `tol`. The default
+allows for the rounding of the set's type `T`, which at `Float32` is coarser than `1e-10`;
+`tol = 0` asks for the fixed point to the last bit, which every medium reaches from τ = 0
+([`depth_operators`](@ref)).
 From τ = 0 that is about as many sweeps as the longest optical path is
 cells long; after a regrid, which transfers τ, as many again (a Bellman–Ford
 fixed point needs the boundary's information to cross the whole path,
 whatever the start), which is why the sweeps go on one per step instead
 ("The optical depth" in `CODE.md`). Throws if `maxsweeps` are not enough.
 """
-function converge!(od::OpticalDepth, P::FieldSet; tol=1e-10, maxsweeps::Integer=100_000)
+function converge!(od::OpticalDepth, P::FieldSet;
+                   tol=max(1e-10, 8 * eps(eltype(od.Nτ.work))), maxsweeps::Integer=100_000)
     for k in 1:maxsweeps
         sweep!(od, P) ≤ tol && return k
     end

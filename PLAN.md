@@ -114,7 +114,7 @@ Stated in full in `CODE.md`, "Requests still waiting":
 | AMR-22 | a group's members' hooks in `regrid!` (found in step 28) | step 29 (P5), a ball refined | landed, TreeAMR 0.3.10 (registered 2026-12-12; TreeIOHDF5 0.2.10 the first to admit it); `regrid_pairs` hands `A`'s group |
 | AMR-23 | a group of sets in the several-set initial adaptation (found in step 29) | step 29a, an adaptive `evolve!` on a layout | landed, TreeAMR 0.3.12 (TreeIOHDF5 0.2.12 the first to admit it); `adapt_case_layout!` hands `A`'s group |
 | MP-1 | a kinked layout in 2D, `FivePatchDisk` | step 28 | wanted; workaround: the disk in `test/helpers/`, marked MP-1 |
-| AMR-18 | bounded interpolation across a glue | step 28 measures without it | wanted |
+| AMR-18 | bounded interpolation across a glue | step 31, whose optical depth does not converge on a ball without it | landed, TreeAMR 0.4.3 (`glue_positive`, registered 2026-12-24); the matter does not take it |
 | GH-11 | the coupling on a ball (with GH-7, the regrid verbs and a segment's norms) | step 30 | landed, TreeGH 0.1.4 (0f5abe8, tagged 2026-12-18, not registered; `[sources]` at `main`); the script calls the verbs, and `coupled/gh7.jl` is gone (step 30) |
 | AMR-17, AMR-19 | covector ghosts; a face kind per set | — | later |
 | AMR-20 | a patch corner beyond three glued faces, filled or refused | step 23's test (found there) | wanted; workaround: the test leaves the corners out, marked AMR-20 |
@@ -564,7 +564,7 @@ The bounds-checked run's 1092 s was a cold PoCL cache, the first gate since Tree
 `CODE.md`: "Neutrinos" (all of it), "The outer boundary" (the neutrinos), "Across a
 glue", "The scheme on a mapped patch", "Known risks" (M0's mean energy, the cold star's
 heating), "Validation ladder" 7 and 8g, rung P7. Waits: none (GH-11 landed in TreeGH
-0.1.4; AMR-18 has the workaround below). Branch `claude/step-31-neutrino-ball`, from
+0.1.4, and AMR-18, found by the step's own tests, in TreeAMR 0.4.3). Branch `claude/step-31-neutrino-ball`, from
 `main`.
 
 What is brick-only in the code is the neutrinos' part: `M0Leakage` refuses every layout,
@@ -712,7 +712,8 @@ Then: `CODE.md`'s rung P7 *(Done)* with the numbers, "Neutrinos" and "The outer 
 stating what runs on a layout and the floor, "Code layout" and "Tests"; the studies in
 `HISTORY.md`; and this step's state here.
 
-*State (2026-12-23, branch `claude/step-31-neutrino-ball`):* built at the suite's size;
+*State (2026-12-24, branch `claude/step-31-neutrino-ball`):* built, on TreeAMR 0.4.3, whose
+`glue_positive` (AMR-18) the optical depth's sweeps need to converge on a ball;
 the studies ran on 2026-12-22 and 23 and are in `CODE.md`'s ladder. They meet the acceptance,
 the sphere compared with the brick's faces with the light's travel time (Erik, 2026-12-23;
 2.0, 1.8 and 0.7%; at equal times 5–10% for ν_e, over the 4%). On an H200 the ball is the
@@ -723,8 +724,7 @@ brick's error on a ball whose shells are as fine as its cube. As built beyond th
 star on a ball needed no change; the pulse and the affine atlas run in 3D only, a testset's
 time being its kernels' compilation. `CODE.md` has the measurements, `HISTORY.md` the record.
 The local run and the coupled suite three ways pass; on Metal at `Float32` a ball with
-neutrinos is the host's run. Not done yet: the merge with
-`main`, the gate, and the device tests' full tier on an H200 with the ball's DD2 star.
+neutrinos is the host's run. Not done yet: the gate on it.
 
 ## Step 32 — Review pass
 

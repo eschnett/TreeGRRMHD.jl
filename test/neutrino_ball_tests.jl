@@ -89,12 +89,10 @@ nb_problem(case, neutrinos; N=8) =
 
 @tier_each (D == 2 ? :quick : :gate) @testset "τ of a uniform sphere across kinked glues: D=$D" for D in (2, 3)
     # Guards the optical depth on curved patches: the distance between two mapped centres,
-    # the ghosts beyond a kinked glue and their floor at zero (AMR-18), `τ = 0` at the
-    # sphere. Surfaces in the shells, just outside the cube, on the cube's faces, and the
-    # medium filling the domain. Without the floor the negative κ a surface leaves in the
-    # ghosts that extrapolate lowers τ at every sweep, without end (measured planning step
-    # 31: τ = −14 and −24 after 1500 sweeps). Measured: from −0.32 to +0.13 κh, in 8 to 26
-    # sweeps.
+    # the ghosts beyond a kinked glue, `τ = 0` at the sphere. Surfaces in the shells, just
+    # outside the cube, on the cube's faces, and the medium filling the domain. With ghosts
+    # that extrapolate, a surface leaves a negative κ in them that lowers τ at every sweep,
+    # without end (measured planning step 31: τ = −14 and −24 after 1500 sweeps; AMR-18).
     layout, Rout = D == 2 ? (NB_DISK, 2.5) : (NB_BALL, 3.0)
     for R in (Rout - 0.5, 1.2, 1.0, 10.0)
         r(x) = sqrt(sum(abs2, x))
@@ -104,6 +102,73 @@ nb_problem(case, neutrinos; N=8) =
         @test -1 ≤ q.lo && q.hi ≤ 0.5
         @test q.sweeps ≤ 60
     end
+end
+
+# An `OpticalDepth` on `layout` at type `T`, and a function that gives it the opacity of a gray
+# medium of density `ρ(r)` times `factor(rng)` at each cell, drawn from `seed`, flat space.
+function nb_noisy_depth(::Type{T}, layout, D; N=8) where {T}
+    f = layout_forest(T, layout; N)
+    od = OpticalDepth(T, f; layout)
+    P = FieldSet{T}(f, NB.NP; G=3, centering=NB.cellcentered(D))
+    fill!(P.work, 0)
+    cells = CartesianIndices(ntuple(_ -> N, D))
+    r = [sqrt(sum(abs2, nb_position(od, b, Tuple(I)))) for I in cells, b in 1:nleaves(f)]
+    for v in (NB.P_GAMMA, NB.P_GAMMA + 3, NB.P_GAMMA + 5, NB.P_SQRTG)
+        selectdim(P.work, D + 1, v) .= 1
+    end
+    gray = GrayRates{T}(; κa=(1, 1 // 2, 0), κs=(0, 0, 2), η=(0, 0, 0), E=(0, 0, 0))
+    function medium!(ρ, factor, seed)
+        rng = Xoshiro(seed)
+        for b in axes(r, D + 1), I in cells
+            P.work[(Tuple(I) .+ 3)..., NB.P_RHO, b] = ρ(r[I, b]) * factor(rng)
+        end
+        NB.reset_depth!(od)
+        return opacities!(od, gray, P)
+    end
+    return od, P, medium!, gray
+end
+
+@tier_each (D == 2 ? :quick : :gate) @testset "In an uneven medium across kinked glues τ settles exactly, and no disturbance grows: D=$D, $T" for D in (2, 3), T in (Float32, Float64)
+    # Guards the sweep's monotonicity across a kinked glue, `Nτ`'s weights there not negative
+    # (`depth_operators`, AMR-18). With the extrapolating ones, as step 31 first built it,
+    # smooth and uniform media converged and these did not: 28 of 30 at 10% noise oscillated
+    # at `Float64`, and DD2's hot star with neutrinos on a ball never settled at `Float32` on
+    # an H200. From zero every medium reaches a fixed point to the last bit (`tol = 0`); and
+    # since a run makes one sweep a step from the τ it has, the largest change of τ from
+    # sweep to sweep, from a random start, never grows beyond rounding.
+    layout = D == 2 ? NB_DISK : SevenPatchBall{T}(NB_BALL)
+    od, P, medium!, gray = nb_noisy_depth(T, layout, D)
+    # Densities within ±10% and ±90%, spread over four decades, and a star's with noise.
+    uniform(r) = one(T)
+    star(r) = max(T(1e-7), 1 - (2r)^2)
+    noise(a) = rng -> 1 + T(a) * (2 * rand(rng, T) - 1)
+    decades(rng) = exp10(-4 * rand(rng, T))
+    sweeps = Int[]
+    for (ρ, factor) in ((uniform, noise(1 // 10)), (uniform, noise(9 // 10)),
+                        (uniform, decades), (star, noise(1 // 10))), seed in 1:3
+        medium!(ρ, factor, seed)
+        push!(sweeps, converge!(od, P; tol=0, maxsweeps=1000))
+        @test minimum(od.Nτ.work) ≥ 0
+    end
+    # The default tolerance allows for the type's rounding: it asks no more sweeps than the
+    # fixed point to the last bit does, and leaves `τ` within a few of them.
+    exact = copy(od.Nτ.work)
+    NB.reset_depth!(od)
+    opacities!(od, gray, P)
+    @test converge!(od, P) ≤ last(sweeps)
+    @test maximum(abs, od.Nτ.work .- exact) ≤ 64 * eps(T) * maximum(exact)
+    medium!(uniform, noise(9 // 10), 4)
+    rng = Xoshiro(5)
+    owned = view(od.Nτ.work, ntuple(_ -> 2:9, D)..., 1:6, :)
+    owned .= 5 .* rand.(Ref(rng), T)
+    changes = map(1:60) do _
+        before = copy(owned)
+        sweep!(od, P)
+        maximum(abs, owned .- before)
+    end
+    growth = maximum(changes[k + 1] - changes[k] for k in 1:59)
+    @info "τ in an uneven medium on kinked glues, D = $D, $T" extrema(sweeps) growth
+    @test growth ≤ 32 * eps(T) * changes[1]
 end
 
 @testset "On the annulus τ is the distance to the nearer circle" begin
