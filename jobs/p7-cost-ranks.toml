@@ -1,0 +1,29 @@
+# Step 31 (rung P7): the ball of `p7-cost.toml` on one node's 64 cores as 1, 4 and 8 ranks,
+# one after another: the wall time a step, and the recovery on the slowest rank over the
+# ranks' mean, which is what the split by leaf count loses without AMR-14's weights ("On a
+# forest of patches" in `CODE.md`).
+name = "p7-cost-ranks"
+mode = "sequential"
+placement = "numa"
+vars = { ENTROPYEOS_TABLE_DIR = "/mnt/beegfs/eschnetter/EOS" }
+
+[site.symmetry]
+time = "1:00:00"
+
+[[run]]
+label = "r1"
+cmd = "bin/neutrino_star.jl s=1 N=12 ball=24,64,96,4,2,1 t_end=3 chunk=1 r_L=16,80 width=4,8 mpi=true out=series.txt"
+ranks = 1
+threads = 64
+
+[[run]]
+label = "r4"
+cmd = "bin/neutrino_star.jl s=1 N=12 ball=24,64,96,4,2,1 t_end=3 chunk=1 r_L=16,80 width=4,8 mpi=true out=series.txt"
+ranks = 4
+threads = 16
+
+[[run]]
+label = "r8"
+cmd = "bin/neutrino_star.jl s=1 N=12 ball=24,64,96,4,2,1 t_end=3 chunk=1 r_L=16,80 width=4,8 mpi=true out=series.txt"
+ranks = 8
+threads = 8

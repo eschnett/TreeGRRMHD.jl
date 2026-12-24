@@ -155,3 +155,39 @@ end
     @test abs(injD) < 1e-8 * M0
     @test floors == 0
 end
+
+function tab_ball_star()
+    # Guards a table on a ball (step 31, rung P7): the recovery, the reset and the pass beyond
+    # a kinked glue, whose floor reads the table's entropy window, on curved patches. The
+    # suite's DD2 star at `h = 1`, MC, to `t = 2M`: measured `ρ_c` −0.6896524% against the
+    # brick's −0.6896563%, the rest mass and `D Yₑ` net of the reset to 4e−16, no entropy
+    # floor, every shell cell exactly at rest.
+    d = dd2_table()
+    star = tabulated_tov_case(Float64; d.table, d.eos, ρ_c=9.4e-4, ρ_min=1e-10, L=16, roots=4)
+    lc = MHDCase(star; layout=BL_STAR_BALL)
+    r = evolve!(lc, Val(3); N=8, t_end=2, chunk=1, limiter=:mc)
+    ρ0 = BL.central_density(r.p, exact_state(r.p, lc, 0.0), 0.0)
+    ρ1 = BL.central_density(r.p, r.u, r.t)
+    tot = conserved_totals(r.p, r.u)
+    net(v, k) = (tot[v] - r.totals0[v] - sum(c -> getproperty(c.tally, k), r.chunks)) /
+                r.totals0[v]
+    @info "DD2's star on the seven-patch ball, h = 1, t = 2M: ρ_c $((ρ1 - ρ0) / ρ0); rest " *
+          "mass net $(net(BL.U_D, :injected_D)), D Yₑ net $(net(BL.U_DYE, :injected_DYₑ))"
+    @test abs((ρ1 - ρ0) / ρ0 - (-0.006896563)) < 1e-6
+    @test abs(net(BL.U_D, :injected_D)) < 1e-14 && abs(net(BL.U_DYE, :injected_DYₑ)) < 1e-14
+    @test sum(c -> c.tally.s_floors, r.chunks) == 0
+    @test bl_speeds(r.p, r.u).shells == 0
+    return nothing
+end
+
+# The full tier's: compiling the table's kernels on curved patches took 10m49 of a node's
+# four threads with a cold cache, and under forced bounds checks more than the gate's twenty
+# minutes (step 31). The gate's own table is on the brick; the coupled suite runs a DD2 star
+# with neutrinos on a ball.
+if tier_runs(:full)
+    @dd2_gated @testset "DD2's star in the cube is the brick's, its atmosphere at rest in the shells" begin
+        tab_ball_star()
+    end
+else
+    @tier :full @testset "DD2's star in the cube is the brick's, its atmosphere at rest in the shells" begin end
+end

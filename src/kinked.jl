@@ -210,3 +210,33 @@ end
 # What `ghost_kernel!` reads of a kinked glue: the blocks' flags where `W` has the slots,
 # `nothing` (the brick's launch, as before step 28) otherwise.
 kinked_arg(p::MHDProblem) = p.f.W.nvars == NW_KINKED ? p.kinked : nothing
+
+# M0's ghosts beyond a kinked glue at least zero (step 31; AMR-18): `N` and `𝓔` are not
+# negative, and a ghost that the glue's interpolation extrapolates from a front beside it can
+# be. `Nτ` needs no floor, its weights across a glue not being negative (`depth_operators`).
+@kernel function kinked_positive_kernel!(w, @Const(kinked), N, ::Val{D}, ::Val{G},
+                                         ::Val{NV}) where {D,G,NV}
+    I = @index(Global, NTuple)                       # stored: `stored = true`
+    b = I[D + 1]
+    n = ntuple(e -> I[e] - G[e], Val(D))
+    if beyond_kinked(@inbounds(kinked[b]), n, cell_staggers(Val(D)), N)
+        for v in 1:NV
+            @inbounds w[I[1:D]..., v, b] = max(w[I[1:D]..., v, b], zero(eltype(w)))
+        end
+    end
+end
+
+"""
+    kinked_positive!(fs, kinked)
+
+Every variable of the cell set `fs` at least zero in its ghosts beyond a kinked glue, after
+its fill: M0's `Nν` (step 31; AMR-18). `kinked` is
+[`kinked_faces`](@ref)' flags on `fs`'s backend, or `nothing`, which does nothing.
+"""
+kinked_positive!(fs, ::Nothing; workgroupsize=nothing) = fs
+function kinked_positive!(fs, kinked; workgroupsize=nothing)
+    D = length(fs.G)
+    map_blocks!(kinked_positive_kernel!, fs, fs.work, kinked, fs.forest.N, Val(D), Val(fs.G),
+                Val(fs.nvars); stored=true, workgroupsize)
+    return fs
+end

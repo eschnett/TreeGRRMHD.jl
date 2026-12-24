@@ -21,7 +21,7 @@ TreeMultiPatch = "7cd1219e-1b18-4d4d-a931-ceef91256e6d"
 [sources]
 TreeGRRMHD = {path = ".."}
 
-# TreeAMR 0.4.2, as the package: the tests include its shared test code,
+# TreeAMR 0.4.3, as the package: the tests include its shared test code,
 # `test/shared/TreeTests.jl`, and their callbacks run in its kernels, which compile as
 # device code on the CPU too from 0.4 on.
 [compat]
@@ -29,5 +29,5 @@ ForwardDiff = "1"
 HDF5 = "0.17"
 MPI = "0.20"
 MultiFloats = "3"
-TreeAMR = "0.4.2"
+TreeAMR = "0.4.3"
 TreeMultiPatch = "0.1.5"

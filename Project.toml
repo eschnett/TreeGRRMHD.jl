@@ -36,8 +36,10 @@ TreeMultiPatch = "7cd1219e-1b18-4d4d-a931-ceef91256e6d"
 # `adapt_case!` hands `A`'s on a layout. TreeAMR 0.4 is 0.3.12's API on KernelAbstractions
 # 0.10, whose CPU backend (PoCL) compiles every kernel as device code ("Precision and
 # devices" in `CODE.md`), 0.4.1 the first to bound a CPU workgroup at 64 work-items,
-# which the tabulated stage solve needs (AMR-24), and 0.4.2 the first since 0.1 that has the
-# checkpoint functions itself, in the extension that HDF5 loads (the only use of HDF5 here).
+# which the tabulated stage solve needs (AMR-24), 0.4.2 the first since 0.1 that has the
+# checkpoint functions itself, in the extension that HDF5 loads (the only use of HDF5 here),
+# and 0.4.3 the first whose `Operators` take `glue_positive`, without which the neutrinos'
+# optical depth need not converge on a ball (AMR-18).
 # TreeMultiPatch 0.1.5 is the first release that admits TreeAMR 0.4.
 [sources]
 IMEXRungeKutta = {rev = "main", url = "https://github.com/eschnett/IMEXRungeKutta.jl"}
@@ -50,6 +52,6 @@ IMEXRungeKutta = "1.4"
 KernelAbstractions = "0.10"
 SpacetimeMetrics = "1.7"
 StaticArrays = "1"
-TreeAMR = "0.4.2"
+TreeAMR = "0.4.3"
 TreeMultiPatch = "0.1.5"
 julia = "1.13"

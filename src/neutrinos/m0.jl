@@ -252,10 +252,6 @@ const SEG_NU = 6
 m0_state(::Nothing, f, ops, backend, eos, geom) = nothing
 function m0_state(c0::M0Leakage, f::MHDFields{D}, ops, backend, eos, geom) where {D}
     T = eltype(f.U.work)
-    geom isa Cartesian || throw(ArgumentError(
-        "M0Leakage on a forest of patches is rung P7 (PLAN.md, step 31): its outer faces, " *
-        "through which the neutrinos escape, are rung P2's (CODE.md, \"The outer " *
-        "boundary\")"))
     c = placed(c0, T, eos, backend)
     forest = f.U.forest
     any(forest.periodic) && throw(ArgumentError(
@@ -263,14 +259,16 @@ function m0_state(c0::M0Leakage, f::MHDFields{D}, ops, backend, eos, geom) where
         "direction flips across a periodic face, so the blocks on either side would " *
         "carry the same face at different velocities and the neutrinos' totals would " *
         "not be conserved (measured in step 18)."))
-    Nν = FieldSet{T}(forest, NNU; G=f.U.G, centering=cellcentered(D),
+    # Across a glue as the matter's cells (step 31): interpolated where it is kinked.
+    Nν = FieldSet{T}(forest, NNU; G=f.U.G, centering=cellcentered(D), glue=f.U.glue,
                      components=set_components(:Nν), backend=backend)
     # The fluxes through a chart face, a group of chart components (AMR-16), as `F_d`.
     Fν = ntuple(d -> FieldSet{T}(forest, NNU; G=0, centering=face_centering(Val(D), d),
                                  components=chart_components(:Fν, D, d), backend=backend),
                 D)
     FνG = chart_group(Fν, D)
-    od = c.optical_depth ? OpticalDepth(T, forest; backend=backend, ops=ops) : nothing
+    od = c.optical_depth ? OpticalDepth(T, forest; backend=backend, ops=ops,
+                                          layout=geometry_layout(geom)) : nothing
     return M0State(c, Nν, Fν, FνG, UnifySchedule(FνG), od,
                    CellBoundary(AllVariables(NuEscape())), shifted_buffer(c, f, backend))
 end
@@ -307,7 +305,8 @@ end
 # n − e_d and n): N/√γ and 𝓔/√γ reconstructed by MC from the four cells
 # around it, densitized with the face's √γ, carried upwind at the closure's
 # velocity on each side, from that side's fluid velocity and the face
-# metric and position.
+# metric and position. On a non-affine patch (step 31) the velocity is the closure's
+# along the face's covector, `n_a,i vⁱ`, so that the flux is per logical area, as `F_d`.
 @kernel function m0_flux_kernel!(Fw, @Const(Nw), @Const(Pw), @Const(origins),
                                  @Const(spacings), geom, patches,
                                  provider, t, center, r_core, ::Val{D}, ::Val{d}, ::Val{GF},
@@ -327,8 +326,14 @@ end
     u₋₂, u₋₁, u₀, u₁ = cu(shift(n, d, -2)), cu(shift(n, d, -1)), cu(n), cu(shift(n, d, 1))
     uL = u₋₁ + mc_slope.(u₋₁ - u₋₂, u₀ - u₋₁) / 2
     uR = u₀ - mc_slope.(u₀ - u₋₁, u₁ - u₀) / 2
-    vL = m0_closure(m, uL, x, center, r_core).v[d]
-    vR = m0_closure(m, uR, x, center, r_core).v[d]
+    cL = m0_closure(m, uL, x, center, r_core).v
+    cR = m0_closure(m, uR, x, center, r_core).v
+    vL, vR = if brick_block(geom, patches, b)
+        cL[d], cR[d]
+    else
+        na = face_normal(geom, patches, @inbounds(origins[b]), h, n, Val(d), b)
+        sum(na .* cL), sum(na .* cR)
+    end
     q(c, v) = @inbounds Nw[stored(c, GN)..., v, b] / Pw[stored(c, GP)..., P_SQRTG, b]
     for v in 1:NNU
         q₋₂, q₋₁, q₀, q₁ = q(shift(n, d, -2), v), q(shift(n, d, -1), v), q(n, v),
@@ -351,7 +356,8 @@ end
 # `G^μ = −Σ Q^eff k^μ` enters `√γ τ` as `α²√γ G^t` and `√γ S_j` as `α√γ G_j`
 # ("Neutrinos", "Coupling to the matter" in `CODE.md`). The cell's rate
 # `|d ln(√γ D Yₑ)/dt|` from the emission goes into `X` (its largest in the
-# chunk).
+# chunk). On a non-affine patch (step 31) the fluxes are per logical area and their
+# difference is over the cell's volume, `V h`, as the matter's.
 @kernel function m0_rhs_kernel!(du, duU, Xw, @Const(Pw), Tw, Fs, @Const(origins),
                                 @Const(spacings), geom, patches, model, center, r_core,
                                 ::Val{D},
@@ -371,6 +377,8 @@ end
     sqrtmg = m.α * m.sqrtγ
     c = stored(n, GF)
     tc = ntuple(e -> n[e] + GT, Val(D))
+    Vh = brick_block(geom, patches, b) ? h :
+         cell_volume(geom, patches, @inbounds(origins[b]), h, n, b) * h
     Rnet = zero(T)                   # R^eff_{ν_e} − R^eff_{ν̄_e}
     Qsum = zero(T)
     for i in 1:3
@@ -381,8 +389,8 @@ end
         Qsum += Q
         dN = flux_difference_sum(zero(h), Fs, c, nu_N(i), b)
         dE = flux_difference_sum(zero(h), Fs, c, nu_E(i), b)
-        @inbounds du[n..., nu_N(i), b] = -dN / h + sqrtmg * R
-        @inbounds du[n..., nu_E(i), b] = -dE / h + sqrtmg * cl.χ * Q
+        @inbounds du[n..., nu_N(i), b] = -dN / Vh + sqrtmg * R
+        @inbounds du[n..., nu_E(i), b] = -dE / Vh + sqrtmg * cl.χ * Q
     end
     # A branch, not a product with zero (step 19: before the first right-hand
     # side `P` holds zeros, whose closure is not finite).
@@ -468,9 +476,14 @@ end
 depth_work(s::M0State) = s.od === nothing ? nothing : s.od.Nτ.work
 depth_G(s::M0State) = s.od === nothing ? Val(0) : Val(first(s.od.Nτ.G))
 
-# `prepare!`: Nν's ghosts, with NuEscape at the outer faces.
+# `prepare!`: Nν's ghosts, with NuEscape at the outer faces, and beyond a kinked glue at
+# least zero (step 31; AMR-18), so that the upwind flux carries no negative density in.
 m0_prepare!(::Nothing, p, t) = nothing
-m0_prepare!(::M0State, p, t) = (fill_set!(p, SEG_NU, t); nothing)
+function m0_prepare!(s::M0State, p, t)
+    fill_set!(p, SEG_NU, t)
+    kinked_positive!(s.Nν, kinked_arg(p); p.workgroupsize)
+    return nothing
+end
 
 # `rhs!`: the fluxes, unified at coarse-fine faces, and the tendencies.
 m0_rhs!(::Nothing, du, p, t; metric=p.provider) = nothing
@@ -606,7 +619,8 @@ end
 
 # `W(r) Fⁱ r̂_i` of N and 𝓔 of each species at an owned cell, the flux `q vⁱ`
 # at the closure's velocity from the cell's own `uⁱ`, `r̂` the coordinate radial
-# unit vector about the centre.
+# unit vector about the centre, times the cell's volume `V` per logical volume (1 on a
+# brick; step 31), so that the sum weighted by `hᴰ` is the integral.
 @kernel function luminosity_kernel!(Lw, @Const(Nw), @Const(Pw), @Const(origins),
                                     @Const(spacings), geom, patches, center, r_core, r_L,
                                     width, ::Val{D},
@@ -629,8 +643,9 @@ end
         Pc = read_vars(Pw, stored(n, GP), b, Val(NP))
         m = aux_metric(Pc)
         vr = sum(m0_closure(m, cell_u(Pc, m), x, center, r_core).v .* d) / r
+        V = cell_volume(geom, patches, @inbounds(origins[b]), h, n, b)
         for v in 1:NNU
-            @inbounds Lw[n..., v, b] = w * vr * Nw[n..., v, b]
+            @inbounds Lw[n..., v, b] = w * vr * Nw[n..., v, b] * V
         end
     end
 end
@@ -665,4 +680,61 @@ function neutrino_luminosity(p, u; r_L, width)
     return ntuple(v -> mesh_mapreduce(identity, +, zero(T), L; vars=v,
                                       weight=key -> geometry_spacing(p.geometry, T, forest,
                                                                      key)^D), Val(NNU))
+end
+
+# What leaves an owned cell through the outer faces of its block: `F` out of each, zero for
+# a cell that touches none. `outer` is [`outer_faces`](@ref)' per-block flags.
+@kernel function outflow_kernel!(Lw, Fs, @Const(outer), N, ::Val{D}, ::Val{GF}) where {D,GF}
+    I = @index(Global, NTuple)
+    b = I[D + 1]
+    n = ntuple(e -> I[e], Val(D))
+    of = @inbounds outer[b]
+    for v in 1:NNU
+        @inbounds Lw[n..., v, b] = outflow_sum(zero(eltype(Lw)), Fs, of, n, v, b, N, Val(GF))
+    end
+end
+# Written out per dimension, not a recursion over `Val(d)`, which kept a dynamic call that
+# no device compiles ("The CPU is a device").
+@inline outflow_sum(z, F::NTuple{1,Any}, of, n, v, b, N, vG::Val) =
+    z + outflow_along(z, F[1], of, n, v, b, N, vG, Val(1))
+@inline outflow_sum(z, F::NTuple{2,Any}, of, n, v, b, N, vG::Val) =
+    z + outflow_along(z, F[1], of, n, v, b, N, vG, Val(1)) +
+    outflow_along(z, F[2], of, n, v, b, N, vG, Val(2))
+@inline outflow_sum(z, F::NTuple{3,Any}, of, n, v, b, N, vG::Val) =
+    z + outflow_along(z, F[1], of, n, v, b, N, vG, Val(1)) +
+    outflow_along(z, F[2], of, n, v, b, N, vG, Val(2)) +
+    outflow_along(z, F[3], of, n, v, b, N, vG, Val(3))
+@inline function outflow_along(z, Fd, of, n, v, b, N, ::Val{GF}, ::Val{d}) where {GF,d}
+    if n[d] == 1 && @inbounds(of[d][1])
+        z -= @inbounds Fd[stored(n, GF)..., v, b]
+    end
+    if n[d] == N && @inbounds(of[d][2])
+        z += @inbounds Fd[stored(shift(n, d, 1), GF)..., v, b]
+    end
+    return z
+end
+
+"""
+    neutrino_outflow(p::MHDProblem) -> NTuple{6}
+
+The number and energy of ν_e, ν̄_e and ν_x (the `N, 𝓔` order of `Nν`) leaving per time
+through the domain's outer faces, a brick's or a ball's sphere: the sum of the fluxes
+`Fν_d` the last right-hand side left there times the faces' areas, the very numbers the
+totals of [`neutrino_totals`](@ref) lose ("Neutrinos", "M0" in `CODE.md`; step 31). `𝓔` is
+the energy at infinity, so this is the luminosity at infinity through the boundary.
+Collective, on any backend; after a regrid it needs a right-hand side first.
+"""
+function neutrino_outflow(p)
+    s = p.neutrinos
+    s === nothing && throw(ArgumentError("neutrino_outflow: the problem has no neutrinos."))
+    T = eltype(s.Nν.work)
+    forest = s.Nν.forest
+    D = length(s.Fν)
+    L = FieldSet{T}(forest, NNU; G=0, centering=cellcentered(D),
+                    backend=get_backend(s.Nν.work))
+    map_blocks!(outflow_kernel!, L, L.work, map(F -> F.work, s.Fν), p.outer, forest.N,
+                Val(D), Val(first(s.Fν).G); workgroupsize=p.workgroupsize)
+    return ntuple(v -> mesh_mapreduce(identity, +, zero(T), L; vars=v,
+                                      weight=key -> geometry_spacing(p.geometry, T, forest,
+                                                                     key)^(D - 1)), Val(NNU))
 end

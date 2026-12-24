@@ -1,0 +1,50 @@
+# Step 31 (rung P7): the hot DD2 star (`s = 1`) with neutrinos on its Cowling metric at
+# `h = 0.75, 0.5, 0.375` (`N = 8, 12, 16`), MC, `ρ_min = 1e−10`: on TreeGH's thirteen-patch
+# ball, whose cube is rung 8g's brick, to 300 M; on the `L = 96` brick, whose faces the ball's
+# sphere is compared with, to 300 M (the front reaches the sphere at about 100 M, the brick's
+# corners at about 170); and on 8g's own `L = 24` brick to 100 M. The luminosities through
+# shells at `r = 16` and 80 and what leaves through the outer faces, every M. From
+# `p7-cost.toml`'s step times the finest ball takes about 6 h, all nine about 15.5
+# node-hours. Submit each run as a job of its own (`simlaunch submit … --run <label>`).
+name = "p7-studies"
+threads = 64
+vars = { ENTROPYEOS_TABLE_DIR = "/mnt/beegfs/eschnetter/EOS" }
+
+[site.symmetry]
+time = "12:00:00"
+
+[[run]]
+label = "ball-h0.75"
+cmd = "bin/neutrino_star.jl s=1 N=8 ball=24,64,96,4,2,1 t_end=300 r_L=16,80 width=4,8 out=series.txt"
+
+[[run]]
+label = "ball-h0.5"
+cmd = "bin/neutrino_star.jl s=1 N=12 ball=24,64,96,4,2,1 t_end=300 r_L=16,80 width=4,8 out=series.txt"
+
+[[run]]
+label = "ball-h0.375"
+cmd = "bin/neutrino_star.jl s=1 N=16 ball=24,64,96,4,2,1 t_end=300 r_L=16,80 width=4,8 out=series.txt"
+
+[[run]]
+label = "brick96-h0.75"
+cmd = "bin/neutrino_star.jl s=1 N=8 L=96 levels=3 t_end=300 r_L=16,80 width=4,8 out=series.txt"
+
+[[run]]
+label = "brick96-h0.5"
+cmd = "bin/neutrino_star.jl s=1 N=12 L=96 levels=3 t_end=300 r_L=16,80 width=4,8 out=series.txt"
+
+[[run]]
+label = "brick96-h0.375"
+cmd = "bin/neutrino_star.jl s=1 N=16 L=96 levels=3 t_end=300 r_L=16,80 width=4,8 out=series.txt"
+
+[[run]]
+label = "brick24-h0.75"
+cmd = "bin/neutrino_star.jl s=1 N=8 t_end=100 r_L=16 width=4 out=series.txt"
+
+[[run]]
+label = "brick24-h0.5"
+cmd = "bin/neutrino_star.jl s=1 N=12 t_end=100 r_L=16 width=4 out=series.txt"
+
+[[run]]
+label = "brick24-h0.375"
+cmd = "bin/neutrino_star.jl s=1 N=16 t_end=100 r_L=16 width=4 out=series.txt"

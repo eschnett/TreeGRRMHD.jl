@@ -132,7 +132,7 @@ export OpticalDepth, OpacityEscape, opacities!, sweep!, converge!, depth_regrid_
        reset_depth!
 # M0 (step 18)
 export M0Leakage, NuEscape, initial_depth!, resume_neutrinos!, neutrino_totals, neutrino_tally,
-       neutrino_luminosity
+       neutrino_luminosity, neutrino_outflow
 # The driver and the cases
 export MHDCase, recovery_options, exact_state, l1_errors, mhd_integrator, evolve!,
        DirichletBoundary, case_boundary, profile_1d

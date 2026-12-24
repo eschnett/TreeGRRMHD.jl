@@ -92,13 +92,14 @@ end
 # the shell's luminosity (sums), and — last, since it reconverges `τ` from zero on the
 # final state — the number of sweeps the convergence takes, a decision every rank must
 # take alike.
-function mpi_neutrinos!(lines, tag, r)
+function mpi_neutrinos!(lines, tag, r; r_L=0.5, width=0.15)
     p, u = r.p, r.u
     Nτ = p.neutrinos.od.Nτ
     push!(lines, string(tag, " τ=", mpi_hash(gather_cells(p, gather!(statevector(Nτ), Nτ))),
                         " dYe_rate=", repr(neutrino_tally(p).dYe_rate)))
     push!(lines, string("~", tag, " neutrinos totals=", repr(neutrino_totals(p, u)), " L=",
-                        repr(neutrino_luminosity(p, u; r_L=0.5, width=0.15))))
+                        repr(neutrino_luminosity(p, u; r_L, width)), " outflow=",
+                        repr(neutrino_outflow(p))))
     push!(lines, string(tag, " sweeps=", initial_depth!(p, u, r.t)))
     return r
 end
@@ -143,7 +144,12 @@ function mpi_ball7()
                    static_potential=true, extents=ntuple(_ -> (-2.0, 2.0), 3), roots=4,
                    layout=MHD.TreeMultiPatch.SevenPatchBall(1.0, 3.0, (2, 1)))
 end
-const MPI_BALL7 = (; N=6, chunk=1 // 20, limiter=:mc)
+# With neutrinos since step 31 (rung P7): gray rates with feedback and an optical depth at
+# the blast's densities, `Nν` and `Nτ` across the glues.
+const MPI_NU7 = M0Leakage(GrayRates{Float64}(; κa=(400.0, 100.0, 0.0), κs=(100.0, 100.0, 200.0),
+                                             η=(0.05, 0.02, 0.03), E=(1e-3, 1.2e-3, 1.5e-3));
+                          center=(0.0, 0.0, 0.0), r_core=0.05)
+const MPI_BALL7 = (; N=6, chunk=1 // 20, limiter=:mc, neutrinos=MPI_NU7)
 
 mpi_wave() = alfven_wave_case(Float64; roots=4)
 mpi_tube() = atmosphere_tube_case(Float64; By=1e-3,
@@ -265,13 +271,17 @@ function mpi_cases(comm, dir, from; mode=:gate)
 
     tick("ball")
     seven = mpi_ball7()
-    mpi_result!(lines, "seven", evolve!(seven, Val(3); MPI_BALL7..., t_end=1 // 10, comm))
+    # The shell crosses the cube's faces, edges and corners.
+    shell = (; r_L=1.4, width=0.5)
+    r = mpi_result!(lines, "seven", evolve!(seven, Val(3); MPI_BALL7..., t_end=1 // 10, comm))
+    mpi_neutrinos!(lines, "seven", r; shell...)
     path = joinpath(dir, "seven.h5")
     first_ = evolve!(seven, Val(3); MPI_BALL7..., t_end=1 // 20, comm, checkpoint=path)
     push!(lines, string("seven first u=", mpi_digest(first_.p, first_.u)))
-    mpi_result!(lines, "seven restarted",
-                evolve!(seven, Val(3); MPI_BALL7..., t_end=1 // 10, comm,
-                        restart=joinpath(from, "seven.h5")))
+    r = mpi_result!(lines, "seven restarted",
+                    evolve!(seven, Val(3); MPI_BALL7..., t_end=1 // 10, comm,
+                            restart=joinpath(from, "seven.h5")))
+    mpi_neutrinos!(lines, "seven restarted", r; shell...)
 
     tick("seven")
     mpi_refusal!(lines, comm, dir)

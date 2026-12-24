@@ -2615,6 +2615,48 @@ run with the workaround removed. Until then `test/runtests.jl`, `coupled/runtest
 `POCL_MAX_WORK_GROUP_SIZE = 64` before any kernel runs, unless it is set already; marked
 AMR-24. It has no probe: a crash cannot be tried in a testset.
 
+#### AMR-18 — Interpolation across a glue without negative weights (landed in TreeAMR 0.4.3)
+
+*2026-12-24, landed* (TreeAMR's pull request 102), adopted in step 31. Asked for as a wish in
+step 28, for the matter, with the value clamped into its bracket; made a requirement on
+2026-12-23 by the optical depth, and changed to weights that are not negative, which Erik took.
+
+**Why.** A patch's cell centres end half a cell short of its faces, so a ghost
+across a glue can lie past the last of them, where even the stencil of width 2
+extrapolates, with a negative weight. The optical depth's sweep takes a minimum
+over the neighbours: where a ghost falls as its source rises, a disturbance goes
+round between two patches for ever. On `SevenPatchBall(1, 3, (2, 1))` at `N = 8`,
+with 10% noise on the opacity, 28 of 30 media that fill the ball never settled at
+`Float64`, nor 28 of 30 stars in the cube with a thin atmosphere; the changes from
+one sweep to the next reached twice the value itself. On a larger ball the usual end
+is a flicker of a few last digits, which `Float64`'s tolerance of `10⁻¹⁰` hides and
+`Float32` cannot resolve: DD2's hot star with neutrinos failed so on an H200. Smooth
+data converge, and so does a brick always, a refined one too (48 of 48).
+
+**API.** `Operators(…; glue = 2, glue_positive = true)`, `false` by default and
+refused for a wider `glue`, whose weights are negative between the points too.
+
+**Semantics.** Along each dimension where the ghost lies past the last centre, the
+nearest centre alone with weight 1; linear between centres as before, bit for bit.
+Every weight is at least zero and they sum to one, so a sweep is monotone, reaches an
+exact fixed point from `τ = 0`, and never enlarges a difference. The ghosts concerned,
+most of those nearest a glue, are first order.
+
+**Why not the value clamped into its bracket**, which this request first asked for:
+it bounds a ghost and is not monotone. TreeAMR's measurement: 441 of 480 noisy media
+settled with the clamp, all 480 with the keyword.
+
+**Not for the matter.** A first-order ghost beside every glue would cost it about an order
+there (not measured), so `U`, `W` and `Nν` keep the extrapolating stencil and their floors:
+`W`'s into the EOS's window (`kinked_floor_kernel!`), `Nν`'s at zero (`kinked_positive!`),
+since a surface, a shock or a front crossing a glue hands them a new extremum. A
+second-order stencil without negative weights, between the target block's last cell and the
+patch across, would serve them **(later)**.
+
+**Downstream check.** `test/neutrino_ball_tests.jl`: noisy media across the glues of the
+five-patch disk and the seven-patch ball reach a fixed point to the last bit, at both types,
+and from a random start no change grows; with the extrapolating weights both fail.
+
 ### TreeGeneralizedHarmonic
 
 **Undated.** GH-4's verbs were `gh_*` names, and "the coupled driver lives
@@ -8074,6 +8116,137 @@ the ladder", P6.
   are the only condition built, frozen for a binary; `evolve!` refuses a hole's run on a ball
   long enough for the sphere to reach the hole; its solved binaries' `ℋ` does not converge in
   the cells beside the boundary, and its runs are judged by radial bands.
+
+**2026-12-22, step 31: the neutrinos on a ball (rung P7), at the suite's size.** On
+`claude/step-31-neutrino-ball`, from `main` (dd2de26). The design is `CODE.md`'s "Across a
+glue", "The scheme on a mapped patch" and "The outer boundary"; what the step found:
+- **The baseline**: the coupled suite on `main` on Symmetry (job 647318), 181 of 181 at one
+  thread in 24m54, at four in 19m03, bounds-checked in 31m24. The gate had passed on 4c9f421,
+  whose tree `main`'s is.
+- **The optical depth ran away without a floor.** With `Nτ` interpolated across the glues at
+  width 2 and nothing else, none of three spheres with a surface beside a glue had converged
+  after 1500 sweeps, `τ` at −14 and −24 in two of them (`SevenPatchBall(1, 3, (2, 1))` and
+  `(2, 2)`): the ghosts that extrapolate hold a negative `κ`, and the sweep takes the
+  minimum. A medium that fills the ball converged without it, in the same sweeps as with it.
+  The floor at zero is AMR-18's workaround extended.
+- **The first ball compared was too coarse to compare.** On `SevenPatchBall(0.4, 1, (2, 1))`,
+  whose shells' radial cells are 1.5 times the cube's, M0's error across the glues was up to
+  1.38 times the brick's at the cube's `h`, over the acceptance's 1.1. The comparison is made
+  where the cells are equal, `SevenPatchBall(0.4, 1.2, (2, 2))`; the first ball stays in the
+  gate for the transport to the sphere, held to its measured errors.
+- **`neutrino_outflow`'s kernel was first a recursion over the dimensions**, which compiled in
+  2D and left a dynamic call in 3D; it is written out per dimension.
+- **A table on a ball**, never run before, needed nothing: DD2's star without neutrinos on
+  the stars' ball is the brick's to `4·10⁻⁸` in `ρ_c`.
+- **The brick bit for bit**: `bin/bitwise_compare.jl` on this tree against `main`, one
+  Symmetry node, four threads (job 647369): every array of its four cases equal to the bit,
+  the star with neutrinos among them (1341504 numbers).
+- **The files the step changes**, the same job, side by side on the node with a cold PoCL
+  cache: `neutrino_ball_tests` in the gate tier 50 passed in 627 s, in the full 62 in 870 s;
+  the optical depth, M0 and coupling files (gate) in 361 s; the star, annulus and
+  tensor-component files (gate) in 595 s; the MPI comparison (gate) 461 in 712 s; the device
+  tests' full tier with the CPU standing in 168 in 1906 s, the hot DD2 star on the
+  seven-patch ball 615 s of it. Nearly all of a new testset's time is the compilation of its
+  kernels, so the pulse and the affine atlas were cut to their 3D instances afterwards.
+- **The coupled suite with the step's changes** (job 647416): 186 of 186 at one thread in
+  37m43 and at four in 31m51, on a cold PoCL cache; DD2's hot star with neutrinos on the
+  suite's ball changes its rest mass by the reset's injection to `2.4·10⁻¹⁵` and its lepton
+  number to `1.1·10⁻¹⁵`. The bounds-checked run was cut off at the job's hour and,
+  run alone on the warm cache (job 647463), passed 186 of 186 in 44m07. DD2's star
+  without neutrinos on a ball took 10m49 of `tabulated_tov_tests` cold (job 647413).
+- **`bin/neutrino_star.jl` on a ball** ran there too: the hot star on `ThirteenPatchBall(16, 40,
+  60, (4, 2, 1))` at `h = 1` to 2 M, lepton number net of the reset to `3·10⁻¹⁶` of it.
+- **What a step costs** (jobs 647734, 647735, 647737; the hot DD2 star with neutrinos on its
+  Cowling metric, `h = 0.5`, 64 threads, EPYC 7532, after the first M): 1.78 s on the ball
+  (408 blocks), 1.23 s on the `L = 96` brick (232), 0.82 s on 8g's (120), 13 steps an M on
+  each. At 5 M the ball's and the bricks' luminosity through `r = 16`, neutrino totals and
+  central temperature agree in all seven digits written, but for the last one or two of the
+  luminosity's.
+- **Over ranks** (job 647738; one such node, the ball): 1.84 s a step as one rank of 64
+  threads, 1.57 as 4 of 16, 1.81 as 8 of 8; the recovery on the slowest rank takes 1.20 and
+  1.21 times the ranks' mean, what the split by leaf count loses without AMR-14's weights.
+- **No DD2 star runs on the ball on an H200 yet** (job 647741): the kernel of `W`'s hook at the
+  sphere takes 33.5 KiB of arguments against CUDA's 32, the star's tables by value in the
+  hook's fields, potential and metric, and the hook carries the potential too on a layout
+  with a kinked glue. The tables have to be uploaded with the case.
+- **The first gate was cut off** (389539d, Trillium job 3196409, 2026-12-23): the bounds-checked
+  run reached the job's twenty minutes with one file of 42 left, `tabulated_tov_tests`, whose
+  new testset, DD2's star on the seven-patch ball, compiles a table's kernels on curved
+  patches. It moved to the full tier. The others passed: four threads 512 s (that file 477 s of
+  it), MPI 377 s, an H200 (job 649352) `Float64` 384 s and `Float32` 370 s.
+- **The local run**: the quick tier in 492 s (three groups 257, 341 and 277 s, the files that
+  spawn 147 s; `neutrino_ball_tests` 65 s of it). On Metal at `Float32` the device tests' full
+  tier, without a table: the blast with neutrinos on the seven-patch ball is the host's run
+  with either recovery; the magnetized star is refused at its first kernel, an argument of
+  4260 bytes by value where Metal.jl takes 4096 (its fields' tables; not this step's, and
+  outside the quick tier the local run asks of Metal).
+
+**2026-12-23, step 31: rung P7's studies.** Study `s31-p7`, submitted on 2026-12-22 from the
+tree committed as 5c1d4d8, Erik choosing all ten runs; Symmetry, 64 threads a run. The
+results are in `CODE.md`, "Every patch: the ladder", P7.
+
+| run | job | node | steps | s a step | elapsed |
+|---|---|---|---|---|---|
+| ball, `h = 0.375` | 647811 | cn107 | 5190 | 2.83 | 4h16 |
+| ball, `h = 0.5` | 647813 | cn102 | 3900 | 1.54 | 1h44 |
+| ball, `h = 0.75` | 647818 | cn086 | 2610 | 0.91 | 0h53 |
+| `L = 96` brick, `h = 0.375` | 647820 | cn099 | 5190 | 1.76 | 2h41 |
+| `L = 96` brick, `h = 0.5` | 647821 | cn109 | 3900 | 1.15 | 1h18 |
+| `L = 96` brick, `h = 0.75` | 647822 | cn084 | 2610 | 0.79 | 0h45 |
+| `L = 24` brick, `h = 0.375` | 647824 | cn088 | 1730 | 1.16 | 0h37 |
+| `L = 24` brick, `h = 0.5` | 647826 | cn085 | 1300 | 0.73 | 0h19 |
+| `L = 24` brick, `h = 0.75` | 647827 | cn083 | 870 | 0.49 | 0h17 |
+| ball, coupled, `h = 0.5` | 647828 | cn095 | 1300 | 3.53 | 1h23 |
+
+- **The acceptance against the brick's faces, changed by Erik** (2026-12-23). As proposed, the
+  sphere's luminosities averaged over 200–300 M were to be the `L = 96` brick's faces' to 4%,
+  the difference falling with `h`, at equal times; that is missed, ν_e 5–10% off and not
+  falling, the energies of ν̄_e and ν_x 4.2% and 5.1% off at `h = 0.75`. It compared two
+  boundaries at different distances at the same time, and a cube's faces are not even at one
+  distance. Erik took the comparison with the light's travel time in its place, which holds. Each
+  boundary against the brick's shell at `r = 16`, delayed by the light's coordinate travel time
+  to it (for the faces the mean over the directions, 86 to 156 M), leaves the ball's sphere
+  within 0.5% and the brick's faces within 2.3, 1.7 and 0.7%, nearly all of them below it.
+- **The brick's shell at `r = 80`** agrees with its shell at `r = 16`, delayed, to 0.4%, as the
+  ball's does to 0.8%: what is lost on the brick is lost between 80 and its faces.
+- **The ball on an H200** (job 649315, cn113): `p7-cost-gpu.toml` again, from a trial merge
+  of this step with `main` (0587272), which uploads a star's tables with its case (`case_on`).
+  65 steps to 5 M, 0.344 s a step after the first M, 5.2 times the 64 threads' 1.778 s; the
+  series is the host's (job 647737) in every digit written but for the numbers below
+  `10⁻¹⁰⁰`. By 5 M the front has only begun to cross `r = 16`, so it is the neutrino totals and
+  the central temperature that this compares.
+
+**2026-12-23, step 31: the optical depth does not always converge on a ball.** The device
+tests' full tier on an H200, split by type (Symmetry), passed at `Float64` (job 649733, 332 of
+332 in 54m10) and failed at `Float32` (job 649734): DD2's hot star with neutrinos on the
+seven-patch ball, with either recovery, was still changing after `converge!`'s 100000 sweeps.
+The full tier on Trillium passed (job 3198059: bounds-checked 1944 s, four threads 883 s, MPI
+360 s), as had the gate; no test had an uneven medium across a glue but that one, and at
+`Float64` its flicker is below the tolerance.
+- **What it is.** Gray opacities with noise on small balls, on the laptop, show two things: a
+  flicker of a few last digits that never dies, and an oscillation of the size of `τ` itself
+  beside the glues, at both types. Both come from the ghosts that extrapolate, whose negative
+  weights make the sweep's minimum fall where a neighbour rises. A brick settles always. The
+  floor at zero, found while planning the step, had stopped only the runaway.
+- **What cures it**: weights that are not negative. Both the glue's value clamped into its bracket
+  and the nearest centre alone, each in a scratch copy of TreeAMR, settled all of 180 media here;
+  the request first asked for the clamp, as the more accurate. The TreeAMR session's harder media
+  settled in 441 of 480 with it, and Erik took the nearest centre, `glue_positive` (TreeAMR's pull
+  request 102, 75ca579), which settles all of them and cannot let a disturbance grow.
+- **With it** (Symmetry, 2026-12-23 and 24, against that branch): the new testsets settle to the last
+  bit in 21 to 58 sweeps, in 2D and 3D at both types, and fail with the old stencil; the full tier of
+  `neutrino_ball_tests` in 742 s, the optical depth, coupling and star files (gate) in 715 s, the MPI
+  comparison in 741 s (job 650010); the device tests' full tier at `Float32` on an H200 in 1830 s, the
+  star that had failed among them (job 650011); the brick `main`'s (dd2de26) bit for bit.
+- **On TreeAMR 0.4.3** (2026-12-24), before that tolerance: the full tier on Trillium (job 3206837),
+  bounds-checked 1374 s, four threads 893 s, MPI 359 s; on an H200 at `Float64` (job 650877) 2077 s;
+  the coupled suite on Symmetry, 186 of 186 at one thread in 36m03 and at four in 27m55; on the laptop
+  the quick tier in 494 s and Metal's in 101 s.
+- **`converge!`'s tolerance** became `max(10⁻¹⁰, 8 eps(T))`, Erik's decision (2026-12-24): `10⁻¹⁰` is below
+  `Float32`'s resolution and asked for an exact fixed point there. The tests ask for that by
+  `tol = 0`, so that they would find this fault again. At `Float64` nothing changes.
+- **P7's studies stand**: the ball at `h = 0.5` to 300 M again, with it, on an H200 (job 650012, 0.26 s
+  a step): from 100 M on every luminosity, outflow and total is the first study's to `10⁻⁶`.
 
 ## Validation ladder
 
