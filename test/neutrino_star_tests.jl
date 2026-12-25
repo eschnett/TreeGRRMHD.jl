@@ -113,6 +113,24 @@ end
                                           neutrinos=nu)
 end
 
+@testset "A run's composition is at its own type: narrowed at Float32, the table itself at Float64" begin
+    # Guards `placed`: a composition left at `Float64` in a `Float32` run is refused by
+    # Metal, which holds no `Float64` (every other backend took it, so only the device
+    # tests' full tier on Metal showed it); and a `Float64` run must read the very table.
+    d = ns_synthetic()
+    nu = M0Leakage(d.rates; composition=d.cv, center=(0.0, 0.0, 0.0), r_core=0.01)
+    view = NS_E.EOSTableView(d.eos)
+    at(T) = NS.placed(nu, T, view, CPU()).composition
+    @test at(Float64).c === d.cv.c
+    @test at(Float32) isa NS_E.CompositionView{Float32} && eltype(at(Float32).c) === Float32
+    @test NS_E.matches(at(Float32), d.eos)
+    ρ★ = NS_E.κ(d.eos) * 1e12
+    c64 = NS_E.composition(d.cv, ρ★, 5.0, 0.3)
+    c32 = NS_E.composition(at(Float32), Float32(ρ★), 5.0f0, 0.3f0)
+    @test all(f -> isapprox(getfield(c32, f), getfield(c64, f); rtol=1e-4, atol=1e-5),
+              fieldnames(typeof(c64)))
+end
+
 # The ball of `m0_tests.jl` (`helpers/m0_ball.jl`) in 2D with gray rates, feedback and an
 # optical depth, so that a restart that lost `Nν`, `Nτ` or the `P` the first implicit stage
 # reads would differ.

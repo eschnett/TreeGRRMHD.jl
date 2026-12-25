@@ -209,7 +209,8 @@ eos_view(e) = e
 
 # The `M0Leakage` at the problem's type `T` (its centre and `r_core`, which the
 # kernels combine with the cell's coordinates), and its composition checked against the
-# problem's EOS and moved to its device.
+# problem's EOS, narrowed to `T` (at `Float64` the table itself; Metal holds no `Float64`)
+# and moved to its device.
 function placed(c::M0Leakage, ::Type{T}, eos, backend) where {T}
     cv = c.composition
     if cv !== nothing
@@ -217,7 +218,7 @@ function placed(c::M0Leakage, ::Type{T}, eos, backend) where {T}
             "M0Leakage's composition was not built from the problem's EOS table " *
             "(EntropyEOS.matches is false): its densities and fractions belong to another " *
             "table."))
-        cv = Adapt.adapt(backend, cv)
+        cv = Adapt.adapt(backend, EntropyEOS.narrow(cv, T))
     end
     return M0Leakage{typeof(c.rates),T,typeof(cv)}(c.rates, SVector{3,T}(c.center),
                                                    T(c.r_core), c.feedback, c.optical_depth,
