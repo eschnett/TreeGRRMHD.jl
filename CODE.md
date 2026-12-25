@@ -7589,17 +7589,19 @@ The commands are in `CLAUDE.md`, "Commands"; the rule for a new testset in its
   two DD2 stars of the device tests on the CPU too (the hot one took 4m51 there at four
   threads under PoCL, more than the gate holds bounds-checked).
 
-**The runs and their times** (2026-12-22, on TreeAMR 0.4.2, the gate and GitHub's on
-e8e67d1; the laptop's and the clean checkout's 2026-12-17, on TreeAMR 0.4.1):
+**The runs and their times** (the laptop's quick tier and the shares on Symmetry 2026-12-24, on
+TreeAMR 0.4.3, with the host code at `-O0`; the others before that: the gate and GitHub's
+2026-12-22 on e8e67d1, TreeAMR 0.4.2, the clean checkout's and the device half's 2026-12-17,
+TreeAMR 0.4.1):
 
 | Run | Where | Time |
 |---|---|---|
-| local, quick tier | `Pkg.test()` on the laptop (Apple M3 Pro, 3 cores) | 389 s |
+| local, quick tier | `Pkg.test()` on the laptop (Apple M3 Pro, 3 cores) | 233 s |
 | local, device half | `device_tests.jl` on Metal, `Float32`, after it | 80 s |
 | clean checkout | the quick tier with no `Manifest.toml`, Julia 1.13 | 447 s with PoCL's cache warm, 1393 s cold |
 | gate, CPU | `jobs/gate.toml`, one Trillium node (job 3186771) | bounds-checked 476 s, four threads 262 s, MPI 315 s |
 | gate, GPU | `jobs/gate-gpu.toml`, one H200 (Symmetry job 647647) | `Float64` 444 s, `Float32` 431 s |
-| quick, as GitHub runs it | `--plain --shard=k/2`, three processes, bounds-checked, on a Symmetry node (AMD EPYC 7532) | the shares 347 and 340 s with PoCL's cache warm, 440 and 402 s cold |
+| quick, as GitHub runs it | `--plain --shard=k/2`, three processes, bounds-checked, on a Symmetry node (AMD EPYC 7543, a fifth faster than the 7532) | the shares 183 and 149 s with PoCL's cache warm, 209 and 185 s cold; the spawning files (`--subprocesses`) 163 and 172 s |
 | quick, GitHub | three jobs with every cache empty (runs 51162316181 and 51191505872: EPYC 9V45 and 7763, Xeon 8573C) | 8m00–10m11, 9m22–12m35 and 6m42–8m34 a job; the suite 290–379, 355–491 and 208–269 s |
 | quick, GitHub, warm | the same jobs with both caches restored (run 51195173005: EPYC 9V74 twice, Xeon 6975P-C) | 6m18, 6m39 and 4m03 a job; the suite 332, 350 and 200 s |
 
@@ -7620,15 +7622,26 @@ another pull request's. Three rules in `CI.yml` keep them usable:
   a dependency changed.
 
 On GitHub a quick job with every cache empty has taken 7 to 13 minutes, and with both caches
-restored from `main` 4 to 7. The Julia cache serves until a package low in the tree has a
-release: LLVM.jl's alone made a pull request with a restored
+restored from `main` 4 to 7, both before `-O0`. The Julia cache serves until a package low
+in the tree has a release: LLVM.jl's alone made a pull request with a restored
 Julia cache precompile for 138–209 s, nearly what an empty one costs. For measurements
 elsewhere, a Symmetry node with an AMD EPYC 7532 takes as long as GitHub's EPYC 9V74
 runners; its slowest, the Xeon 8370C and the EPYC 7763, take about a quarter longer
 ([HISTORY.md, "The test suite"](HISTORY.md#the-test-suite)).
 
-The suite is compilation-bound: a file costs about as much inside a group as alone (each
-case compiles its own kernels), so the quick tier was cut by instances, not by mesh size.
+**The quick tier's host code is compiled at `-O0`.** The suite is compilation-bound: a
+testset's body run a second time takes 0 to 17 s of the heavy ones' 20 to 60, and most of
+the rest was LLVM optimizing host code, the driver's at each case's types, that then runs
+once. So the quick suite starts itself again under `-O0` (`test/runtests.jl`; a process
+cannot change its level, and the suite's processes, the thread comparison's and the MPI
+ranks take their parent's). The kernels are the same device code either way: GPUCompiler has
+an optimization level of its own, 2, which nothing here sets, and a run at `-O0` finds every
+kernel of one at `-O2` in PoCL's cache. What the quick tier leaves to the gate, the full tier
+and the scheduled run is the optimized host code. A file named on the command line runs at
+the level `julia` is given; `julia -O0` makes it as quick as in the suite.
+
+A new testset still costs its compilation, not its mesh, so the quick tier is cut by
+instances, not by mesh size.
 Before the tiers the suite was one process including every file in order, `full` by
 default (an hour bounds-checked on Trillium, 34–55 minutes a GitHub cell for its old quick
 tier); the measurements behind each move are in [HISTORY.md, "The test

@@ -55,7 +55,9 @@ end
 # The current sheet at `M` cells from `t₀ = 1` for `t_end`.
 function rs_sheet(M, t_end; B0=1)
     case = current_sheet_case(Float64; roots=M ÷ 10, B0=B0)
-    r = evolve!(case, Val(1); N=10, t_end=t_end, limiter=:mc)
+    # Behind an inference barrier, as in `computed_once`: handed to inference through the
+    # comprehension below, `evolve!` took it 41 s where no file had compiled a 1D run before.
+    r = Base.inferencebarrier(evolve!)(case, Val(1); N=10, t_end=t_end, limiter=:mc)
     pr = profile_1d(r.p, r.u, r.t)
     ex = profile_1d(r.p, exact_state(r.p, case, r.t), r.t)
     return (; M, r, pr, ex)

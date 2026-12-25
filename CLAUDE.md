@@ -92,10 +92,11 @@ JULIA_NUM_PRECOMPILE_TASKS=3 julia --project=. -e 'using Pkg; Pkg.test()'
 ```
 
 One file or several, after the helpers (`test/helpers/`), in one process
-— what a session runs for the files it changed:
+— what a session runs for the files it changed (`-O0` as the quick suite sets
+for itself: a third of the compile time, the same kernels):
 
 ```bash
-julia --project=test test/runtests.jl wave_tests multid_tests
+julia -O0 --project=test test/runtests.jl wave_tests multid_tests
 ```
 
 `Pkg.test` does not inherit `-t`; pass `julia_args = ["--threads=4"]` for a

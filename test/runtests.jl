@@ -45,6 +45,23 @@ all(o -> o in ("--plain", "--subprocesses") || startswith(o, "--shard="), OPTION
                         "--subprocesses (the two that do) and --shard=k/n (the kth of " *
                         "n shares of the plain files); got " * join(OPTIONS, " ")))
 
+# The quick tier's host code is compiled without optimization (`-O0`): most of the tier's time
+# was LLVM optimizing host code that runs once. A kernel is optimized as ever, since
+# GPUCompiler has an optimization level of its own, so what the tier tests of the scheme is
+# the same device code; the gate and the full tier run the host code at Julia's default. The
+# level cannot change inside a process, and the suite's processes take this one's, so the
+# suite starts itself again and waits ("What the quick tier's time is" in `CODE.md`,
+# "Tests"). A file named on the command line runs at the level it is given.
+if isempty(NAMED) && !tier_runs(:gate) && Base.JLOptions().opt_level == 2
+    threads = "$(Threads.nthreads()),$(Threads.nthreads(:interactive))"
+    again = run(pipeline(`$(Base.julia_cmd()) -O0 --threads=$threads
+                          --project=$(Base.active_project()) $(@__FILE__) $ARGS`;
+                         stdout=stdout, stderr=stderr); wait=false)
+    atexit(() -> process_running(again) && kill(again))
+    wait(again)
+    exit(success(again) ? 0 : 1)
+end
+
 # The `k`th of `n` shares of `files`, by weight: the heaviest first, each to the lightest
 # share so far, as `suite_plan` packs its groups.
 function shard_files(files, (k, n))

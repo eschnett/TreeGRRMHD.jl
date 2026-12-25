@@ -10213,3 +10213,51 @@ GPUCompiler, KernelAbstractions, TreeAMR and what loads them, 19 packages, were 
 The gate on e8e67d1 passed and was posted as the status `gate`: on a Trillium node (job
 3186771) bounds-checked 476 s, four threads 262 s, MPI 315 s; on one H200 (Symmetry job
 647647) `Float64` 444 s and `Float32` 431 s.
+
+**2026-12-24, the quick tier's host code at `-O0`.** The laptop's quick tier had been over its
+five minutes in every run since pull request 41 (559, 492, 458, 462, 494 s), and GitHub's jobs
+over their ten in several: on a04acec, the merge of pull request 44, with both caches restored
+(run 51670705171), 12m20 on a Xeon 8370C, 9m00 on an EPYC 9V45 and 7m40 for the spawning files
+on an EPYC 9V74 (the suite 469, 350 and 225 s; 150–221 s of each job precompiled 24 packages
+after a TreeAMR release). Erik asked for a trim, tests moved to the gate as `TESTING.md` says.
+None had to move.
+
+*Where the time went.* The laptop's run on a04acec took 481 s: groups of 293, 331 and 331 s,
+149 s for the spawning files. The heavy testsets' bodies, run a second time in the same
+process, took 0 to 17 s of 20 to 60. Five short runs of `evolve!` in one process (three 1D cases,
+one of them twice, and the 2D rotor) took 72.5 s at Julia's default level, 50.6 s at `-O1` and
+24.6 s at `-O0`: most of the compilation was LLVM's optimization of host code. The kernels do not
+depend on the level: a run at `-O0` after one at `-O2` added none to PoCL's cache (107 before and
+after). Putting `evolve!`'s unused branches behind inference barriers changed nothing (28.4 and
+27.8 s for the first run).
+
+*What changed.* `test/runtests.jl` starts the quick suite again under `-O0`, and the quick
+weights are this configuration's. No test moved, and no assertion changed; every one passes at
+`-O0`, the allocation-free claims among them. The new groups showed one file whose time hung on
+what ran before it: `resistive_tests.jl`'s current sheet took 123 s first in its process and
+19 s after another 1D file, 41 s of the laptop's 60 being Julia inferring `evolve!` through a
+comprehension's closure (`computed_once`'s fault). It is behind an inference barrier now: 28 s
+alone on the laptop, from 59.
+
+| | a04acec | `-O0` | and new weights | and the sheet's barrier |
+|---|---|---|---|---|
+| laptop, `Pkg.test()` | 481 s | 234 s | 240, 238 s | 233 s |
+| `--plain --shard=1/2`, bounds-checked, warm | 446 s | 213 s | 294 s | 183 s |
+| `--plain --shard=2/2` | 439 s | 248 s | 192 s | 149 s |
+| `--subprocesses` | 309 s | 194 s | 197 s | 163 s |
+| the three with PoCL's cache cold | 523, 524, 322 s | 268, 341, 208 s | 310, 237, 211 s | 209, 185, 172 s |
+
+The shares ran on a Symmetry node each, an EPYC 7532 for the first three columns and an EPYC
+7543 for the last, a fifth faster (studies `grrmhd-quick-trim-base`, `grrmhd-quick-o0`,
+`grrmhd-quick-o0w` and `grrmhd-quick-last`). `resistive_tests.jl`'s gate tier passed there,
+bounds-checked, in 135 s. GitHub has not run it yet.
+
+*Tried and not kept.* Before the level was found, eight testsets had cheaper instances in the
+quick tier and their dearer ones in the gate (the cube against the brick in 2D on the five-patch
+disk, a 1D adaptive restart, the neutrinos' conservation across kinked glues left to the gate,
+and others); the files of one dimension ran in one process, since a process's first run in a
+dimension compiles most of what the later ones need; the gate's cases stood behind inference
+barriers in the MPI, thread and device files; and the quick thread comparison ran its two
+processes side by side. Together they took the laptop from 481 to about 350 s at Julia's default
+level, still over. At `-O0` they are worth some 35 s in all, for a quick tier that claims less
+or a runner with more in it.
