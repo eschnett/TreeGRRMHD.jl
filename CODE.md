@@ -7589,21 +7589,20 @@ The commands are in `CLAUDE.md`, "Commands"; the rule for a new testset in its
   two DD2 stars of the device tests on the CPU too (the hot one took 4m51 there at four
   threads under PoCL, more than the gate holds bounds-checked).
 
-**The runs and their times** (the laptop's quick tier and the shares on Symmetry 2026-12-24, on
-TreeAMR 0.4.3, with the host code at `-O0`; the others before that: the gate and GitHub's
-2026-12-22 on e8e67d1, TreeAMR 0.4.2, the clean checkout's and the device half's 2026-12-17,
-TreeAMR 0.4.1):
+**The runs and their times** (2026-12-24 and 25 on 7830b03, TreeAMR 0.4.3, the quick tier's host
+code at `-O0`; before that, the clean checkout's of 2026-12-17 on TreeAMR 0.4.1 and GitHub's
+with every cache empty of 2026-12-22 on TreeAMR 0.4.2):
 
 | Run | Where | Time |
 |---|---|---|
 | local, quick tier | `Pkg.test()` on the laptop (Apple M3 Pro, 3 cores) | 233 s |
-| local, device half | `device_tests.jl` on Metal, `Float32`, after it | 80 s |
+| local, device half | `device_tests.jl` on Metal, `Float32`, after it | 103 s |
 | clean checkout | the quick tier with no `Manifest.toml`, Julia 1.13 | 447 s with PoCL's cache warm, 1393 s cold |
-| gate, CPU | `jobs/gate.toml`, one Trillium node (job 3186771) | bounds-checked 476 s, four threads 262 s, MPI 315 s |
-| gate, GPU | `jobs/gate-gpu.toml`, one H200 (Symmetry job 647647) | `Float64` 444 s, `Float32` 431 s |
+| gate, CPU | `jobs/gate.toml`, one Trillium node (job 3216062) | bounds-checked 514 s, four threads 311 s, MPI 372 s |
+| gate, GPU | `jobs/gate-gpu.toml`, one H200 (Symmetry job 652154) | `Float64` 386 s, `Float32` 374 s |
 | quick, as GitHub runs it | `--plain --shard=k/2`, three processes, bounds-checked, on a Symmetry node (AMD EPYC 7543, a fifth faster than the 7532) | the shares 183 and 149 s with PoCL's cache warm, 209 and 185 s cold; the spawning files (`--subprocesses`) 163 and 172 s |
 | quick, GitHub | three jobs with every cache empty (runs 51162316181 and 51191505872: EPYC 9V45 and 7763, Xeon 8573C) | 8m00–10m11, 9m22–12m35 and 6m42–8m34 a job; the suite 290–379, 355–491 and 208–269 s |
-| quick, GitHub, warm | the same jobs with both caches restored (run 51195173005: EPYC 9V74 twice, Xeon 6975P-C) | 6m18, 6m39 and 4m03 a job; the suite 332, 350 and 200 s |
+| quick, GitHub, warm | the same jobs with both caches restored (runs 51817690578 and 51826710424: EPYC 9V45, 9V74 and 7763, Xeon 6975P-C and 6973P-C) | 3m54–3m58, 3m43–3m55 and 3m25–3m55 a job; the suite 187–192, 175–189 and 152–185 s |
 
 **GitHub's caches.** A cold quick job has two things to compile: the packages (three to
 four minutes) and the CPU kernels (PoCL's, another minute or so a share). Both come from caches
@@ -7621,8 +7620,8 @@ another pull request's. Three rules in `CI.yml` keep them usable:
   commit kept a second scheduled run of one commit from saving what it had compiled after
   a dependency changed.
 
-On GitHub a quick job with every cache empty has taken 7 to 13 minutes, and with both caches
-restored from `main` 4 to 7, both before `-O0`. The Julia cache serves until a package low
+On GitHub a quick job with both caches restored from `main` takes under 4 minutes; with every
+cache empty it took 7 to 13 before `-O0`. The Julia cache serves until a package low
 in the tree has a release: LLVM.jl's alone made a pull request with a restored
 Julia cache precompile for 138–209 s, nearly what an empty one costs. For measurements
 elsewhere, a Symmetry node with an AMD EPYC 7532 takes as long as GitHub's EPYC 9V74

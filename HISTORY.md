@@ -10259,7 +10259,20 @@ alone on the laptop, from 59.
 The shares ran on a Symmetry node each, an EPYC 7532 for the first three columns and an EPYC
 7543 for the last, a fifth faster (studies `grrmhd-quick-trim-base`, `grrmhd-quick-o0`,
 `grrmhd-quick-o0w` and `grrmhd-quick-last`). `resistive_tests.jl`'s gate tier passed there,
-bounds-checked, in 135 s. GitHub has not run it yet.
+bounds-checked, in 135 s.
+
+On GitHub, pull request 46 and the push that merged it (41fbbfe), both on caches restored from
+`main`, kernels compiled before `-O0` among them:
+
+| Run | plain 1 of 2 | plain 2 of 2 | subprocesses |
+|---|---|---|---|
+| 51817690578 | 3m54, suite 187 s (EPYC 9V45) | 3m55, 189 s (EPYC 9V74) | 3m25, 152 s (EPYC 9V74) |
+| 51826710424 | 3m58, 192 s (Xeon 6975P-C) | 3m43, 175 s (Xeon 6973P-C) | 3m55, 185 s (EPYC 7763) |
+
+No run has had its caches empty or a Xeon 8370C yet. The gate on 7830b03 passed and was posted as
+the status `gate`: on a Trillium node (job 3216062) bounds-checked 514 s, four threads 311 s, MPI
+372 s; on one H200 (Symmetry job 652154) `Float64` 386 s and `Float32` 374 s. The device tests on
+Metal passed in 103 s, against 80 s on 2026-12-17 (TreeAMR 0.4.1).
 
 *Tried and not kept.* Before the level was found, eight testsets had cheaper instances in the
 quick tier and their dearer ones in the gate (the cube against the brick in 2D on the five-patch
