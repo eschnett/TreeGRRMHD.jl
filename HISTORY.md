@@ -6955,6 +6955,15 @@ both recoveries, on `main` as here, for another reason: `M0Leakage`'s compositio
 `Float64` table whatever the run's type (`placed`, `src/neutrinos/m0.jl`), which Metal cannot
 hold. The quick tier passed on the laptop in 458 s (16746, 5694, 15764 and 51 passed).
 
+The stars on CUDA followed on 2026-12-25: the device tests' full tier
+(`jobs/device-tests.toml`, study `treegrrmhd-device-0587272`, Symmetry job 649316 on cn113;
+0587272, `main` with this change and before step 31; CUDA.jl 6.6.0, TreeAMR 0.4.2, EntropyEOS
+2.7.0, Julia 1.13.5) passed 556 of 556 on an H200 in 53m16s, at both types and with both
+recoveries. At `Float64` the central densities of the magnetized star, the DD2 star and the
+hot DD2 star with neutrinos are the host's to 8·10⁻¹⁶, with equal reset counts; at `Float32`
+they are the host's to 3·10⁻⁷ and the resets differ by at most 98 of 1.9·10⁶ (a block's share
+is 1.4·10⁴). The largest arguments were measured on Metal only.
+
 ## Multi-patch domains
 
 **2026-12-01, the matter in the cube only (Erik).** On TreeGH's thirteen-patch ball this
