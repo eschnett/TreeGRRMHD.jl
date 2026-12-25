@@ -531,7 +531,7 @@ A boundary hook on a forest of patches (step 24, "The scheme on a mapped patch" 
 position `chart_map(layout, ξ, p)` of TreeAMR's logical position `ξ` on the ghost's
 patch `p`, through TreeAMR's `WithPatch`. [`case_boundary`](@ref) wraps every hook of a
 case on a layout so. The matter's, the primitives' and an absolute potential's take the
-patch; TreeAMR 0.3.3's relative hook does not, and a relative potential's hook on a
+patch; TreeAMR's relative hook does not, and a relative potential's hook on a
 layout is refused, waiting for AMR-21. Since rung P2 (step 26) they run at a layout's
 outer faces, the annulus's circles: a ghost beyond a curved face, below `r₀` or above
 `r₁`, is the case's at the point the patch's own map names there, and the potentials'
@@ -1174,8 +1174,8 @@ interpolated across the glues of a forest of patches (`mhd_fields(…; glue =
 :interpolate)`, the balls) needs and a set that copies ignores, so that a brick's
 and the annulus's runs are unchanged: `W` 2, multilinear, and `Φ̃` 4, as "Across a
 glue" in `CODE.md` sets them; `U` 2, whose ghosts are never filled across a glue
-(`W`'s are), and `A_j` 2, whose fill beyond a kinked glue is wrong until AMR-16 and
-rung P4's from `W` after it (proposed in step 27).
+(`W`'s are), and `A_j` 2, which `A_z` in 2D takes; the chart members' ghosts beyond a
+kinked glue are written from `W` ([`kinked_ghosts!`](@ref)).
 """
 default_ops_U() = Operators(; prolongation=3, restriction=2, family=Conservative, bounded=true,
                             glue=2)

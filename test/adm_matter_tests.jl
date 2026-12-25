@@ -154,8 +154,10 @@ end
 # On a ball (step 30): the stored adapter's largest errors in `ρ` at the owned vertices with
 # `r ≤ r_in`, by patch kind and by whether its `4³` cells lie inside the vertex's own patch
 # (`_in`: two coarse cells from every patch face at both resolutions, `coarse` the coarse
-# run's `N`) or read the ghosts across a glue.
-function am_ball_errors(layout, N; coarse, r_in)
+# run's `N`) or read the ghosts across a glue. With them, over every owned vertex, the
+# surface's among them: the least `ρ` of either order, and at how many of the shells' order 4
+# fell back to the mean outside the atmosphere's constant state.
+function am_ball_errors(layout, N; coarse, r_in, r_far=0.0)
     case = MHDCase(tv_case(); layout)
     forest = layout_forest(Float64, layout; N)
     p = MHDProblem(mhd_fields(Float64, forest; layout), case; limiter=:ppm)
@@ -176,10 +178,17 @@ function am_ball_errors(layout, N; coarse, r_in)
         hi[pa[b]] = max.(get(hi, pa[b], z), z)
     end
     err = Dict{Tuple{Symbol,Int},Float64}()
+    least, fallbacks = Inf, 0
     for b in 1:nblocks(U), k in 1:(N + 1), j in 1:(N + 1), i in 1:(N + 1)
         n = (i, j, k)
         x = SVector{3}(AM.point_position(p.geometry, pa, o[b], h[b], n, C, b)...)
-        sqrt(sum(abs2, x)) ≤ r_in || continue
+        r = sqrt(sum(abs2, x))
+        if r ≤ r_far
+            ρ2, ρ4 = ats[1](n, b).ρ, ats[2](n, b).ρ
+            least = min(least, ρ2, ρ4)
+            fallbacks += pa[b] != 1 && ρ2 == ρ4 && ρ2 > 1.01 * case.fields.w.ρ_atm
+        end
+        r ≤ r_in || continue
         ζ = SVector(AM.point_x(o[b], h[b], n, C))
         m = 2 * h[b] * (N ÷ coarse) - 1e-12
         inside = all(ζ - lo[pa[b]] .≥ m) && all(hi[pa[b]] - ζ .≥ m)
@@ -189,7 +198,7 @@ function am_ball_errors(layout, N; coarse, r_in)
             err[(kind, order)] = max(get(err, (kind, order), 0.0), abs(at(n, b).ρ - e) / e_c)
         end
     end
-    return err
+    return (; err, least, fallbacks)
 end
 
 @testset "On a ball the stored matter adapter is fourth order on every patch, away from its glues" begin
@@ -201,8 +210,12 @@ end
     # it from `r = 2` out, at `N = 8` and `16`, inside `r ≤ 5.5`, away from its surface at
     # `R̄ = 8.1`. Beside a glue the matter's ghosts are width 2's ("Across a glue" in
     # `CODE.md`), which the adapter's `4³` cells read there, so it is second order.
-    e1 = am_ball_errors(BL_SMALL_CUBE_BALL, 8; coarse=8, r_in=5.5)
-    e2 = am_ball_errors(BL_SMALL_CUBE_BALL, 16; coarse=8, r_in=5.5)
+    # The surface itself lies in the shells and crosses their glues: out to `r = 10` the mean
+    # and the fourth order with its fallback leave no vertex a negative `ρ` (at `N = 8`).
+    coarse = am_ball_errors(BL_SMALL_CUBE_BALL, 8; coarse=8, r_in=5.5, r_far=10.0)
+    @test coarse.least ≥ 0 && coarse.fallbacks > 0
+    e1 = coarse.err
+    e2 = am_ball_errors(BL_SMALL_CUBE_BALL, 16; coarse=8, r_in=5.5).err
     rate(k) = log2(e1[k] / e2[k])
     @info "ADMMatter stored on the small-cube ball: errors in ρ at N = 16 " *
           join(("$(k[1])/$(k[2]) $(tv3(v)) (rate $(round(rate(k); digits=2)))"

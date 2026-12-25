@@ -390,12 +390,12 @@ end
     prereq_report("EOS-$n", false, "a performance request; measured by bin/benchmark.jl")
 end
 
-@testset "GH-$n: still open, detected by the coupled suite" for n in (2, 6, 7)
+@testset "GH-$n: still open, detected by the coupled suite" for n in (2, 6)
     # Guards nothing here. TreeGH is not a dependency of this package or of
     # this suite (`CODE.md`, "The coupling contract"); the coupled suite in
     # `coupled/` loads it beside this package and detects each GH item
     # there (step 11). This suite only names the ones `CODE.md` lists as
-    # open (GH-0, GH-1, GH-3 and GH-4 have landed, GH-5 is withdrawn), so
+    # open (the others have landed, GH-5 is withdrawn), so
     # that a grep of its log for `waiting:` still lists every upstream item.
     prereq_report("GH-$n", false, "open in CODE.md; detected in coupled/")
 end

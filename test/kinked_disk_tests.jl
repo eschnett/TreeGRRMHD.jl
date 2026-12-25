@@ -355,10 +355,44 @@ kd_at_corner(c, λ; ctr=SVector(1.0, 1.0, 0.0)) =
     @test all(isfinite, r.u)
 end
 
+@tier :full @testset "Noise in the potentials grows no faster than linearly on the disk" begin
+    # Guards the gauge and the fields at the kinked glues and corners against a mode at the
+    # grid's scale, which the smooth pulse above barely excites: random `A` and `Φ̃` of `10⁻³`
+    # at every point, `ξ = 0`, in vacuum, to `t = 30` (1565 steps). An unstable mode grows
+    # exponentially; the noise's static charge moves `A` linearly, on a brick too. Measured:
+    # the largest value 1.21 of its start at `t = 15` and 1.43 at 30 (the brick 1.25, 1.58).
+    s = KD.EntropyEOS.polytropic_entropy(MC_GAS, 1.0)
+    z = SVector(0.0, 0.0, 0.0)
+    case = MHDCase(Float64, Val(2); fields=MFUniform(1.0, z, s, z, z),
+                   potential=MCNoPotential(), eos=MC_GAS,
+                   KD.recovery_options(MC_GAS, 1e-9)..., model=Vacuum(), periodic=false,
+                   static_potential=true, extents=((-2.5, 2.5), (-2.5, 2.5)),
+                   roots=(1, 1), layout=KD_DISK)
+    p = kd_problem(case, KD_DISK; ξ=0)
+    u = exact_state(p, case, 0.0)
+    rng = Xoshiro(7)
+    potentials(u) = (statearray(u, p.sets, i) for i in KD.SEG_A:KD.SEG_Φ)
+    foreach(v -> v .+= 1e-3 .* (2 .* rand(rng, size(v)...) .- 1), potentials(u))
+    KD.unify_state!(u, p)
+    top(u) = maximum(v -> maximum(abs, v), potentials(u))
+    start = top(u)
+    n = 2 * cld(15 * 2 * KD.max_rate(p, u, 0.0), 0.4)
+    integ = mhd_integrator(p, u, 0.0, 30, Int(n); alias_u0=true)
+    half, full = map(1:2) do _
+        foreach(_ -> with_step_cache(() -> KD.IRK.step!(integ), p), 1:(n ÷ 2))
+        top(integ.u) / start
+    end
+    @info "Noise in the potentials on the five-patch disk: $n steps, the largest value " *
+          "$half of its start at t = 15, $full at 30"
+    @test full ≤ 2
+    @test full - half ≤ 1.5 * (half - 1)
+    @test isunified(integ.u, KD.state_sets(p), KD.state_schedules(p))
+end
+
 @tier :full @testset "The rotor and the explosion run through a patch corner as on the brick" begin
     # Guards the scheme through a corner of three patches with strong, non-linear flows,
     # where an interpolated ghost within half a cell of a patch's glued face is
-    # extrapolated and the pass floors it (AMR-18): the rotor (radius `1/5`, `W ≈ 10` at
+    # extrapolated and the pass floors it (`CODE.md`, "Across a glue"): the rotor (radius `1/5`, `W ≈ 10` at
     # its edge) to `t = 1/5`, and Komissarov's cylindrical explosion at half its size to
     # `t = 7/10`, before its front reaches the circle (whose Dirichlet data it would meet
     # at `t ≈ 0.82`, where the density falls to the atmosphere beside the circle), both
