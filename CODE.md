@@ -3504,14 +3504,15 @@ the matter's sources off, for the transport's tests (rungs 8c, 8d) and for
 a run that switches the heating on later, as Radice et al.'s binaries do.
 With `RJS96Rates` the composition comes with it,
 `M0Leakage(rates; composition = cv, …)`: `RJS96Rates` holds only
-constants, `cv` is EntropyEOS's `CompositionView`, moved to the run's device
-with the rest, and `MHDProblem` refuses it unless `matches(cv, eos)` for the
-problem's EOS; `RJS96Rates` without a composition and `GrayRates` with one
-are refused. The kernels receive the two together (`TabulatedRates`), and
-evaluate the composition at each cell's `ρ★`, `T` and `Yₑ`. The code is `src/neutrinos/`: `fermi.jl`,
-`rates.jl`, `leakage.jl`, `optical_depth.jl`, `m0.jl`; the rates touch
-nothing of the mesh, so that they can move to a package of their own when
-M1 needs them too.
+constants, `cv` is EntropyEOS's `CompositionView`, narrowed to the run's
+type and moved to its device with the rest, and `MHDProblem` refuses it
+unless `matches(cv, eos)` for the problem's EOS; `RJS96Rates` without a
+composition and `GrayRates` with one are refused. The kernels receive the
+two together (`TabulatedRates`), and evaluate the composition at each cell's
+`ρ★`, `T` and `Yₑ`. The code is `src/neutrinos/`: `fermi.jl`, `rates.jl`,
+`leakage.jl`, `optical_depth.jl`, `m0.jl`; the rates touch nothing of the
+mesh, so that they can move to a package of their own when M1 needs them
+too.
 
 ## Spacetime coupling
 
@@ -5448,9 +5449,6 @@ and one right-hand side: a star's largest argument, the primitives' hook, is 496
 seven-patch ball, and every other case's largest is at most 224. A new case that holds a
 table gives its struct such a rule; `test/magnetized_tov_tests.jl` holds the stars to it
 without a device.
-
-**DD2's star with neutrinos does not run on Metal**: its composition table is `Float64`,
-which Metal does not have. It runs on CUDA at both types.
 
 **One construct crashes Metal's compiler**: a kernel's sum over the present directions
 written `sum(ntuple(j -> f(…, Val(j)), Val(D)))`, with the `Val` built from the closure's

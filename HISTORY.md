@@ -7702,6 +7702,18 @@ hot DD2 star with neutrinos are the host's to 8·10⁻¹⁶, with equal reset co
 they are the host's to 3·10⁻⁷ and the resets differ by at most 98 of 1.9·10⁶ (a block's share
 is 1.4·10⁴). The largest arguments were measured on Metal only.
 
+**2026-12-25, the neutrinos' composition at the run's type.** What was left of the entry
+above: `placed` uploaded `M0Leakage`'s composition at `Float64` whatever the run's type, so
+Metal refused the hot DD2 star with neutrinos, and step 31's on the seven-patch ball as well
+(`main` at c1f8d47). It is now narrowed to the run's type first (EntropyEOS's `narrow`). A
+`Float64` run reads the very table it read: the hot star on the brick is `main`'s to the bit
+after four steps on the CPU (2346840 numbers, and the neutrinos' totals). A `Float32` run on
+the CPU or CUDA, which read the `Float64` table, now reads the narrowed one. On Metal (Apple
+M3 Pro, Metal.jl 1.13.0) the device tests' two hot stars pass with both recoveries: their
+central densities are the host's to 2·10⁻⁷, their resets within 8 of 1.9·10⁶ on the brick and
+equal on the ball. The quick tier passed on the laptop in 446 s (18973, 5011, 14336 and 51
+passed). The change was not run on CUDA.
+
 ## Multi-patch domains
 
 **2026-12-01, the matter in the cube only (Erik).** On TreeGH's thirteen-patch ball this
