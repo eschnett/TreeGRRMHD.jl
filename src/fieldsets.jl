@@ -185,8 +185,8 @@ The variables of the Cartesian set `set` as components of TreeAMR's `TensorField
 per slot in the slots' order, for `FieldSet`'s `components`: `:U` (`√γ D`, `√γ S_i`,
 `√γ τ`, `√γ D Yₑ`, `√γ D s`, `𝔈ⁱ`), `:W` (`ρ★`, `s`, `Yₑ`, `uⁱ`, `Eⁱ`), `:Φ` (`Φ̃`),
 `:Mv` (`α`, `βⁱ`, `γ_ij`, `K_ij`), `:Nν` (`N` and `𝓔` of each species) or `:Nτ` (`τ⁰`,
-`τ¹` of each species, then `κ⁰`, `κ¹`). The staggered sets have none until AMR-16 ("Every
-patch: symmetric balls" in `CODE.md`).
+`τ¹` of each species, then `κ⁰`, `κ¹`). The staggered sets' are
+[`chart_components`](@ref)' ("Every patch: symmetric balls" in `CODE.md`).
 """
 function set_components(set::Symbol)
     set === :U && return [scalar_component(:D); vector_components(:S);

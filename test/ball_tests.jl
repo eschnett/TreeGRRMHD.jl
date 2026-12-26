@@ -116,6 +116,57 @@ end
     @test max_div_B(rl.p, rl.u, 0.0) ≤ 16 * eps()
 end
 
+# A case on the blast's ball under Dirichlet hooks at its sphere, its potential zero.
+bl_flow_case(fields; model, 𝔅̄=SVector(0.0, 0.0, 0.0)) =
+    MHDCase(Float64, Val(3); fields, potential=MCNoPotential(), eos=MC_GAS,
+            BL.recovery_options(MC_GAS, 1e-9)..., model, 𝔅̄, periodic=false,
+            static_potential=true, extents=ntuple(_ -> (-3.0, 3.0), 3), roots=(1, 1, 1),
+            layout=BL_BLAST_BALL)
+
+@tier :gate @testset "A uniform state flowing through the ball's glues is a fixed point" begin
+    # Guards every kind of glue of the ball in 3D under a flow that crosses it: the other
+    # cases here are centred on the cube, so that nothing flows through a glue between two
+    # shells, whose exchange of axes `W`'s field, the fluxes and the electromotive forces
+    # carry (`kinked_disk_tests.jl` has the same in 2D). The flow along the background field
+    # `(0.3, −0.2, 0.25)`, so that `E = 0`. Measured: the largest tendency 8.6e−15.
+    B = SVector(0.3, -0.2, 0.25)
+    v = 0.4 * B / sqrt(sum(B .^ 2))
+    m = BL.point_metric(Flat(), 0.0, SVector(0.0, 0.0, 0.0))
+    s = BL.EntropyEOS.polytropic_entropy(MC_GAS, 1.0)
+    case = bl_flow_case(MFUniform(1.0, v, s, BL.ideal_E(m, v, B), B); model=IdealConductor(),
+                        𝔅̄=B)
+    p = MHDProblem(mhd_fields(Float64, layout_forest(Float64, BL_BLAST_BALL; N=8);
+                              layout=BL_BLAST_BALL), case; limiter=:mc)
+    u = exact_state(p, case, 0.0)
+    du = similar(u)
+    BL.mhd_rhs!(du, u, p, 0.0)
+    worst = maximum(abs, du)
+    @info "The uniform state on the seven-patch ball: the largest tendency $worst"
+    @test worst ≤ 1e-13
+    @test isunified(du, BL.state_sets(p), BL.state_schedules(p))
+end
+
+@tier :full @testset "An entropy wave oblique to every glue between the shells converges at second order" begin
+    # Guards the order through the same glues, in L1 and in L∞, where a ghost taken through
+    # the wrong permutation of the axes or a face's copies averaged with the wrong sign would
+    # leave an error of order one: `k = (π/2, π/3, −π/4)`, carried by `v = (0.3, −0.2, 0.25)`
+    # to `t = 1/4`, `:none`, at `N = 8` and 12. Measured: 2.51 in L1, 2.14 in L∞ (2.53 and
+    # 2.11 from 12 to 16).
+    s₀ = BL.EntropyEOS.polytropic_entropy(MC_GAS, 1.0)
+    w = MCPlaneWave(SVector(π / 2, π / 3, -π / 4), SVector(0.3, -0.2, 0.25), 1.0, 1.0, 5 / 3,
+                    0.1, 0.0, false, s₀)
+    case = bl_flow_case(w; model=Vacuum())
+    e = map((8, 12)) do N
+        r = evolve!(case, Val(3); N, t_end=1 // 4, chunk=1 // 4, limiter=:none)
+        ue = exact_state(r.p, case, r.t)
+        D(u) = view(statearray(u, r.p.sets, 1), :, :, :, BL.U_D, :)
+        (l1_errors(r.p, r.u, ue).U[BL.U_D], maximum(abs, D(r.u) .- D(ue)))
+    end
+    rates = log.(e[1] ./ e[2]) ./ log(12 / 8)
+    @info "The entropy wave through the ball's glues: rates of √γ D in L1 and L∞ $rates"
+    @test all(≥(1.9), rates)
+end
+
 # The blast on its ball and on the brick to `t = 1`, MC, with every step's `∇·𝔅`, whether
 # the state is unified and the least `D`.
 bl_blast_run(layout) = computed_once((:bl_blast, layout === nothing)) do
@@ -145,7 +196,7 @@ end
     # `∇·𝔅` 3.0e−16; no `D` below
     # 8.1e−5 (the brick's 9.7e−5, the ambient 10⁻⁴). The entropy floors are not the
     # brick's: 14048 (80 on the brick), every one in the shells' first layer beside the
-    # cube, a resets' measurement for AMR-18 (`CODE.md`, "Known risks").
+    # cube, whose radial cells are twice the cube's (`CODE.md`, "Known risks").
     rl, rb = bl_blast_run(BL_BLAST_BALL), bl_blast_run(nothing)
     @test all(rl.unified) && all(isfinite, rl.r.u)
     @test maximum(rl.divs) ≤ 16 * eps()

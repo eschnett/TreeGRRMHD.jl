@@ -664,7 +664,7 @@ The cell's Cartesian densitized field from `𝔅̄`, the means of its two faces'
 each logical axis ([`cell_𝔅`](@ref)): `𝔅̄` itself on a brick and an affine patch; on any
 other patch the solution of `M 𝔅 = 𝔅̄`, `M`'s row `a` the mean of the cell's two
 `a`-faces' vector areas (step 25). `M⁻¹` is `J/𝒥` to `O(h²)`, and a uniform field, whose
-faces hold `𝐒_a · 𝔅`, is its own cell field to rounding **(proposed)**: "The scheme on a
+faces hold `𝐒_a · 𝔅`, is its own cell field to rounding: "The scheme on a
 mapped patch" in `CODE.md`. A cell whose faces hold no flux has no field, and its
 areas are not mapped.
 """
@@ -689,8 +689,8 @@ cyclic (step 25): the edge's chord `ℓ = ℓ_j` ([`edge_chord`](@ref)) and the 
 at the edge's midpoint with its column `j` replaced by `ℓ`, `J̃`; the rows `a` and `b` of
 `K̃ = J̃⁻¹` and the areas `𝐒̂_a = 𝒥̃ K̃^a = J̃_b × ℓ`, `𝐒̂_b = 𝒥̃ K̃^b = ℓ × J̃_a`. In it
 `(K̃^a·β) (𝐒̂_b·B) − (K̃^b·β) (𝐒̂_a·B) = ℓ · (β × B)` exactly, so that a uniform field's
-electromotive force is its Cartesian one along the chord, to rounding, with a shift
-**(proposed)**. On a brick and an affine patch `(e_j, e_a, e_b, e_a, e_b)`.
+electromotive force is its Cartesian one along the chord, to rounding, with a shift.
+On a brick and an affine patch `(e_j, e_a, e_b, e_a, e_b)`.
 """
 @inline function edge_frame(g::GeometryProvider, patches, o, h::T, n::NTuple{D,Int},
                             vj::Val{j}, b) where {T,D,j}

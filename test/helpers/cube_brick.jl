@@ -1,13 +1,8 @@
 # The cube of the seven-patch ball against the brick (step 27, rung P3 of "Every patch: the
-# ladder" in `CODE.md`): the case, the two problems and the comparison that step 27 made on
-# the CPU and on a device under TreeAMR 0.3.3. A helper, not a test file: every test
+# ladder" in `CODE.md`): the case, the two problems and the comparison, on the CPU and on a
+# device. A helper, not a test file: every test
 # process includes it first (`TEST_HELPERS` in `test_groups.jl`), and `device_tests.jl`
 # includes it when it runs by itself.
-#
-# **Since TreeAMR 0.3.5 `cb_problems()` is refused** at the ball's first edge set, a set
-# staggered by axis across a glue that exchanges two axes (AMR-16). Until AMR-16 lands the
-# two test files assert that refusal **(proposed)**; step 28 makes the claims again with the
-# helpers below, which are kept for it (`PLAN.md`).
 #
 # The ball is `SevenPatchBall(1, 4, (4, 1))`: the cube `[−1, 1]³` of `n = 4` roots a side
 # (patch 1, `affine_map(ball, 1)`, `s₀ = 2Lc/n = 1/2`), six shells of one radial root out
@@ -26,9 +21,7 @@
 # corner lies at `8` or `16` cells from the cube's low face along every axis, `G = 3`.
 # Everywhere else a block reads ghosts interpolated in the shells, or shares a point on a
 # glue, whose numbers are not the brick's: the cells' interpolated values, and the
-# staggered sets', whose members across a glue that exchanges two axes are taken for the
-# same members (TreeAMR 0.3.3 and 0.3.4 build them so, without a word; 0.3.5 refuses them)
-# — wrong until AMR-16. Nothing is claimed there.
+# staggered sets' behind them. Nothing is claimed there.
 
 using TreeMultiPatch: SevenPatchBall, layout_forest
 using SpacetimeMetrics: KerrSchild, translate

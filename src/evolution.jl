@@ -142,9 +142,9 @@ dimension between the two patches (a layout without the method aligned only with
 itself, TreeAMR's rule). There the cells' ghosts are interpolated, and the pass after
 `W`'s fill writes `B_d` and `A_d` beyond it from `W` (rung P4, step 28; "Across a glue"
 in `CODE.md`). A block face inside its patch, across a self-glue, or across the
-annulus's glue, whose angle is linear through it, is not kinked **(proposed**, step
-26). `nothing` on a brick ([`Cartesian`](@ref)), which has none; uploaded beside
-[`outer_faces`](@ref) on a layout, and read by nothing until step 28.
+annulus's glue, whose angle is linear through it, is not kinked.
+`nothing` on a brick ([`Cartesian`](@ref)), which has none; uploaded beside
+[`outer_faces`](@ref) on a layout.
 """
 kinked_faces(fs::FieldSet, ::Cartesian) = nothing
 function kinked_faces(fs::FieldSet{T,D}, g::Mapped) where {T,D}
@@ -323,8 +323,8 @@ TreeMultiPatch layout whose forest `f`'s is ([`mhd_fields`](@ref)`(…; layout)`
 chooses the geometry provider every kernel reads ([`GeometryProvider`](@ref)):
 [`Cartesian`](@ref) on a brick, the code path of before step 23 selected by type, or
 [`Mapped`](@ref), whose per-block origins and spacings are physical on an affine patch
-and whose schedules take the layout as their atlas. Rung P0 runs on affine patches whose
-every face is glued, and refuses any other forest, saying why.
+and whose schedules take the layout as their atlas. A forest that is not the layout's, or
+whose non-affine patches hold leaves of two levels, is refused ([`check_geometry`](@ref)).
 """
 struct MHDProblem{T,D,FS,ST,SC,OU,OA,OΦ,SW,OW,BW,ISF,ISE,OR,SP,EOS,OPT,PRJ,POL,MOD,MET,BC,
                   LIM,RS,FC,HO,IN,WG,NUS,OF,KF,GE,PA}
@@ -750,7 +750,7 @@ end
 # divergence over the cell's own faces of the face means of `𝔈 = √γ E`,
 # `(1/(V h)) Σ_a [n_a · 𝔈̄](n + ½e_a) − [n_a · 𝔈̄](n − ½e_a)`, which is the brick's centred
 # difference where `n_a = e_a` and `V = 1`, and zero to rounding for a uniform `𝔈` on any
-# mesh, since the areas close the cell **(proposed)**.
+# mesh, since the areas close the cell.
 @kernel function charge_kernel!(Pw, @Const(origins), @Const(spacings), geom, patches,
                                 ::Val{D}, ::Val{GP}) where {D,GP}
     I = @index(Global, NTuple)
@@ -957,7 +957,7 @@ end
         # fields reconstructed as their departure from the flux of `B★`, the mean of the
         # four cells' fields, which the frame's areas add back: a uniform field has no
         # jump to dissipate on cells of unequal size, and its electromotive force is the
-        # Cartesian one along the chord, to rounding **(proposed)**.
+        # Cartesian one along the chord, to rounding.
         o = @inbounds origins[b]
         ℓ, Ka, Kb, Sa, Sb = edge_frame(geom, patches, o, h, n, Val(j), b)
         B★ = ((read_B(Pw, stored(cell(-1, -1), GP), b) +

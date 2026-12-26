@@ -183,10 +183,30 @@ end
 end
 
 # Gray rates with feedback and an optical depth, as `neutrino_coupling_tests.jl`'s.
-const NB_FEEDBACK = M0Leakage(GrayRates{Float64}(; κa=(4.0, 1.0, 0.0), κs=(0.0, 0.0, 0.0),
-                                                 η=(1.0, 0.5, 1.0), E=(0.01, 0.02, 0.03));
-                              center=(0.0, 0.0, 0.0), r_core=0.001, feedback=true,
-                              optical_depth=true)
+nb_feedback(center; η=(1.0, 0.5, 1.0)) =
+    M0Leakage(GrayRates{Float64}(; κa=(4.0, 1.0, 0.0), κs=(0.0, 0.0, 0.0), η,
+                                 E=(0.01, 0.02, 0.03));
+              center, r_core=0.001, feedback=true, optical_depth=true)
+const NB_FEEDBACK = nb_feedback((0.0, 0.0, 0.0))
+
+# The largest number flux through a face on a glue between two shells, over the largest
+# through any face.
+function nb_shell_glue_flux(p::MHDProblem{T,D}) where {T,D}
+    forest = p.f.U.forest
+    N, pa = forest.N, Array(p.patches)
+    glue = top = 0.0
+    for d in 1:D, b in eachindex(pa)
+        w = view(p.neutrinos.Fν[d].work, ntuple(_ -> :, D)..., 1:2:5, b)
+        top = max(top, maximum(abs, w))
+        pa[b] == 1 && continue
+        for (side, i) in ((-1, 1), (1, N + 1))
+            nbs = neighbor_keys(forest, blockkey(p.f.U, b), ntuple(e -> e == d ? side : 0, D))
+            any(k -> patch(forest, k) ∉ (1, pa[b]), nbs) || continue
+            glue = max(glue, maximum(abs, selectdim(w, d, i)))
+        end
+    end
+    return glue / top
+end
 
 @tier_each (D == 2 ? :quick : :gate) @testset "Lepton number and energy are conserved across kinked glues: D=$D" for D in (2, 3)
     # Guards M0's fluxes per logical area and the cells' volumes, `Fν`'s chart group unified
@@ -194,10 +214,13 @@ const NB_FEEDBACK = M0Leakage(GrayRates{Float64}(; κa=(4.0, 1.0, 0.0), κs=(0.0
     # an emitting medium filled with neutrinos that vary along every axis, `Σ V hᴰ du` of the
     # lepton number and, in flat space, of the energy, the matter's share included, cancels
     # what the sphere takes; the kernel's outflow is the host's sum; the unify leaves each
-    # glued face one number; and `du` is unified. Measured: 2e−16 of the magnitudes.
+    # glued face one number; and `du` is unified. The centre lies off the origin: the glues
+    # between two shells hold every ray from the origin, so that from there the flux through
+    # them is zero and `Fν`'s exchange of axes across them is not tested. Measured: 2e−16 of
+    # the magnitudes; the flux on those glues 8% (2D) and 4% (3D) of the largest.
     layout, L = D == 2 ? (NB_DISK, 1.0) : (NB_M0_BALL, 0.4)
     case = m0_ball(; ρ_out=1.0, dim=D, layout)
-    p = nb_problem(case, NB_FEEDBACK)
+    p = nb_problem(case, nb_feedback((0.3L, -0.2L, D == 3 ? 0.15L : 0.0)))
     u = exact_state(p, case, 0.0)
     nb_neutrinos!(p, u) do x, i
         (2 + cospi((x[1] + i / 3) / L) * sinpi((x[2] - x[3]) / L)) / i
@@ -220,42 +243,77 @@ const NB_FEEDBACK = M0Leakage(GrayRates{Float64}(; κa=(4.0, 1.0, 0.0), κs=(0.0
     unify!(s.FνG, s.ischeds)
     faces = maximum(maximum(abs, s.Fν[d].work - before[d]) for d in 1:D) /
             maximum(maximum(abs, F) for F in before)
-    @info "Neutrinos on kinked glues, D = $D: lepton number, energy, glued faces" lepton energy faces
+    glue = nb_shell_glue_flux(p)
+    @info "Neutrinos on kinked glues, D = $D: lepton number, energy, glued faces, the flux " *
+          "between shells" lepton energy faces glue
+    @test glue > 1e-2
     @test abs(lepton) ≤ 1e-14 && abs(energy) ≤ 1e-14
     @test faces ≤ 1e-14
     @test isunified(du, NB.state_sets(p), NB.state_schedules(p))
 end
 
-@tier :gate @testset "A pulse through a corner of the cube stays non-negative" begin
+@testset "Rough neutrinos beside a kinked glue stay non-negative, and only by the floor" begin
+    # Guards the floor on `Nν` beyond a kinked glue (`kinked_positive!`): from data that vary
+    # by decades from cell to cell the glue's interpolation extrapolates to negative ghosts,
+    # which the upwind flux carries into the cells beside it. One explicit step of `N` on the
+    # disk, with no emission, from noise over six decades: no cell is negative. The negative
+    # control fills the same ghosts without the floor. Smooth data stay positive without it.
+    case = m0_ball(; ρ_out=1.0, dim=2, layout=NB_DISK)
+    p = nb_problem(case, nb_feedback((0.0, 0.0, 0.0); η=(0.0, 0.0, 0.0)))
+    u = exact_state(p, case, 0.0)
+    rng = Xoshiro(1)
+    uN = nb_neutrinos!((x, i) -> exp10(-6 * rand(rng)), p, u)
+    du = similar(u)
+    dt = 1 / 8 / NB.max_rate(p, u, 0.0)   # MC's face values are up to twice their cell's
+    NB.prepare!(p, u, 0.0)
+    least = map((true, false)) do floored
+        floored || NB.fill_set!(p, NB.SEG_NU, 0.0)
+        NB.rhs!(du, p, 0.0)
+        minimum(uN .+ dt .* statearray(du, p.sets, NB.SEG_NU)) / maximum(uN)
+    end
+    @info "Noisy neutrinos on the disk, the least N or 𝓔 after a step, of the largest: with " *
+          "the floor and without" least
+    @test least[1] ≥ -1e-15
+    @test least[2] < -1e-4
+end
+
+@tier :gate @testset "A pulse through a corner of the cube stays non-negative, a noisy one too" begin
     # Guards a front across a glue and a corner, where the interpolated ghosts beside its
-    # edge extrapolate (AMR-18's floor on `Nν`): a compact pulse, no emission and no
+    # edge extrapolate (the floor on `Nν`): a compact pulse, no emission and no
     # absorption, streaming radially through a corner of the cube, where three shells meet
-    # it. No cell goes negative beyond rounding, and the totals hold until it reaches the
-    # sphere.
+    # it. No cell goes negative beyond rounding, and the smooth pulse's totals hold until it
+    # reaches the sphere. The smooth pulse would pass without the floor (−1e−20 of its peak);
+    # with noise over six decades cells reached −4.7e−3 of the peak without it.
     layout, L = NB_M0_BALL, 0.4
     none = M0Leakage(GrayRates{Float64}(; κa=(0.0, 0.0, 0.0), κs=(0.0, 0.0, 0.0),
                                         η=(0.0, 0.0, 0.0), E=(1.0, 1.0, 1.0));
                      center=(0.0, 0.0, 0.0), r_core=0.001, feedback=false,
                      optical_depth=false)
     case = m0_ball(; ρ_out=1.0, layout)
-    p = nb_problem(case, none)
-    u = exact_state(p, case, 0.0)
     c = SVector(0.75L, 0.75L, 0.75L)
-    uN = nb_neutrinos!(p, u) do x, i
-        r = sqrt(sum(abs2, x - c)) / (0.5L)
-        r < 1 ? cospi(r / 2)^2 : 0.0
+    rng = Xoshiro(1)
+    for noisy in (false, true)
+        p = nb_problem(case, none)
+        u = exact_state(p, case, 0.0)
+        uN = nb_neutrinos!(p, u) do x, i
+            r = sqrt(sum(abs2, x - c)) / (0.5L)
+            r < 1 ? (noisy ? exp10(-6 * rand(rng)) : cospi(r / 2)^2) : 0.0
+        end
+        before = neutrino_totals(p, u)
+        top = maximum(uN)
+        least = 0.0
+        integ = mhd_integrator(p, u, 0.0, 0.5L, 30; alias_u0=true)
+        for _ in 1:30
+            with_step_cache(() -> NB.IRK.step!(integ), p)
+            least = min(least, minimum(statearray(integ.u, p.sets, NB.SEG_NU)) / top)
+        end
+        after = neutrino_totals(p, integ.u)
+        drift = maximum(abs(after[v] - before[v]) / before[v] for v in 1:6)
+        @info "A neutrino pulse through a corner" noisy least drift outflow =
+            maximum(neutrino_outflow(p)) / before[1]
+        @test least ≥ -1e-15
+        noisy || @test drift ≤ 1e-13
     end
-    before = neutrino_totals(p, u)
-    top = maximum(uN)
-    integ = mhd_integrator(p, u, 0.0, 0.5L, 30; alias_u0=true)
-    with_step_cache(() -> NB.IRK.solve!(integ), p)
-    uN = statearray(integ.u, p.sets, NB.SEG_NU)
-    after = neutrino_totals(p, integ.u)
-    drift = maximum(abs(after[v] - before[v]) / before[v] for v in 1:6)
-    @info "A neutrino pulse through a corner" least = minimum(uN) / top drift outflow =
-        maximum(neutrino_outflow(p)) / before[1]
-    @test minimum(uN) ≥ -1e-15 * top
-    @test drift ≤ 1e-13
 end
 
 @tier :gate @testset "An affine atlas gives the brick's neutrinos bit for bit" begin
@@ -298,10 +356,12 @@ const NB_M0_EVEN_BALL = SevenPatchBall(0.4, 1.2, (2, 2))
 
 # M0's ball in the uniform medium (`m0_ball_run`'s) at `N` to `t_end`, and the least `N`
 # or `𝓔` any owned cell held after any step.
-nb_m0_run(N, t_end; layout=NB_M0_BALL) = computed_once((:nb_m0_run, N, t_end, layout)) do
+nb_m0_run(N, t_end; layout=NB_M0_BALL,
+          neutrinos=M0_THIN) = computed_once((:nb_m0_run, N, t_end, layout,
+                                              neutrinos.center)) do
     least = Ref(Inf)
     r = evolve!(Float64, m0_ball(; roots=4, ρ_out=1.0, layout), Val(3); N, t_end,
-                limiter=:mc, neutrinos=M0_THIN,
+                limiter=:mc, neutrinos,
                 after_step=(p, u, t) -> (least[] = min(least[],
                                                        minimum(statearray(u, p.sets,
                                                                           NB.SEG_NU)));
@@ -309,14 +369,17 @@ nb_m0_run(N, t_end; layout=NB_M0_BALL) = computed_once((:nb_m0_run, N, t_end, la
     (; r, least=least[])
 end
 
-# The mean `|N − exact|` of species `i` over `lo ≤ r ≤ hi`, on the ball or on a brick.
+# The mean `|N − exact|` of species `i` over `lo ≤ |x| ≤ hi`, on the ball or on a brick, the
+# exact solution's centre the run's.
 function nb_m0_error(r, i, lo, hi)
+    c = r.p.neutrinos.config.center
     a = statearray(r.u, r.p.sets, NB.SEG_NU)
     e, n = 0.0, 0
     bl_each_cell(r.p) do x, b, I
         ρr = sqrt(sum(abs2, x))
         lo ≤ ρr ≤ hi || return
-        e += abs(a[Tuple(I)..., NB.nu_N(i), b] - m0_exact(M0_GRAY.η[i], M0_GRAY.κa[i], ρr))
+        e += abs(a[Tuple(I)..., NB.nu_N(i), b] -
+                 m0_exact(M0_GRAY.η[i], M0_GRAY.κa[i], sqrt(sum(abs2, x - c))))
         n += 1
     end
     return e / n
@@ -366,4 +429,27 @@ end
         @test all(e[1, :] .≤ 1.1 .* e[2, :])
         @test rate ≥ 1.8
     end
+end
+
+@tier :full @testset "M0 from a centre off the origin crosses the glues between shells as on the brick" begin
+    # Guards the transport through the glues between two shells, which exchange a radial axis
+    # with a tangential one: from the origin no ray crosses them ("Lepton number and energy",
+    # above). The testset before this one with the centre at `(0.12, −0.08, 0.06)`, to `t =
+    # 0.75`, when the steady state holds in `|x| ≤ 0.55`: the errors against the brick's at the
+    # coarser `h` alone (the finer brick is a third of the time), and the ball's rates.
+    # Measured across the glues: 5.4e−5, 8.1e−5 and 1.0e−4 at `h = 0.05` (the brick 5.2e−5,
+    # 8.8e−5, 1.2e−4), rates 1.82, 1.71, 1.77 (1.82, 1.82, 1.97).
+    off = M0Leakage(M0_GRAY; center=(0.12, -0.08, 0.06), r_core=0.001, feedback=false,
+                    optical_depth=false)
+    runs = map(((8, NB_M0_EVEN_BALL), (12, NB_M0_EVEN_BALL), (8, nothing))) do (N, layout)
+        nb_m0_run(N, 0.75; layout, neutrinos=off)
+    end
+    for (lo, hi) in ((0.0, 0.38), (0.38, 0.55)), i in 1:3
+        coarse, fine, brick = map(q -> nb_m0_error(q.r, i, lo, hi), runs)
+        rate = log(coarse / fine) / log(12 / 8)
+        @info "M0 off centre, h = 0.05 and 1/30, and the brick at 0.05" i lo hi coarse fine brick rate
+        @test coarse ≤ 1.1 * brick
+        @test rate ≥ 1.6
+    end
+    @test all(q -> q.least ≥ 0, runs)
 end

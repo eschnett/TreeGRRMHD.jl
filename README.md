@@ -76,7 +76,10 @@ resistive runs. On a real nuclear equation of state (DD2, SFHo), in cold
 conserves its rest mass and lepton number. With neutrinos — a leakage
 scheme for their emission and M0 for the free-streaming ones and their
 reabsorption — lepton number, matter plus neutrinos, is conserved to
-round-off, and a hot star on DD2 cools and gains electrons. The same runs work on a GPU
+round-off, and a hot star on DD2 cools and gains electrons. The mesh can also be a ball,
+a Cartesian cube inside spherical shells that carry every field out to a distant sphere:
+the scheme stays second order and conservative through the patches' joins, and the coupled
+star and the hot star with neutrinos run there as on a box. The same runs work on a GPU
 (CUDA, and Metal at single precision) and give the same result at any
 thread count; distributed over MPI ranks, each on its threads or its own
 device, a run is the single-process run, and it checkpoints and restarts at

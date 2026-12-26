@@ -12,8 +12,7 @@
 # 2. after `W`'s fill, every stored face of `B_d` beyond a kinked glue takes the mean of
 #    its one or two stored cells' `𝔅` projected on its own area `𝐒_d`, every stored edge
 #    of a chart member `A_a` the mean of its stored cells' `A_i` contracted with its chord
-#    `ℓ_a`, and `W` is floored there into the EOS's window ([`kinked_ghosts!`](@ref);
-#    AMR-18, whose bounded interpolation would make the floor unnecessary); and
+#    `ℓ_a`, and `W` is floored there into the EOS's window ([`kinked_ghosts!`](@ref)); and
 # 3. `ghost_kernel!` takes a ghost cell's field there from its `𝔅ⁱ`.
 #
 # A point is beyond a kinked glue when it lies past a face of its block that
@@ -139,8 +138,8 @@ end
 # Step 2, `W`'s ghost cells beyond a kinked glue: `ρ★` at least the projection's floor,
 # `Yₑ` within the EOS's bounds and `s` within its window at that `ρ★` and `Yₑ`. An
 # interpolated ghost within half a cell of the patch across's own glued face is
-# extrapolated, and can leave the window (AMR-18: TreeAMR's bounded interpolation across
-# a glue would make this unnecessary).
+# extrapolated, and can leave the window. TreeAMR's `glue_positive` (AMR-18) would keep it
+# inside, at first order there, which the matter does not take ("Across a glue" in `CODE.md`).
 @kernel function kinked_floor_kernel!(Ww, @Const(kinked), eos, ρ_min, N, ::Val{D},
                                       ::Val{GW}) where {D,GW}
     I = @index(Global, NTuple)                       # stored: `stored = true`
@@ -211,9 +210,10 @@ end
 # `nothing` (the brick's launch, as before step 28) otherwise.
 kinked_arg(p::MHDProblem) = p.f.W.nvars == NW_KINKED ? p.kinked : nothing
 
-# M0's ghosts beyond a kinked glue at least zero (step 31; AMR-18): `N` and `𝓔` are not
-# negative, and a ghost that the glue's interpolation extrapolates from a front beside it can
-# be. `Nτ` needs no floor, its weights across a glue not being negative (`depth_operators`).
+# M0's ghosts beyond a kinked glue at least zero (step 31): `N` and `𝓔` are not negative,
+# and a ghost that the glue's interpolation extrapolates from rough data beside it can be
+# (without the floor cells reach −0.8% of a noisy pulse's peak). `Nτ` needs no floor, its
+# weights across a glue not being negative (`depth_operators`; AMR-18).
 @kernel function kinked_positive_kernel!(w, @Const(kinked), N, ::Val{D}, ::Val{G},
                                          ::Val{NV}) where {D,G,NV}
     I = @index(Global, NTuple)                       # stored: `stored = true`
