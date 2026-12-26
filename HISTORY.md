@@ -11105,3 +11105,26 @@ the origin was the dear one, 944 s at one thread on the laptop (the bounds-check
 2373 s), so its finer run on the brick was
 dropped after those runs, and GH-7 left the list of items still waiting; the two were run again on
 the laptop and passed. The gate and the device tests on an H200 have not run on this tree.
+
+**2026-12-26, step 32 as merged.** 434387f, pull request 49's head, with pull request 48 merged
+into it; `main`'s 01c2595 has the same files. Trillium was not available, so everything ran on
+Symmetry, on nodes of 64 cores where the gate's ten minutes are meant for 192:
+
+| Run | Job | Time |
+|---|---|---|
+| gate, CPU | 653148, 653149, 653167 | bounds-checked 795 s, four threads 599 s, MPI 1094 s |
+| gate, one H200 | 653170 | `Float64` 389 s, `Float32` 372 s |
+| full tier | 653185, 653186 | four threads 1741 s, MPI 1096 s |
+| full tier, bounds-checked at one thread | 653184 | stopped by `amddebugq`'s hour, 34 of 36 groups passed |
+| device tests, full tier, one H200 | 653180, 653197 | `Float64` 2514 s, `Float32` 2215 s |
+| clean checkout, quick tier | the laptop | 321 s, over the tier's five minutes |
+
+The two groups the hour stopped, `neutrino_ball_tests.jl` and `device_tests.jl`, ran again
+bounds-checked with a node to themselves (job 653213). The device tests passed at one thread in
+3078 s and on four in 3017 s, 32 and 35 minutes of it in the hot DD2 star on the ball. The neutrinos
+on the ball passed on four threads in 1644 s; at one thread the hour ended in the file's last testset, M0
+from a centre off the origin, with no failure before it. So `jobs/full.toml` asks for two hours on
+Symmetry now, on `amdq`, where the bounds-checked run passed on 01c2595 in 4511 s (job 653252), 4501 s
+of it `neutrino_ball_tests.jl`. The coupled suite on 01c2595 (Symmetry job 653237), its first run since
+pull request 48, passed all three ways, 186 tests each: one thread 36m22, four threads 28m24,
+bounds-checked 44m33.
