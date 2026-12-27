@@ -9992,6 +9992,266 @@ detrending (4.06–4.35 kHz at `h = 0.375`), and over `[0, 500]` M alone H1
 +19.9% or +3.2% and H2 +2.0% at `h = 0.5`, both failing at `h = 0.6` — a
 window picked after seeing the spectra, so recorded as a miss.
 
+**Rung 9, a moving star (2026-11-30, decided by Erik).** While reviewing the
+design of the binary's start from FUKA, Erik asked for a single moving TOV star
+first, possibly preceded by a star at rest in other gauges. He also asked that
+we set and experiment with TreeGH's gauge ourselves, in a branch of TreeGH. The
+reason is that every coupled star had run TreeGH's frozen `−Γ_a[g_TOV]`, which
+cannot follow a star that moves. He accepted the ladder 9a–9f, before the
+binary's smoke test (`CODE.md`, "A moving star").
+
+**Rung 9a on boxes (2026-11-30 to 2026-12-03).** Measured on TreeAMR 0.3.1 with TreeGH's branch
+`claude/star-gauges` (7a587db) and this repository's `claude/bns-initial-data` (6aaba50); the text is the
+branch's `CODE.md`, moved here on 2026-12-27.
+
+**As built for 9a** (uncommitted, TreeGH branch `claude/star-gauges`):
+
+- **X1:** `GHCase(…; gauge_source, momentum = :gauge)` for one background.
+  - The initial data and the Dirichlet hook write `gauge_consistent_state`
+    under the case's source at the fill's time.
+  - The exactness check is skipped.
+- **X2:** `BackgroundGaugeSource(T, bg)`. On the CPU kernel's SIMD lanes it
+  evaluates `gauge_source_grad` once per lane.
+- **Tests** (TreeGH's `test/star_gauge_tests.jl`), on shifted Minkowski:
+  - X2's run equals the sampled source's (measured bit for bit on
+    aarch64), and a roll-on before its `t_0` equals its `from`.
+  - Under `H ≡ 0` the start's `C_a` converges at 3.76 (`q = 4`), against
+    `Γ_a` of the background's own momentum, 63 times larger.
+- **The faces under a non-stationary gauge (measured).**
+  - Inside the region the faces have not reached, `C_a` stays at the
+    start's truncation.
+  - The frozen Dirichlet faces inject `C_a` of order `Γ_a` (0.16 at
+    `t = 1/2`). Their data stay put while `H ≡ 0` moves the metric there.
+  - On the star `Γ_a` at the faces is about `M/L²`, 2·10⁻³ at `L = 24`.
+    That is not small enough at `L = 24` and is at `L = 96` (measured in
+    9a, below). The blend, next, does not remedy it.
+- **The blend** (`BlendedGaugeSource(inner, outer; r_0, r_1)`), the box's
+  temporary remedy until the ball domain:
+  - `H = (1 − w) H_inner + w H_outer`, with `w = 0` inside `r_0` and `1`
+    beyond `r_1`, and a `C²` polynomial between.
+  - `∂_i H` carries `∂_i w (H_outer − H_inner)`.
+  - For the star it is `H ≡ 0` inside, and the star's own source
+    (X2) beyond `r_1`, inside the faces and corners. There the frozen
+    data are exact under the source.
+  - The source is a fixed function of `x` and does not read the metric.
+    So a stationary end state exists, the harmonic chart's linear ODE with
+    a known source, unlike the damped gauge's.
+  - **It does not absorb anything.** Gauge waves from the interior's
+    transient still reflect off the frozen faces with `C_a`.
+  - **Measured on shifted Minkowski** (TreeGH's `test/star_gauge_tests.jl`,
+    `Γ_a ≈ 0.2`):
+    - The source's gradient matches finite differences.
+    - At `t = 1/2` the largest `C_a` is inside the blend, at its truncation:
+      8.6·10⁻³ and 1.4·10⁻³ at `N = 16` and `32`, converging at 2.6. Without
+      the blend the faces reach 0.16.
+    - From `t = 1` to `8` the faces' `C_a` is 0.04–0.08, against 0.16–0.41
+      without it: 3–5 times smaller, not at truncation.
+  - A star's `Γ_a` in the blend is `M/r² ≈ 10⁻²` to `4·10⁻³`.
+  - **On the star it is not enough** (9a's `H ≡ 0` with the blend, `r_0 =
+    12`, `r_1 = 20`, `L = 24`, below). Outside, `‖ℋ‖₂` is the control's to
+    `t ≈ 10` and then grows as unblended from `t ≈ 20`, when the interior's
+    transient reaches the faces: at `t = 1000` it is 30 times the control's
+    inside and 350 times outside, against the claim's 2 and 10.
+  - So what the faces inject on the star is the reflection, not the
+    mismatch with a stationary source. A box at `L = 24` under `H ≡ 0` needs
+    a boundary that absorbs: a radiative or constraint-preserving
+    condition, which needs a boundary hook that reads the interior (TreeGH's
+    "Outer boundary"), or the ball domain.
+  - **Cost:** `BackgroundGaugeSource` takes nested duals at every point. The
+    coupled star at `L = 24`, `h = 0.6`, to `t = 20` ran 2.2 times as long
+    as `H ≡ 0` (830 s against 370 s, four threads, aarch64).
+  - Before production the outer end should be read only where `w > 0`, or
+    sampled once for a static outer source **(open)**.
+- **`coupled/`:**
+  - `gauge = :harmonic_blend` with `r_0` and `r_1`.
+  - `problems(…; gauge, σ_g, t_0, A_DH)` and the study take `gauge =
+    :frozen` (the default, unchanged bit for bit), `:background`,
+    `:harmonic`, `:damped` or `:harmonic_damped`.
+  - The study's series gains the central lapse and the half-density
+    coordinate radius along `+x`.
+- **The study environment** resolves TreeGH's branch with TreeAMR 0.3.1,
+  TreeIOHDF5 0.2.1 and TreeMultiPatch 0.1.1, the last by URL until its
+  registration lands.
+
+**Measured in 9a, first pass.**
+- **Setup.**
+  - `h = 0.6`, rung 5's coarsest: `N = 10` on 4 roots, `L = 24` with one
+    level and `L = 96` with three.
+  - Run to `t = 1000`.
+  - The damped harmonic gauge uses `A_L1 = A_S = 1/M` everywhere
+    (`σ_r = ∞`), rolled on over `σ_g = 20` from `t_0 = 0`.
+  - SimLaunch studies `star-gauges-9a`, `star-gauges-9a-blend` (the blend)
+    and `star-gauges-9a-L48` (`L = 48` with two levels).
+- **Columns.** `F` comes from `bin/tov_modes.jl` (`ref=coupled degree=3
+  t_skip=50`), rung 5's 1.442. The norms are `‖ℋ‖₂` inside (`r < 6`) and
+  outside (`r ≥ 10`) at `t = 1000`. `r_½` is the coordinate radius where
+  `ρ = ρ_c/2` along `+x`; it starts at 4.24 in every run, and `α_c` at
+  0.670.
+
+| gauge | `L` | `ρ_c(1000)/ρ_c(0) − 1` | `F` (kHz) | `‖ℋ‖₂` in | `‖ℋ‖₂` out | `α_c` | `r_½` |
+|---|---|---|---|---|---|---|---|
+| frozen `−Γ_a` | 24 | −12.46% | 1.434 | 2.4·10⁻⁵ | 2.1·10⁻⁷ | 0.685 | 4.48 |
+| frozen `−Γ_a` | 48 | −12.44% | 1.438 | 2.4·10⁻⁵ | 1.6·10⁻⁷ | 0.685 | 4.48 |
+| frozen `−Γ_a` | 96 | −12.46% | 1.431 | 2.4·10⁻⁵ | 5.9·10⁻⁸ | 0.685 | 4.48 |
+| `H ≡ 0` | 24 | −11.56% | 1.433 | 7.9·10⁻⁴ | 7.4·10⁻⁵ | 0.669 | 4.53 |
+| `H ≡ 0` | 48 | −12.09% | 1.424 | 7.8·10⁻⁵ | 9.6·10⁻⁶ | 0.683 | 4.51 |
+| `H ≡ 0` | 96 | −12.09% | 1.427 | 2.3·10⁻⁵ | 1.7·10⁻⁶ | 0.684 | 4.52 |
+| `H ≡ 0`, blended 12–20 | 24 | −11.46% | 1.435 | 7.1·10⁻⁴ | 7.2·10⁻⁵ | 0.669 | 4.52 |
+| damped, from `−Γ_a` | 24 | −24.76% | 1.227 | 3.5·10⁻³ | 1.3·10⁻³ | 0.711 | 5.80 |
+| damped, from `−Γ_a` | 96 | −40.94% | 1.373 | 7.5·10⁻⁵ | 2.8·10⁻⁵ | 0.734 | 6.32 |
+| damped, from `H ≡ 0` | 24 | −24.30% | 1.228 | 3.5·10⁻³ | 1.3·10⁻³ | 0.714 | 5.78 |
+| damped, from `H ≡ 0` | 96 | −40.81% | 1.373 | 7.6·10⁻⁵ | 2.8·10⁻⁵ | 0.734 | 6.32 |
+
+What the table shows:
+
+- **The control loses 12% of `ρ_c` in `1000 M` at this resolution.** The
+  gauges are compared with it, not with rung 5.
+- **`H ≡ 0` holds the static star when the faces are far.**
+  - At `L = 96`, `ρ_c` is within 0.43% of the control at `t = 1000`.
+    `F` is within 0.3%, and `‖ℋ‖₂` inside is the control's.
+  - The coordinate radius ends 0.04 beyond the control's; the prediction
+    was about 0.06.
+  - So step 1's claim (rung 5's 1%) holds at this resolution.
+- **At `L = 24` the faces' injection reaches the star under `H ≡ 0`.**
+  - `‖ℋ‖₂` inside is 33 times the control's at `t = 1000`, and still
+    growing.
+  - The blend changes this by 10% (30 times), and the star's `ρ_c`, `F`,
+    `α_c` and `r_½` not at all: the injection is the faces' reflection.
+  - So the gauge needs an absorbing boundary or the ball **(open)**, or a
+    box near `L = 96`.
+- **Where `H ≡ 0`'s faces break: between `L = 48` and `L = 96`.** Over
+  `t ≥ 100`, `‖ℋ‖₂` against the frozen control on the same box:
+
+  | `L` | inside, median | inside, max | outside, median |
+  |---|---|---|---|
+  | 24 | 12× | 31× | 200× |
+  | 48 | 1.3× | 5.4× | 70× |
+  | 96 | 1.0× | 1.0× | 29× |
+
+  - At `L = 48` the faces' reflection starts outside at `t ≈ 40` and
+    settles near 1.2·10⁻⁵, a fifth of `L = 24`'s and six times `L = 96`'s:
+    it falls about as `L^{−2.5}`.
+  - Inside, it reaches the star in bursts (9.5·10⁻⁵ at `t = 500`,
+    7.8·10⁻⁵ at `t = 1000`), between which the interior is at the control.
+  - The star does not see it: `ρ_c` ends as at `L = 96` (−12.09% both),
+    `F` within 0.2% of it, `α_c` and `r_½` within 0.01.
+  - So `L = 48` holds the star but not the claim on the inside constraint
+    (within 2× at `t = 1000`: 3.3×); `L = 96` holds both. Outside, even
+    `L = 96` is 29 times its control.
+  - `L = 96` is fallback 1 below already: its outer levels are coarse.
+  - **The fallbacks if the faces stay troublesome** (Erik's), both
+    **(open)**:
+    - move the faces far away, with coarse levels out there, since nothing
+      but the gauge's transient has to be resolved beyond the star;
+    - a multi-patch domain (TreeGH's ball through TreeMultiPatch), the star
+      confined to the central box for simplicity, so the matter never
+      crosses a patch boundary.
+- **The damped harmonic gauge, as configured, is not usable.**
+  - The roll-on sends a gauge pulse through the star: `α_c` goes from 0.67
+    to 0.93 at `t ≈ 20`.
+  - It stretches the coordinates: `r_½` is 5.1 by `t = 40` and still grows
+    at `t = 1000`.
+  - The star loses density 3.3 times faster than the control, with `F` 4%
+    low.
+  - Rolled on from `−Γ_a` or from `H ≡ 0`, the two runs agree to 0.2% in
+    `ρ_c` at `L = 96`. The target is the problem, not where it starts.
+  - At `L = 24` the faces add to it: `‖ℋ‖₂` inside peaks at 10⁻² near
+    `t = 60`.
+- **Still owed by 9a:**
+  - `H ≡ 0` at rung 5's finer `h` (0.3, 0.25), at `L = 96` (study
+    `star-gauges-9a-fine`, on Fir). The frozen controls are done:
+
+    | `h` | `ρ_c(1000)/ρ_c(0) − 1` | `F` (kHz) | `‖ℋ‖₂` in | `‖ℋ‖₂` out | wall (192 cores) |
+    |---|---|---|---|---|---|
+    | 0.6 | −12.46% | 1.431 | 2.4·10⁻⁵ | 5.9·10⁻⁸ | 1.9 h |
+    | 0.3 | −1.47% | 1.441 | 5.9·10⁻⁶ | 1.4·10⁻⁸ | 9.8 h |
+    | 0.25 | −0.82% | 1.442 | 4.0·10⁻⁶ | 9.7·10⁻⁹ | 15.8 h |
+
+    Both `H ≡ 0` runs segfaulted in a kernel's read of the step cache
+    (`read_entry`, at `t ≈ 28` and `t ≈ 2`), both on node `fc20128`, where
+    neither control ran. The reruns with that node excluded never started:
+    the study's environment on Fir had lost ApparentHorizonFinder's source.
+    Whether the node or the code is at fault is still open **(open)**.
+  - the `γ0` scan and `|∂_t h|`;
+  - the damped gauge with a radial falloff (`σ_r` finite), a smaller
+    amplitude and a slower roll-on **(open)**.
+- **A chart in which the star is stationary under the damped gauge**
+  **(open, not pursued for now).**
+  - The coordinate change is `t = T + h(r)` with `X^i = ρ(r) n^i`.
+  - `h′` solves a first-order ODE, `−(r² e^{Φ−Λ} h′)′ = r² e^{Φ+Λ} H^T`.
+  - `ρ` solves the harmonic chart's ODE with the source on its right.
+  - The source is evaluated on the new lapse, shift and `√γ`, so the two
+    are coupled.
+  - A shift alone cannot do it: on the static slice a radial shift moves
+    `γ`.
+  - It would show whether the density loss above comes from the
+    coordinates moving or from the gauge itself.
+  - Varma and Scheel (2018) did the same for Kerr (not checked).
+  - First, a 1D solve to see whether a regular solution with a spacelike
+    slice exists at `A = 1/M`.
+
+*What binary codes use*, from the literature as recalled, not rechecked:
+
+How BSSN, Z4c and GH codes handle a binary's gauge. This is from the
+literature as recalled, not rechecked here:
+
+- **BSSN and Z4c, the moving-puncture gauge**, for neutron stars as for
+  holes:
+  - 1+log slicing, `(∂_t − β^i∂_i)α = −2αK`;
+  - the Gamma-driver, `∂_tβ^i = ¾B^i`, `∂_tB^i = ∂_tΓ̃^i − ηB^i`, or its
+    integrated form `∂_tβ^i = ¾Γ̃^i − ηβ^i`;
+  - GRaM-X's parameter file runs Z4c with `η = 0.3`.
+- **The neutron-star codes start from the data's lapse.** GRaM-X zeroes
+  the shift and `∂_tα`, `∂_tβ` (What GRaM-X does at the
+  start).
+- **The start's gauge dynamics.** FUKA's data are maximal (`K = 0`), so
+  1+log starts with `∂_tα ≈ 0`.
+  - With zero shift, `∂_tγ_ij = −2αK_ij ≠ 0`, since the orbit makes the
+    trace-free `K_ij` nonzero.
+  - The spatial metric moves until the Gamma-driver grows a shift, over a
+    few `1/η`.
+  - The data's junk radiation comes on top, and the two are not separated
+    in the published runs.
+- **The GH codes (SpEC)** run the damped harmonic gauge, rolled on from the
+  initial source over tens of `M`. Their coordinates corotate, so the
+  stars barely move on the grid.
+
+**Harmonic slicing starts as quietly.** `(∂_t − β^i∂_i)α = −α²K` also
+vanishes on maximal data with zero shift. What `H ≡ 0` moves first is the
+spatial coordinates, toward harmonic ones.
+
+**The binary on a ball (2026-12-27).** With the multi-patch plan done, Erik asked to go on towards the
+binary on a large ball, the second of the two fallbacks above. The design of 2026-11-30 was for a box and was
+revised (proposed, for Erik's review). What changed, and why:
+
+- *The mesh.* `[−200, 200]³` in roots 40 wide with cubes to 60, 40 and 25. `tov_boxes!` refines whole
+  parents, so it would have made cubes to 80, 40 and 30, 2.7·10⁷ cells where 2·10⁷ were written; the smoke
+  test's box 2.2·10⁶ cells and 2.9·10⁶ vertices, not 1.3·10⁶.
+- *The far field.* Schwarzschild of the two masses in isolation, without a shift. Its error was written as
+  `ΔM/r = 1.5·10⁻⁴` and `4·10⁻⁵` for the quadrupole at 200; evaluating FUKA gives `3·10⁻⁴` in the diagonal
+  components and `5.4·10⁻⁴` in the shift.
+- *`Γ_a` at a box's faces* was written as `M/L²`, `2·10⁻³` at 24. Isotropic Schwarzschild is harmonic at
+  first order; it is `M²/(2L³)`, `7·10⁻⁵`. The conclusion drawn from the blend, that the faces reflect the
+  transient, is the stronger for it.
+- *The cells from their corners.* The mean of the corners was chosen because energies convex in `ρ` never
+  put it below the cold edge. The average's `Yₑ` is not the slice's, so the argument is incomplete, and the
+  mean's `h²∇²ρ/12` is the error the fourth-order transfer to TreeGH had removed.
+- *The steps.* 9a's damped rows are dropped (the star lost 24–41% of `ρ_c`), and with them TreeGH's blended
+  source. 9d's control under the moving background's own source and 9f, a mesh that follows the star, are put
+  off: 9c has an exact reference, and the finest cube holds the orbit.
+- *The finer `H ≡ 0` rows on boxes* (`h = 0.3`, 0.25), whose first runs had crashed on one node of Fir and
+  whose reruns never started, are replaced by the ball's.
+- *The boosted star's metric* was written `boost(translate(m, offset), v)`. SpacetimeMetrics' boost moves its
+  metric at `−v` and contracts a translation inside it: at `v = 0.13` from −6.5 the lapse's minimum was at
+  −12.94 after 50 M, where 0 was meant. It is `translate(boost(m, −v), offset)`.
+- *The harmonic radius* of the surface was estimated at 0.06 beyond the isotropic one, which is `b = 0`'s;
+  it is 0.040. The boxes' `H ≡ 0` star had moved by 0.04.
+
+Erik accepted the nine choices of `CODE.md`'s "Working decisions" on 2026-12-27, for the time being: one that
+turns out not to work is revisited, and each is settled once there is evidence. He is least sure of the outer
+boundary: anything stable and convergent will do, and proper boundary conditions are to be avoided unless that
+fails.
+
 ## Open questions
 
 **2026-09-25.** The question whether the atmosphere reset needs its
