@@ -13,7 +13,8 @@ function run_cli(main, args)
         k, v = split(a, '='; limit=2)
         if k in ("N", "levels", "roots", "order")
             kw[Symbol(k)] = parse(Int, v)
-        elseif k in ("L", "t_end", "chunk", "cfl_gh", "γ0M", "γ2", "ρ_min")
+        elseif k in ("L", "t_end", "chunk", "cfl_gh", "γ0M", "γ2", "ρ_min", "σ_g", "t_0",
+                     "A_DH")
             kw[Symbol(k)] = parse(Float64, v)
         elseif k == "table"
             table = String(v)
@@ -21,8 +22,8 @@ function run_cli(main, args)
             ρ_c = parse(Float64, v)
         elseif k == "δv"
             kw[:δv] = Tuple(parse.(Float64, split(v, ',')))
-        elseif k == "limiter"
-            kw[:limiter] = Symbol(v)
+        elseif k in ("limiter", "gauge")
+            kw[Symbol(k)] = Symbol(v)
         elseif k == "out"
             out = v
         elseif k == "backend"
@@ -34,7 +35,7 @@ function run_cli(main, args)
         else
             error("tov_coupled.jl: unknown key `$k` (N, levels, L, roots, t_end, chunk, " *
                   "cfl_gh, γ0M, γ2, δv, order, ρ_min, table, ρ_c, limiter, out, backend, " *
-                  "mpi, ball, grading)")
+                  "mpi, ball, grading, gauge, σ_g, t_0, A_DH)")
         end
     end
     (table === nothing) == (ρ_c === nothing) ||

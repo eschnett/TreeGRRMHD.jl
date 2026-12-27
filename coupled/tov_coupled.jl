@@ -22,7 +22,8 @@
 # `mpi` (`false`; `true` over `MPI.COMM_WORLD` under `mpiexec`, one rank per device on a
 # device, rank 0 writing the record; `bin/mpi.jl`, "Running distributed" in `CODE.md`), and
 # *(step 30)* `ball` (`Lc,Rm,R1,n,m,m′`: TreeGH's thirteen-patch ball, rung P6; none, the
-# brick) with `grading` (`Rg,β`, its outer shells').
+# brick) with `grading` (`Rg,β`, its outer shells'), and `gauge` (TreeGH's gauge by name,
+# `frozen`; the others at `problems` below) with `σ_g`, `t_0` and `A_DH`.
 
 using TreeAMR
 using KernelAbstractions: CPU
@@ -152,10 +153,23 @@ end
 # the hook, and the case's `L` and `roots` are not read. `nothing` is the brick, today's
 # script bit for bit. `neutrinos` is the matter's
 # `M0Leakage` (step 20; `nothing`, none): their stress-energy does not reach TreeGH.
+#
+# `gauge` is TreeGH's gauge by name, on a brick and on a layout alike:
+# - `:frozen`, the static-background path above, the default;
+# - `:background`, the same source evaluated in the kernel (`BackgroundGaugeSource`);
+# - `:harmonic`, `H ≡ 0`, with `Π` of the initial data and of the outer hook from
+#   `C_a = 0` (`momentum = :gauge`), since the star's isotropic coordinates are not harmonic;
+# - `:damped`, the damped harmonic gauge rolled on from the star's own source;
+# - `:harmonic_damped`, the same rolled on from `H ≡ 0`, with `:harmonic`'s data.
+# A roll-on starts at `t_0` over `σ_g` (`RolledGaugeSource`), and the damped harmonic gauge's
+# rates are `A_L1 = A_S = A_DH/M` everywhere (no Gaussian). Every gauge but `:frozen` needs a
+# TreeGH that has `BackgroundGaugeSource` and `momentum = :gauge` for one background, and
+# is refused without it (`gh_gauge`).
 function problems(T=Float64; N=16, levels=1, L=24, roots=4, limiter=:ppm, q=4,
                   refinement=nothing, reuse_fill=true, γ0M=1 // 10, γ2=0, δv=(0, 0, 0),
                   order=4, ρ_min=1e-12, case=nothing, backend=CPU(), comm=nothing,
-                  forest=nothing, neutrinos=nothing, layout=nothing)
+                  forest=nothing, neutrinos=nothing, layout=nothing, gauge=:frozen, σ_g=20,
+                  t_0=0, A_DH=1)
     order in (2, 4) || throw(ArgumentError("the transfer order is 2 or 4, got $order"))
     case === nothing || all(iszero, δv) || throw(ArgumentError(
         "δv perturbs `tov_case`'s star; a `case` holds its own velocity."))
@@ -176,7 +190,7 @@ function problems(T=Float64; N=16, levels=1, L=24, roots=4, limiter=:ppm, q=4,
     box = layout === nothing ? star.extents : ntuple(_ -> (-R, R), Val(3))
     periodic = layout === nothing ? star.periodic : (false, false, false)
     ghcase = GH.GHCase(T, tov; box, periodic, ε_KO=T(1 // 2), γ0=T(γ0M) / tov.M, γ2=T(γ2),
-                       refinement)
+                       refinement, gh_gauge(T, tov, gauge; σ_g, t_0, A_DH)...)
     gh = if layout === nothing
         U = FieldSet{T}(forest, 20; G=q ÷ 2 + 1, centering=vertexcentered(3), backend)
         ops = Operators(; prolongation=q + 2, restriction=q + 2)
@@ -198,6 +212,31 @@ function problems(T=Float64; N=16, levels=1, L=24, roots=4, limiter=:ppm, q=4,
     neutrinos === nothing ||
         MHD.initial_depth!(mhd, view(u, p.s[2]), zero(T); metric=metric_at(p, u, zero(T)))
     return (; p, u, star, forest, sets)
+end
+
+# TreeGH's gauge by name (`problems` above) as `GHCase`'s keywords, none for `:frozen`. The
+# sources for a star (`BackgroundGaugeSource`, and with it `momentum = :gauge` for one
+# background) are newer than TreeGH 0.1.4, which this environment accepts: a gauge that needs
+# them is refused here rather than by a missing name or by TreeGH's check that the star is
+# stationary under its source.
+has_star_gauges() = isdefined(GH, :BackgroundGaugeSource)
+const GAUGES = (:frozen, :background, :harmonic, :damped, :harmonic_damped)
+function gh_gauge(::Type{T}, tov, gauge::Symbol; σ_g, t_0, A_DH) where {T}
+    gauge in GAUGES || throw(ArgumentError(
+        "the gauge is one of $(join(GAUGES, ", ")), got $gauge."))
+    gauge === :frozen && return (;)
+    has_star_gauges() || throw(ArgumentError(
+        "the gauge $gauge needs a TreeGeneralizedHarmonic with `BackgroundGaugeSource` and " *
+        "`momentum = :gauge` for one background, and the one loaded " *
+        "($(pkgversion(GH)), $(pkgdir(GH))) has neither; `gauge = :frozen` runs on it."))
+    background() = GH.BackgroundGaugeSource(T, tov)
+    rolled(from) = GH.RolledGaugeSource(
+        from, GH.DampedHarmonicSource(T; σ_r=T(Inf), A_L1=T(A_DH) / tov.M,
+                                      A_S=T(A_DH) / tov.M); σ_g=T(σ_g), t_0=T(t_0))
+    gauge === :background && return (; gauge_source=background())
+    gauge === :damped && return (; gauge_source=rolled(background()))
+    gauge === :harmonic && return (; gauge_source=GH.ZeroGaugeSource(T), momentum=:gauge)
+    return (; gauge_source=rolled(GH.ZeroGaugeSource(T)), momentum=:gauge)
 end
 
 # The chunk's step count: the smaller of TreeGH's step (`cfl_gh` of its speed's crossing
@@ -246,11 +285,12 @@ end
 function main(T=Float64; N=16, levels=1, L=24, roots=4, t_end=200, chunk=10, limiter=:ppm,
               cfl_gh=T(1 // 2), refinement=nothing, mhd_flags=nothing, reuse_fill=true,
               γ0M=1 // 10, γ2=0, δv=(0, 0, 0), order=4, ρ_min=1e-12, case=nothing,
-              backend=CPU(), comm=nothing, neutrinos=nothing, layout=nothing,
+              backend=CPU(), comm=nothing, neutrinos=nothing, layout=nothing, gauge=:frozen,
+              σ_g=20, t_0=0, A_DH=1,
               record=(t, ρ_c, c) -> println(t, "  ", ρ_c, "  ", c.ham_l2, "  ", c.mom_l2))
     (; p, u, forest, sets) = problems(T; N, levels, L, roots, limiter, refinement,
                                       reuse_fill, γ0M, γ2, δv, order, ρ_min, case, backend,
-                                      comm, neutrinos, layout)
+                                      comm, neutrinos, layout, gauge, σ_g, t_0, A_DH)
     cfl_mhd = T(MHD.default_cfl(limiter))
     t_end, chunk = T(t_end), T(chunk)
     nchunks = MHD.chunk_count(t_end, chunk)

@@ -89,7 +89,8 @@ function cw_plain!(lines, comm, dir, from, pre, nu)
     put(tag, s) = begin
         for row in s.rows
             push!(lines, string(tag, " t=", repr(row.t), " ρ_c=", repr(row.ρ_c), " steps=",
-                                row.steps, " resets=", row.resets))
+                                row.steps, " resets=", row.resets, " α_c=", repr(row.α_c),
+                                " r_half=", repr(row.r_half)))
             push!(lines, string("~", tag, " t=", repr(row.t), " ham_in=", repr(row.ham_in),
                                 " ham_out=", repr(row.ham_out), " ΔM=", repr(row.ΔM),
                                 " injected=", repr(row.injected),

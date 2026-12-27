@@ -34,10 +34,14 @@
 # `ball=Lc,Rm,R1,n,m,m′` (none, the brick): the run on TreeGH's thirteen-patch ball, its
 # cube `[−Lc, Lc]³` of `n³` roots with the star's boxes, `L` and `roots` not read, the
 # layout in the checkpoint's recipe; `grading=Rg,β` its outer shells' grading. Every series
-# gains two last columns, `‖ℋ‖₂band ‖ℳ‖₂band` over `10 ≤ r ≤ 96`, the band the ball and the
+# gains two columns, `‖ℋ‖₂band ‖ℳ‖₂band` over `10 ≤ r ≤ 96`, the band the ball and the
 # `L = 96` brick share, and then the same pair over `10 ≤ r ≤ R` for each `R` of `BANDS`, 90,
 # 80, 70, 60 and 50, short of the ball's sphere at 96; on a ball the summary's `h` is
-# TreeGH's `dt_spacing`.
+# TreeGH's `dt_spacing`. `gauge` (`frozen`, the default; `background`, `harmonic`, `damped`,
+# `harmonic_damped`) with `σ_g`, `t_0` and `A_DH` is TreeGH's gauge, as `problems` in
+# `tov_coupled.jl` takes them. Every series ends in two columns that say how far the gauge
+# has moved the slicing and the coordinates: `α_c`, the central lapse, and `r_half`, the
+# coordinate `x` along `+x` where `ρ` falls to `ρ_c/2`.
 
 include(joinpath(@__DIR__, "tov_coupled.jl"))
 include(joinpath(@__DIR__, "..", "bin", "tables.jl"))
@@ -51,9 +55,56 @@ using StaticArrays: SVector
 const BAND_R = 96
 const BANDS = (90, 80, 70, 60, 50)
 
+# The lapse at the vertex nearest the centre, from `Mv` as `metric_at` last filled it. A
+# host loop over the owned vertices' physical positions, on a ball the shells' through the
+# atlas; over MPI ranks the nearest of every rank's, the first in curve order where several
+# are as near.
+function central_lapse(vm)
+    M = MHD.hostcopy(vm.M)
+    T = eltype(M.work)
+    o, hs, pa = Array(vm.origins), Array(vm.spacings), MHD.host_patches(vm)
+    near = (T(Inf), T(NaN))                          # (r², α)
+    for b in 1:nblocks(M), I in CartesianIndices(ntuple(_ -> M.forest.N, Val(3)))
+        n = Tuple(I)
+        r² = sum(abs2, MHD.point_position(vm.geometry, pa, o[b], hs[b], n, Val((1, 1, 1)), b))
+        r² < near[1] && (near = (r², M.work[(n .+ M.G)..., MHD.M_ALPHA, b]))
+    end
+    return MHD.rank_reduce((a, b) -> b[1] < a[1] ? b : a, vm.M, near)[2]
+end
+
+# The coordinate `x` where `ρ`, going out along `+x` from the centre, first falls to `ρ_c/2`,
+# linear between the cells of the row next to the axis (`y` and `z` half a cell off it);
+# `NaN` where it does not. From the recovered `P`, on the blocks with Cartesian cells: a
+# brick's all, on a ball the cube's, which holds the star. Every rank's cells of the row are
+# gathered before the crossing is looked for: it can lie between two ranks' cells.
+function half_radius(mhd, ρ_c)
+    P = MHD.hostcopy(mhd.f.P)
+    T = eltype(P.work)
+    o, hs, pa = Array(mhd.origins), Array(mhd.spacings), MHD.host_patches(mhd)
+    row = Tuple{T,T}[]
+    for b in 1:nblocks(P)
+        MHD.brick_block(mhd.geometry, pa, b) || continue
+        h = hs[b]
+        for I in CartesianIndices(ntuple(_ -> P.forest.N, Val(3)))
+            n = Tuple(I)
+            x = MHD.point_position(mhd.geometry, pa, o[b], h, n,
+                                   Val(MHD.cell_staggers(Val(3))), b)
+            x[1] > -h / 4 && all(e -> -h / 4 < x[e] < 3h / 4, 2:3) &&
+                push!(row, (x[1], P.work[(n .+ P.G)..., MHD.P_RHO, b]))
+        end
+    end
+    row = sort!(MHD.gather_cells(mhd, row))
+    for ((x0, ρ0), (x1, ρ1)) in zip(row, Iterators.drop(row, 1))
+        ρ0 ≥ ρ_c / 2 > ρ1 && return x0 + (ρ0 - ρ_c / 2) / (ρ0 - ρ1) * (x1 - x0)
+    end
+    return T(NaN)
+end
+
 function study_norms(p, u, t)
     metric = metric_at(p, u, t)
+    α_c = central_lapse(p.vm)
     ρ_c = MHD.central_density(p.mhd, view(u, p.s[2]), t; metric)   # prepares the matter
+    r_half = half_radius(p.mhd, ρ_c)
     m = matter(p)
     T = eltype(u)
     c(lo, hi) = GH.constraint_norms(p.gh, view(u, p.s[1]), t; matter=m,
@@ -66,13 +117,14 @@ function study_norms(p, u, t)
     names = Tuple(Symbol(k, "_b", R) for R in BANDS for k in ("ham", "mom"))
     bands = NamedTuple{names}(Tuple(x for c in cs for x in (c.ham_l2, mom(c))))
     return (; ρ_c, ham_in=ci.ham_l2, mom_in=mom(ci), ham_out=co.ham_l2, mom_out=mom(co),
-            ham_band=cb.ham_l2, mom_band=mom(cb), bands...)
+            ham_band=cb.ham_l2, mom_band=mom(cb), bands..., α_c, r_half)
 end
 
 function study(T=Float64; N=16, levels=1, L=24, roots=4, t_end=200, chunk=1, limiter=:ppm,
                cfl_gh=T(1 // 2), γ0M=1 // 10, γ2=0, δv=(0, 0, 0), order=4, ρ_min=1e-12,
                out=nothing, checkpoint=nothing, every=20, table=nothing, ρ_c=nothing,
-               s=nothing, neutrinos=false, comm=nothing, ball=nothing, grading=nothing)
+               s=nothing, neutrinos=false, comm=nothing, ball=nothing, grading=nothing,
+               gauge=:frozen, σ_g=20, t_0=0, A_DH=1)
     # Rung P6 (step 30): `ball = (Lc, Rm, R1, n, m, m′)` is TreeGH's thirteen-patch ball,
     # `grading = (Rg, β)` its outer shells' (TreeMultiPatch's).
     layout = ball === nothing ? nothing :
@@ -108,11 +160,14 @@ function study(T=Float64; N=16, levels=1, L=24, roots=4, t_end=200, chunk=1, lim
         (recipe = merge(recipe, MHD.checkpoint_recipe(; neutrinos=MHD.neutrino_recipe(nu))))
     # The layout by value, as `evolve!`'s recipe holds it: a restart on another is refused.
     layout === nothing || (recipe = merge(recipe, MHD.checkpoint_recipe(; layout)))
+    # The gauge's keys only where it is not the default, for the older checkpoints likewise.
+    gauge === :frozen || (recipe = merge(recipe, MHD.checkpoint_recipe(;
+        gauge, σ_g=T(σ_g), t_0=T(t_0), A_DH=T(A_DH))))
     ck = resume ? MHD.load_run(checkpoint; comm) : nothing
     ck === nothing || MHD.check_recipe(ck.recipe, recipe)
     (; p, u, forest) = problems(T; N, levels, L, roots, limiter, γ0M, γ2, δv, order, ρ_min,
                                 case, comm, forest=ck === nothing ? nothing : ck.forest,
-                                neutrinos=nu, layout)
+                                neutrinos=nu, layout, gauge, σ_g, t_0, A_DH)
     root = MHD.isroot(comm)
     tot0 = MHD.conserved_totals(p.mhd, view(u, p.s[2]))
     M0, Y0 = tot0[MHD.U_D], tot0[MHD.U_DYE]
@@ -151,7 +206,8 @@ function study(T=Float64; N=16, levels=1, L=24, roots=4, t_end=200, chunk=1, lim
                                 get(r, :nuY, NaN), get(r, :ham_band, NaN),
                                 get(r, :mom_band, NaN),
                                 (get(r, Symbol(k, "_b", R), NaN)
-                                 for R in BANDS for k in ("ham", "mom"))...),
+                                 for R in BANDS for k in ("ham", "mom"))...,
+                                get(r, :α_c, NaN), get(r, :r_half, NaN)),
                            "  ")); flush(io))
     foreach(put, rows)
     wall0 = time()
@@ -214,7 +270,8 @@ function study_main(args)
         k, v = split(a, '='; limit=2)
         if k in ("N", "levels", "roots", "every", "order")
             kw[Symbol(k)] = parse(Int, v)
-        elseif k in ("L", "t_end", "chunk", "cfl_gh", "γ0M", "γ2", "ρ_min", "ρ_c", "s")
+        elseif k in ("L", "t_end", "chunk", "cfl_gh", "γ0M", "γ2", "ρ_min", "ρ_c", "s", "σ_g",
+                     "t_0", "A_DH")
             kw[Symbol(k)] = parse(Float64, v)
         elseif k == "neutrinos"
             kw[:neutrinos] = parse(Bool, v)
@@ -224,8 +281,8 @@ function study_main(args)
             kw[:table] = String(v)
         elseif k == "δv"
             kw[:δv] = Tuple(parse.(Float64, split(v, ',')))
-        elseif k == "limiter"
-            kw[:limiter] = Symbol(v)
+        elseif k in ("limiter", "gauge")
+            kw[Symbol(k)] = Symbol(v)
         elseif k in ("out", "checkpoint")
             kw[Symbol(k)] = String(v)
         elseif k == "mpi"
@@ -242,6 +299,8 @@ function study_main(args)
     println("h = $(r.h), $(r.nblocks) blocks, $(r.steps) steps, wall $(round(r.wall; digits=1)) s")
     println("ρ_c: $(first_row.ρ_c) → $(last_row.ρ_c) (drift $((last_row.ρ_c - first_row.ρ_c) / first_row.ρ_c))")
     println("‖ℋ‖₂ inside: $(first_row.ham_in) → $(last_row.ham_in); outside: $(first_row.ham_out) → $(last_row.ham_out)")
+    println("central lapse: $(first_row.α_c) → $(last_row.α_c); half-density radius: " *
+            "$(first_row.r_half) → $(last_row.r_half)")
     println("rest mass $(r.M0), change $(r.ΔM), injected $(r.injected) (the whole run), " *
             "difference $(r.ΔM - r.injected); the reset wrote $(r.resets) cells and " *
             "injected $(r.injected_τ) of τ")
