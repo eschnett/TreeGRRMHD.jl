@@ -10246,6 +10246,14 @@ revised (proposed, for Erik's review). What changed, and why:
   −12.94 after 50 M, where 0 was meant. It is `translate(boost(m, −v), offset)`.
 - *The harmonic radius* of the surface was estimated at 0.06 beyond the isotropic one, which is `b = 0`'s;
   it is 0.040. The boxes' `H ≡ 0` star had moved by 0.04.
+- *The moving star's rest mass* was claimed to hold to round-off net of the reset. Coupled on a box of 12, it
+  changes by 1.04·10⁻¹² of itself in 1 M, and by 10 and 100 times that at 10 and 100 times the atmosphere's
+  density: the atmosphere crosses the faces, where the moving metric has a shift.
+- *From the binary at `t = 0`* (FUKA's data on a laptop's mesh): `J` is 6.875, not 6.82, which a fit at
+  `r = 1000` alone had given; FUKA costs 0.3 ms a point, not 1.5; the pressures agree to `4·10⁻³`, not `10⁻³`;
+  the sphere holds the shift of the rotation alone, since the rest of the `1/r²` shift turns with the orbit;
+  and the fourth-order averages, switched cell by cell to the corners' mean at the surface, had added 0.6% to
+  the rest mass, so their correction is written on the faces.
 
 Erik accepted the nine choices of `CODE.md`'s "Working decisions" on 2026-12-27, for the time being: one that
 turns out not to work is revisited, and each is settled once there is evidence. He is least sure of the outer

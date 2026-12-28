@@ -10130,8 +10130,9 @@ with `R ∝ r` at the centre.
 
 **The mesh.** `v = 0.13` along `x` from `offset = (−6.5, 0, 0)` for 100 M: the
 star crosses the origin and ends at `+6.5`. The ball is
-`ThirteenPatchBall(36, 96, 144, (6, 3, 1))` with the finest cube at `±24`,
-which holds the whole path, so the boxes are static. At `N = 10` and `h = 0.6`
+`ThirteenPatchBall(36, 96, 144, (6, 3, 1))` with the finest cube at `±24`
+(`half_width = 13` about the path), which holds the whole path, so the boxes are
+static. At `N = 10` and `h = 0.6`
 that is 1.5·10⁶ cells. The sphere returns nothing to the star before about
 280 M. A diagonal velocity is a second row, for the grid's anisotropy.
 
@@ -10154,8 +10155,12 @@ put off ([HISTORY.md, "Validation ladder"](HISTORY.md#validation-ladder)).
 3. **9c: the harmonic star moving**, to 100 M at two resolutions.
    *Claims*: the centre of rest mass within 0.1 M of `offset + v t` at
    `h = 0.375`, converging at 1.8 or better; `ρ_c(t)` within 1% of the star
-   at rest at the same `h`; `ℋ` inside at most twice the star's at rest; the
-   rest mass net of the reset to round-off.
+   at rest at the same `h`, `ρ_c` read at the star's position (`ρ_x`), since
+   the mesh's maximum wobbles by 0.35% as the centre passes between cells; `ℋ`
+   inside at most twice the star's at rest. The rest mass net of the reset
+   changes only by the atmosphere that crosses the outer boundary, where the
+   moving metric has a shift: `10⁻¹²` of it in 1 M on a small box, in proportion
+   to `ρ_min`, where the star at rest holds round-off.
 4. **9e: the start from samples.** 9b and 9c started from [the vertex
    samples](#the-sample) of the exact star, against the analytic starts, to
    the sampling's order. This is the binary's start, on a star with a
@@ -10166,9 +10171,11 @@ put off ([HISTORY.md, "Validation ladder"](HISTORY.md#validation-ladder)).
 
 ## Binary neutron stars from FUKA (proposed)
 
-*Status: a design for review; nothing in this section is built. Mesh counts
-and the far field were computed with TreeMultiPatch, TreeAMR and FUKA; costs
-are estimates from the measurements named.*
+*Status: under construction. The start from samples and the binary at `t = 0` are
+built and have run on a laptop's mesh, `ThirteenPatchBall(60, 128, 200, (5, 2, 1))`
+with `h = 0.6` and 0.5 at the stars and the blend over `[130, 190]`; what was
+measured there is said to be. The runs are not. Costs are estimates from the
+measurements named.*
 
 The target is GRaM-X's binary neutron star run, `~/data/bns/BNS_test.par`:
 DD2, two stars of ADM mass 1.3 each at `d = 30.47`, `Ω = 0.00863`, from FUKA's
@@ -10272,8 +10279,8 @@ matter in time:
 **The far field.** One `isbits` metric serves as the case's provider, TreeGH's
 background and the outer end of the blend. It is isotropic Schwarzschild of
 the solution's `M_ADM`, with the shift's leading `1/r²` part, both fitted to
-FUKA's data: `M_ADM = 2.5768`, `J = 6.82`. The largest component's error
-against FUKA:
+FUKA's data: `M_ADM = 2.5768`, `J = 6.875` (FUKA's own reader gives both). The
+largest component's error against FUKA:
 
 | background | `R = 200` | 400 | 1000 |
 |---|---|---|---|
@@ -10281,6 +10288,13 @@ against FUKA:
 | `M_ADM` and the `1/r²` shift | 1.5·10⁻⁴ | 1.9·10⁻⁵ | 1.2·10⁻⁶ |
 
 - The shift is the largest term the simpler background leaves out.
+- **Only the rotation's part of it is stationary.** The `1/r²` shift is
+  `r²β^i = −(7/2)P_ik n_k + ½P_ki n_k + ½ tr P n_i − (3/2) n_i n_j n_k P_jk` with
+  `P_jk = ∫ j_j x_k`. The antisymmetric part of `P` is `J`. The symmetric part is
+  half the quadrupole's rate of change (2.58 from `ψ`, 2.575 fitted), which turns
+  with the orbit; held still it leaves `ℳ ~ P/r⁴` beyond the blend, `2.2·10⁻⁸`
+  against `6.6·10⁻⁹` without it. So **the sphere holds `J`'s part alone**, whose
+  error is `2.2·10⁻⁴`, `5.3·10⁻⁵` and `8.4·10⁻⁶` at the three radii.
 - **The start is blended into it short of the sphere**, over `[200, 350]` in
   the smoke test and `[400, 800]` in the target. A mismatch `δg` held at the
   sphere itself would make `ℋ ~ δg/h²` in the last cell; blended, it leaves
@@ -10307,8 +10321,9 @@ block gets all 22 fields, at its physical position (`point_position`). Ghosts
 need none: `Mv` fills its own across faces and glues. Beyond the blend's outer
 radius FUKA is not called.
 
-- **The cost**: FUKA takes 1.5 ms a point, serially. The target's `3.4·10⁷`
-  vertices are 14 core-hours, minutes on a node of 192 cores.
+- **The cost**: FUKA takes 0.3 ms a point on a core of the laptop (1.5·10⁶ points
+  in 121 s on four). The target's `3.4·10⁷` vertices are some 3 core-hours,
+  minutes on a node.
 - **Processes, not threads**: FUKA keeps the EOS in global state. The start is
   a serial Julia process with `Distributed` workers, each reading at least 10⁴
   points a call, since a call spends about 1 s on the file.
@@ -10335,8 +10350,9 @@ coordinates.
   `ρ = 8.980·10⁻⁴` and `n_B = 0.3340 fm⁻³` in `dd2.lorene`, 931.32 MeV against
   `m_u = 931.494`. Where the `1.9·10⁻⁴` comes from is **(open)**.
 - **The mismatch.** The table's pressure at FUKA's `ρ` is not FUKA's, so the
-  star starts slightly out of equilibrium. The start reports
-  `p_table/p_FUKA − 1` over the star.
+  star starts slightly out of equilibrium: `p_table/p_FUKA − 1` is `3.6·10⁻³` in
+  the mean over the mass, `7·10⁻³` at the centre and `6·10⁻²` at worst. The
+  energy density is `1.4·10⁻³` higher throughout **(open: why)**.
 - **The atmosphere** is the slice's at `ρ_min`, at rest. In the shells it is
   written directly, not sampled.
 - **The star will heat.** DD2's outer layers reach 7–23 MeV in 100 M at
@@ -10347,9 +10363,12 @@ coordinates.
 
 - At each vertex the primitives and FUKA's own metric give the conserved
   state through `prim2con`. No interpolated metric is involved.
-- **A cell's average is fourth order from the vertices**, with the mean of its
-  eight corners where the wide stencil meets the surface or the atmosphere, as
-  [Matter to the vertices](#matter-to-the-vertices) goes the other way. The
+- **A cell's average is fourth order from the vertices**: the mean of its eight
+  corners plus a correction written as differences of terms on the cells' faces,
+  a face's term zero where its stencil meets the atmosphere. Then the total is
+  the trapezoid rule's whatever the surface does. Switching whole cells between
+  the two averages instead does not conserve it: it added 0.6% of the pair's rest
+  mass at `h = 0.6` and 0.5% at 0.5. The
   corners' mean alone exceeds the average by `h²∇²ρ/12`, some `2·10⁻³` of
   `ρ_c` at `h = ½`, the size of error the fourth-order transfer to TreeGH was
   built to remove.
@@ -10371,8 +10390,12 @@ Each step has a number to meet before the next is worth its cost.
    suite's size only. The star of 9a on a device against its CPU run.
 3. **The binary at `t = 0`**: `ℋ − 16πρ` and `ℳ_i − 8πS_i` at `N = 10`, 12 and
    16, inside the stars, between them, in the blend and at the sphere.
-   *Claim*: they converge until FUKA's own truncation, which is then the
-   record.
+   *Measured* at `N = 10` and 12: they converge at the stars' surfaces (1.6) and
+   in the shells. Inside the stars `ℋ` stays at `5.7·10⁻⁵`, the table's energy
+   against FUKA's. Between the stars and in the cube around them it grows as `h`
+   falls, `2–3·10⁻⁵` and below: `ψ` jumps by `4·10⁻⁶` at FUKA's domain boundary, a
+   sphere of radius 10 about each star, and a differenced jump goes as `h⁻²`. In
+   the blend it is the blend's width.
 4. **The smoke test to 300 M.** 0.4 of an orbit: it tests the start and the
    gauge, not an inspiral. *Claims*: the rest mass net of the reset to
    round-off; `ρ_c` of the two stars equal to round-off's growth, and within
@@ -10416,7 +10439,8 @@ least, four to run it) and the smoke test 27 GB.
 **In `bns/`, with FUKA**, on its example solution:
 
 - The start's `ρ`, `α` and `γ` at the vertices are FUKA's, bit for bit.
-- FUKA's `(ρ, p)` against the table's cold slice to `10⁻³` over the star.
+- FUKA's `(ρ, p)` against the table's cold slice to `10⁻²` in the mean over the
+  mass.
 - A restart from chunk 0 is the uninterrupted run bit for bit.
 
 ### Working decisions
