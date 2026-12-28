@@ -37,6 +37,8 @@ const MESHES = Dict(
                            boxes=[cube(39), cube(25)], blend=(400, 800)),
     "smoke" => BinaryMesh(; ball=(60, 128, 400, (6, 2, 3)), grading=(200, 0.7), N=10,
                           boxes=[cube(39), cube(25)], blend=(200, 350)),
+    "wide" => BinaryMesh(; ball=(60, 128, 4500, (6, 2, 6)), grading=(200, 0.7), N=10,
+                         boxes=[cube(39), cube(25)], blend=(400, 800)),
     "laptop" => BinaryMesh(; ball=(60, 128, 200, (5, 2, 1)), N=10,
                            boxes=[cube(30), (23, 8, 8)], blend=(130, 190)))
 

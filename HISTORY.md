@@ -10259,6 +10259,20 @@ revised (proposed, for Erik's review). What changed, and why:
   ±1408 with a floor of 10⁻¹⁵ where the file here has ±200 and 10⁻¹². The first design had cited 24c751e, which
   lacks three parameters the file sets.
 
+**The first binary (2026-12-28).** FUKA's pair on `ThirteenPatchBall(60, 128, 400, (6, 2, 3))`, `h = ½`, from
+the start of Symmetry job 654771 to 300 M on one H200 (654828, 1h32), after a trial of 5 M against a CPU node
+(654800 and 654790). The moving star before it (rung 9c, study `bns-9c-ball-5bf85ec`, `h = 0.6` to 100 M): the
+centre within 0.012 M of its path along `x` and on the diagonal, `ρ_c` within 0.7% of the star's at rest along
+`x` and 1.4% on the diagonal, over 9c's 1% in 16 of 101 rows. At `h = 0.375` along `x` every claim holds: the
+centre is off by 0.0044 M at 100 M (rate 2.1), `ρ_c` within 0.33% of the star's at rest, `ℋ` inside at most
+1.44 times and `ℳ` 1.14 times its; between the two resolutions the spacetime's error converges at 2.6 in L2 and
+3.1 in the maximum at 100 M, `ℋ` and `ℳ` inside at 2.1, `ℋ` outside at 1.5.
+
+**The echo at `R = 400` (2026-12-28).** Rung 9a's star at `h = 0.6` (study `bns-9a-ball-0d950f8`) passed 900 M
+on the ball to 400 with `ℋ` inside at the frozen gauge's to 1% and below it outside, where the first echo, due
+by about 850 M, had raised it 3.4 times on the ball to 96. Whether the coarse outer shells damp the wave is for
+the row at `h = 0.375`.
+
 Erik accepted the nine choices of `CODE.md`'s "Working decisions" on 2026-12-27, for the time being: one that
 turns out not to work is revisited, and each is settled once there is evidence. He is least sure of the outer
 boundary: anything stable and convergent will do, and proper boundary conditions are to be avoided unless that

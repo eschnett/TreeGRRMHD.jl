@@ -5,7 +5,7 @@
 #     ENTROPYEOS_TABLE_DIR=… julia --project=bns -t 4 bns/start.jl info=….info [key=value…]
 #
 # Keys: `info` (FUKA's solution, its `.dat` beside it; no default), `mesh` (`laptop`, `smoke`,
-# `target`; `MESHES` in `binary.jl`), `N` (cells a block, the mesh's own; several, `N=10,12`,
+# `wide`, the smoke test's stars in the target's ball, `target`; `MESHES` in `binary.jl`), `N` (cells a block, the mesh's own; several, `N=10,12`,
 # report the rates between consecutive ones), `workers` (FUKA's processes, 4), `cache` (a
 # directory for the samples, `bns/output`; they are the solver's data), `ρ_min` (1e-12),
 # `r₀` (the blend's inner radius, the mesh's), `far` (`rotation`, the far field's

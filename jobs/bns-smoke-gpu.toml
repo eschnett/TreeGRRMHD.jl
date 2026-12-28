@@ -19,7 +19,7 @@ temporary = ["*.partial"]
 
 [site.symmetry]
 resources = { gpus = 1 }
-time = "6:00:00"
+time = "2:00:00"                    # 1.08 s a step, 14 steps an M: 76 minutes
 
 [[run]]
 label = "n10"

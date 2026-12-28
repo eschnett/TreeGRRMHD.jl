@@ -10411,8 +10411,9 @@ coordinates.
 Each step has a number to meet before the next is worth its cost.
 
 1. Rung 9's [steps](#the-steps-of-the-moving-star): 9a, 9b, 9c, 9e, then 9d.
-2. **The coupled code on an H200.** It has run on Metal and PoCL at the
-   suite's size only. The star of 9a on a device against its CPU run.
+2. **The coupled code on an H200.** *(Done, on the binary itself.)* Over 5 M the
+   H200's series is the CPU's to 12 digits, its constraints to 9, at 331 ns a
+   cell and step (`N = 10`) against 4.0 µs on 64 cores (cn085).
 3. **The binary at `t = 0`**: `ℋ − 16πρ` and `ℳ_i − 8πS_i` at `N = 10`, 12 and
    16, inside the stars, between them, in the blend and at the sphere.
    *Measured* at `N = 10` and 12: they converge at the stars' surfaces (1.6) and
@@ -10425,7 +10426,13 @@ Each step has a number to meet before the next is worth its cost.
    gauge, not an inspiral. *Claims*: the rest mass net of the reset to
    round-off; `ρ_c` of the two stars equal to round-off's growth, and within
    2% of its start's; the constraints bounded; the separation and the phase
-   against `Ωt`.
+   against `Ωt`. *(Done, on one H200: 4200 steps in 1.5 h, 0.41 of an orbit.)*
+   `ρ_c` stays within −1.0% and +0.6%, the two stars' equal to `6·10⁻¹¹`; the
+   rest mass net of the reset to `10⁻¹⁵`; `ℋ` inside the stars peaks at
+   `2·10⁻⁴` at 5 M and ends at `2.2·10⁻⁵`, below the start's `5.7·10⁻⁵`. The
+   phase is within `3.6·10⁻³` of `Ωt`, and the coordinate separation goes from
+   30.46 to 30.74 at 45 M and is 30.58–30.71 after 100 M. The cold edge's
+   floors begin at 240 M.
 5. **The quarter ball.** The rotation by π and the mirror in `z` (TreeGH's
    `:half_bitant`) make the target four times cheaper. It is not built here
    ("Every patch: symmetric balls") and suppresses the odd modes after the
@@ -10474,13 +10481,21 @@ Taken for now, not settled: each stands until a measurement speaks against it
 or for it, and is then decided. What would speak:
 
 1. **`H ≡ 0` through the inspiral**, and the remnant's gauge later. *Evidence*:
-   9a, 9c and 9d.
+   9a, 9c and 9d. *So far*: 9c holds at `h = 0.375`, the moving star's centre
+   within 0.0044 M of its path at 100 M and converging at 2.1, `ρ_c` within
+   0.33% of the star's at rest; and the pair's first 300 M.
 2. **A large graded ball, `R = 4500`, with frozen data at its sphere.** What is
    asked of the outer boundary is that it is **stable and convergent**, no more;
    a proper condition (radiative, constraint-preserving) is what this avoids,
    and is looked into only if this fails. *Evidence*: the constraints outside
    the star bounded over the run and falling with `h`, at `R = 96` and 400 (9a);
    then a wave through the shells graded to 4500, and what they send back.
+   *So far*: at `R = 96` it is stable to 1000 M and **not convergent**. The
+   gauge's transient comes back from the sphere every 215 M and raises `ℋ` inside
+   the star to `9.5·10⁻⁵` at `h = 0.6` and `1.1·10⁻⁴` at 0.375 (the frozen
+   gauge's `2.8·10⁻⁵` and `9.5·10⁻⁶`), later echoes weaker, `ρ_c` within 0.4% of
+   the control's throughout. At `R = 400` and `h = 0.6` no echo is seen by
+   900 M, where one was due by 850. So a sphere must be beyond the run's reach, as proposed.
 3. **The atmosphere on it**: a floor that falls with `r`, unless a constant
    `10⁻¹⁵` does. *Evidence*: the DD2 star's surface and mass at `10⁻¹⁵` against
    `10⁻¹²`.

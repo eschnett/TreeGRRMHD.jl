@@ -127,6 +127,7 @@ end
                 ([sum(==(ℓ), c) for ℓ in 0:2], nleaves(f) - length(c)))
     @test count(MESHES["target"]) == ([152, 296, 1728], 1512)
     @test count(MESHES["smoke"]) == ([152, 296, 1728], 1080)
+    @test count(MESHES["wide"]) == ([152, 296, 1728], 1728)
     @test count(MESHES["laptop"]) == ([98, 200, 128], 450)
     g = Regions(; centres=((-15.0, 0.0, 0.0), (15.0, 0.0, 0.0)), core=5, skin=9, waist=7, Lc=60,
                 r₀=130, r₁=190, guard=6)
