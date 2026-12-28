@@ -10254,6 +10254,10 @@ revised (proposed, for Erik's review). What changed, and why:
   the sphere holds the shift of the rotation alone, since the rest of the `1/r²` shift turns with the orbit;
   and the fourth-order averages, switched cell by cell to the corners' mean at the surface, had added 0.6% to
   the rest mass, so their correction is written on the faces.
+- *GRaM-X's outer boundary* was read on Erik's suggestion (2026-12-27; Swapnil Shankar's run, whose exact commit
+  is not known). It is radiative with the shift tending to zero, and its production runs have boxes of ±1024 and
+  ±1408 with a floor of 10⁻¹⁵ where the file here has ±200 and 10⁻¹². The first design had cited 24c751e, which
+  lacks three parameters the file sets.
 
 Erik accepted the nine choices of `CODE.md`'s "Working decisions" on 2026-12-27, for the time being: one that
 turns out not to work is revisited, and each is settled once there is evidence. He is least sure of the outer

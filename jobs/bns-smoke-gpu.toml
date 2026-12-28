@@ -1,0 +1,27 @@
+# The smoke test of the binary, 300 M (0.4 of an orbit) from `bns-smoke-start.toml`'s start,
+# on one H200: `bns-smoke-cpu.toml` on a device. `H ≡ 0`, PPM; a row of the series every M,
+# a checkpoint every 10 M. Run it after the start's job, in the same study. A job that
+# reaches its time limit stops at a chunk's end with a checkpoint, and `simlaunch resubmit`
+# continues it; its `series.txt` then holds the whole run.
+name = "bns-smoke-gpu"
+project = "bns"
+checkpoints = true
+env = "cuda"
+vars = { ENTROPYEOS_TABLE_DIR = "/mnt/beegfs/eschnetter/EOS" }
+
+[restart]
+to = "checkpoint"
+from = "restart_from"
+walltime = "walltime"
+margin = "0:15:00"
+continue_code = 3
+temporary = ["*.partial"]
+
+[site.symmetry]
+resources = { gpus = 1 }
+time = "6:00:00"
+
+[[run]]
+label = "n10"
+cmd = "bns.jl start=../../bns-smoke-start.h5 t_end=300 chunk=1 every=10 backend=cuda"
+threads = 8

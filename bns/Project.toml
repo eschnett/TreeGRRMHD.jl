@@ -1,0 +1,44 @@
+[deps]
+ApparentHorizonFinder = "2326d305-03d0-4260-ba27-fc7d1edfc55d"
+Distributed = "8ba89e20-285c-5b6f-9357-94700520ee1b"
+EntropyEOS = "75b96802-7bb2-4b1d-85f8-8113624a580e"
+FUKA = "172cc931-1860-4f83-b3c0-d1d5f6d40138"
+HDF5 = "f67ccb44-e63f-5c2f-98bd-6dc0ccc4ba2f"
+IMEXRungeKutta = "6f46d5f7-e15e-41aa-a098-eed9d1a63ad8"
+KernelAbstractions = "63c18a36-062a-441e-b654-da1e3ab1ce7c"
+LinearAlgebra = "37e2e46d-f89d-539d-b4ee-838fcccc9c8e"
+MPI = "da04e1cc-30fd-572f-bb4f-1f8673147195"
+Printf = "de0858da-6303-5e67-8744-51eddeeeb8d7"
+Random = "9a3f8284-a2c9-5f02-9a11-845980a1fd5c"
+SHA = "ea8e919c-243c-51af-8825-aaa63cd721ce"
+SpacetimeMetrics = "77e61b41-605e-43a6-b70f-04b7dcd1f572"
+StaticArrays = "90137ffa-7385-5640-81b9-e52037218182"
+Test = "8dfed614-e22c-5e08-85e1-65c5234f0b40"
+TreeAMR = "91bc416d-811c-44c1-9bc4-b9c8bbdbbd08"
+TreeGRRMHD = "f3727fb5-afac-43cc-bb8c-9034b99ae834"
+TreeGeneralizedHarmonic = "ec251ae6-5b3e-4df5-a9c7-7e3f01cdd68c"
+TreeMultiPatch = "7cd1219e-1b18-4d4d-a931-ceef91256e6d"
+
+# `momentum = :gauge` for one background (H = 0 on data that are not harmonic) is in no
+# release of TreeGeneralizedHarmonic yet: this is its branch claude/star-gauges-ball. It
+# goes back to a release, and a [compat] bound, once that branch is merged and released.
+[sources]
+ApparentHorizonFinder = {rev = "main", url = "https://github.com/eschnett/ApparentHorizonFinder.jl"}
+IMEXRungeKutta = {rev = "main", url = "https://github.com/eschnett/IMEXRungeKutta.jl"}
+TreeGRRMHD = {path = ".."}
+TreeGeneralizedHarmonic = {rev = "d1032bd", url = "https://github.com/eschnett/TreeGeneralizedHarmonic.jl"}
+
+[compat]
+ApparentHorizonFinder = "2.1"
+EntropyEOS = "2.5"
+FUKA = "0.1.1"
+HDF5 = "0.17"
+IMEXRungeKutta = "1.4"
+KernelAbstractions = "0.10"
+MPI = "0.20"
+SpacetimeMetrics = "1.7"
+StaticArrays = "1"
+TreeAMR = "0.4.3"
+TreeGeneralizedHarmonic = "0.1.4"
+TreeMultiPatch = "0.1.5"
+julia = "1.13"

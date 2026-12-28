@@ -10195,16 +10195,34 @@ arbitrary points: `read_solution(BNS, info, x, y, z)` returns 22 arrays, `α`,
 
 ### What GRaM-X does at the start
 
-KadathImporterX, as of GRaM-X's `swapnil/BNS` (24c751e):
+Read at `swapnil/BNS` f3feb9c, the oldest commit that has every parameter the
+file sets; the importer and the spacetime code are the same in the branch's other
+commits.
 
 - **The spacetime at the vertices**: `γ_ij`, `K_ij` and `α` from FUKA. **The
-  shift is set to zero**, and so are `∂_tα` and `∂_tβ`, for the Gamma-driver.
+  shift is set to zero**, and so are `∂_tα` and `∂_tβ`; no parameter keeps
+  FUKA's.
 - **The matter at the cell centres**, from FUKA's `ρ` and `v^i`; `ε` and `p`
   are discarded. Where `ρ > ρ_min`, `T = 0.01 MeV`, `Yₑ` is β-equilibrium at
   the table's coldest temperature, and `ε`, `p` come from the 3D table.
-  Elsewhere `ρ = ρ_min` at β-equilibrium, with FUKA's velocity.
+  Elsewhere the first recovery leaves `ρ = ρ_min` at rest with `Yₑ = 0.46`.
 - **No magnetic field**: the parameter file leaves `inject_B_iteration` unset.
 - The neutrinos switch on at a separation of 8.
+- **The gauge** is 1+log with `∂_tβ^i = Γ̃^i − 0.3 β^i` and advection, so the shift
+  grows back from zero toward `Γ̃/η`.
+- **The outer boundary is radiative, and nothing is held**: at the outermost
+  evolved layer every variable, `α` and `β^i` with them, takes
+  `∂_tu = −∂_ru − (u − u₀)/r` with `β` tending to zero (NewRadX, speed 1), and the
+  ghosts copy the last value. The box of `±200` is 20 round trips wide in 8000 M,
+  so the run rests on that condition.
+- **Its production files** have a box of `±1408` or `±1024` and `ρ_min = 10⁻¹⁵`.
+
+What it says for this design: nothing against holding FUKA's shift, which GRaM-X
+never has at its boundary (its driver makes a shift, `H ≡ 0` makes none), and
+nothing for it either. Its larger production boxes agree with a distant sphere.
+Should the frozen sphere fail, the same condition on `∂_tu` at the sphere, with
+`u₀` the far field, shift included, is the one to try: the far field is then
+exactly stationary.
 
 ### Where it lives
 
@@ -10213,9 +10231,10 @@ KadathImporterX, as of GRaM-X's `swapnil/BNS` (24c751e):
    averages, the potentials and an ADM adapter for TreeGH. A sampled TOV star
    stands in for FUKA in the package's tests, with an exact answer.
 2. **The FUKA glue and the run, in `bns/`**, a new environment beside
-   `coupled/`. `bns/fuka_start.jl` samples FUKA and writes the run's start as
+   `coupled/`. `bns/start.jl` samples FUKA, reports on the start and writes it as
    a checkpoint (chunk 0); `bns/bns.jl` continues from it, on any number of
-   ranks, on a device, with or without FUKA.
+   ranks and on a device, and stops and restarts at a wall time. The smoke
+   test's jobs are `jobs/bns-smoke-*.toml`.
 3. **TreeGH's part**: `GH.initial_state!(u, p, adm, t)` starts it from 3+1
    data at the owned vertices, on a brick and on a ball, and X1 ([The
    gauge](#the-gauge)) for the sphere.
@@ -10308,11 +10327,11 @@ file's constant `ρ_min = 10⁻¹²` the ball to 4500 holds 0.38 M☉ of it, and
 from `r ≈ 900 M` falls in within 8000 M, some `3·10⁻³ M☉`, the size of the
 ejecta. At `R = 400` it is `2.7·10⁻⁴ M☉`, harmless in 300 M.
 
-- **Proposed for the target**: a floor that falls with `r` outside the cube.
-  EntropyEOS's policy has one constant `ρ_min`, so this is new work, here or
-  there **(open)**.
-- A constant floor 100 times lower leaves `4·10⁻³ M☉`, and would have to be
-  tried on a star's surface first.
+- **A constant floor of `10⁻¹⁵`**, GRaM-X's production value on the same table,
+  leaves `4·10⁻⁴ M☉` in the ball and an infall of `3·10⁻⁶ M☉`, and needs nothing
+  new. To be tried first, on the DD2 star's surface.
+- **A floor that falls with `r`** outside the cube, if that fails. EntropyEOS's
+  policy has one constant `ρ_min`, so this is new work, here or there **(open)**.
 
 ### The sample
 
@@ -10335,7 +10354,8 @@ radius FUKA is not called.
 `Mv` and TreeGH both start from it, so from the same 16 numbers a vertex.
 `SampledADM` is taken: it samples an analytic metric.
 
-**FUKA's shift is kept.** GRaM-X's zero belongs to its Gamma-driver. With
+**FUKA's shift is kept.** GRaM-X's zero suits its Gamma-driver, which makes a
+shift of its own; `H ≡ 0` has nothing of the kind. With
 FUKA's shift the star's coordinate speed `αv − β` is 0.1317, `Ωr` at its
 centre; without it, 0.046, and the gauge would have to accelerate the
 coordinates.
@@ -10364,11 +10384,16 @@ coordinates.
 - At each vertex the primitives and FUKA's own metric give the conserved
   state through `prim2con`. No interpolated metric is involved.
 - **A cell's average is fourth order from the vertices**: the mean of its eight
-  corners plus a correction written as differences of terms on the cells' faces,
-  a face's term zero where its stencil meets the atmosphere. Then the total is
-  the trapezoid rule's whatever the surface does. Switching whole cells between
+  corners plus, along each direction, the difference of a term on its two faces,
+  `(q₊ − q₋)/24` at a face's four vertices, which the two cells at a face share.
+  Then the total is the trapezoid rule's whatever the surface does (to `10⁻¹³`
+  on a uniform mesh). At the surface a vertex's term is one-sided or none where
+  the stencil meets the atmosphere, and limited to an eighth of the vertex's
+  matter (`src/sampled_start.jl`): with less limiting the DD2 star's coldest
+  cells are floored, and with whole faces zeroed the surface falls to order 1.6. Switching whole cells between
   the two averages instead does not conserve it: it added 0.6% of the pair's rest
-  mass at `h = 0.6` and 0.5% at 0.5. The
+  mass at `h = 0.6` and 0.5% at 0.5. FUKA's pair now starts `1.1·10⁻³` below
+  `2 m_b`, and FUKA's own `ρ` integrates to `1.0·10⁻³` below it **(open: why)**. The
   corners' mean alone exceeds the average by `h²∇²ρ/12`, some `2·10⁻³` of
   `ρ_c` at `h = ½`, the size of error the fourth-order transfer to TreeGH was
   built to remove.
@@ -10456,8 +10481,9 @@ or for it, and is then decided. What would speak:
    and is looked into only if this fails. *Evidence*: the constraints outside
    the star bounded over the run and falling with `h`, at `R = 96` and 400 (9a);
    then a wave through the shells graded to 4500, and what they send back.
-3. **The atmosphere on it**: a floor that falls with `r`. *Evidence*: a star's
-   mass and the infall with it, against the constant floor.
+3. **The atmosphere on it**: a floor that falls with `r`, unless a constant
+   `10⁻¹⁵` does. *Evidence*: the DD2 star's surface and mass at `10⁻¹⁵` against
+   `10⁻¹²`.
 4. **FUKA's shift kept.** *Evidence*: the gauge's transient and the
    constraints of the binary's first 100 M.
 5. **The far field from FUKA's data**, not from the stars' masses. *Evidence*:
