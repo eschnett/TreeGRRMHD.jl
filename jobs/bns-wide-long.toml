@@ -1,0 +1,27 @@
+# The coarse pair towards its merger: `bns-wide-gpu.toml`'s run continued from its last
+# checkpoint to 4000 M. Two point masses merge at about 3800 M, stars earlier. `bns-wide-300`
+# in the study's directory on scratch is a link to that run's checkpoints; a later job takes
+# this run's own, since SimLaunch's `restart_from` comes after the command's. The gauge of
+# what is left after the merger is open: `H ≡ 0` is kept, and the series says what it does.
+name = "bns-wide-long"
+project = "bns"
+checkpoints = true
+env = "cuda"
+vars = { ENTROPYEOS_TABLE_DIR = "/mnt/beegfs/eschnetter/EOS" }
+
+[restart]
+to = "checkpoint"
+from = "restart_from"
+walltime = "walltime"
+margin = "0:15:00"
+continue_code = 3
+temporary = ["*.partial"]
+
+[site.symmetry]
+resources = { gpus = 1 }
+time = "24:00:00"                   # some 21 s an M: 22 hours to 4000 M
+
+[[run]]
+label = "n10"
+cmd = "bns.jl restart_from=../../bns-wide-300 t_end=4000 chunk=1 every=20 backend=cuda"
+threads = 8
