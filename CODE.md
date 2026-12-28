@@ -10329,7 +10329,8 @@ ejecta. At `R = 400` it is `2.7·10⁻⁴ M☉`, harmless in 300 M.
 
 - **A constant floor of `10⁻¹⁵`**, GRaM-X's production value on the same table,
   leaves `4·10⁻⁴ M☉` in the ball and an infall of `3·10⁻⁶ M☉`, and needs nothing
-  new. To be tried first, on the DD2 star's surface.
+  new. Over the pair's first 300 M it changes the stars by nothing that counts
+  ("Working decisions", 3).
 - **A floor that falls with `r`** outside the cube, if that fails. EntropyEOS's
   policy has one constant `ρ_min`, so this is new work, here or there **(open)**.
 
@@ -10495,10 +10496,18 @@ or for it, and is then decided. What would speak:
    the star to `9.5·10⁻⁵` at `h = 0.6` and `1.1·10⁻⁴` at 0.375 (the frozen
    gauge's `2.8·10⁻⁵` and `9.5·10⁻⁶`), later echoes weaker, `ρ_c` within 0.4% of
    the control's throughout. At `R = 400` and `h = 0.6` no echo is seen by
-   900 M, where one was due by 850. So a sphere must be beyond the run's reach, as proposed.
+   900 M, where one was due by 850. So a sphere must be beyond the run's reach, as
+   proposed. The pair in the ball to 4500 is the pair in the ball to 400 over
+   300 M: `ρ_c` to `2.4·10⁻⁴`, the separation to 0.004 M, the phase to `3·10⁻⁴`,
+   the constraints in the stars and at their surfaces to 6%. **To watch**: at the
+   glue `ℋ` is up to 6.3 times the other run's between 150 and 300 M, `2·10⁻⁶` at
+   most, which may be the coarser outer shells sending some of the first wave
+   back.
 3. **The atmosphere on it**: a floor that falls with `r`, unless a constant
    `10⁻¹⁵` does. *Evidence*: the DD2 star's surface and mass at `10⁻¹⁵` against
-   `10⁻¹²`.
+   `10⁻¹²`. *So far*: the constant `10⁻¹⁵` does. In the pair's first 300 M no
+   cell is floored at the cold edge, where `10⁻¹²` had 580, and the surfaces'
+   constraints agree to 6%; the reset injects `4·10⁻¹⁰` of mass, not `2·10⁻⁷`.
 4. **FUKA's shift kept.** *Evidence*: the gauge's transient and the
    constraints of the binary's first 100 M.
 5. **The far field from FUKA's data**, not from the stars' masses. *Evidence*:

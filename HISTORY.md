@@ -10268,6 +10268,11 @@ centre is off by 0.0044 M at 100 M (rate 2.1), `ρ_c` within 0.33% of the star's
 1.44 times and `ℳ` 1.14 times its; between the two resolutions the spacetime's error converges at 2.6 in L2 and
 3.1 in the maximum at 100 M, `ℋ` and `ℳ` inside at 2.1, `ℋ` outside at 1.5.
 
+**The pair in the target's ball (2026-12-28).** The same stars in `ThirteenPatchBall(60, 128, 4500, (6, 2,
+6))` with the atmosphere at `10⁻¹⁵` and the blend over `[400, 800]` (study `bns-wide-1`: start 655472, run
+655478, 300 M in 1h42 on one H200) agree with the first run as `CODE.md`'s "Working decisions" 2 and 3 say. At
+Erik's word the run goes on from there towards the merger (`jobs/bns-wide-long.toml`, job 655532).
+
 **The echo at `R = 400` (2026-12-28).** Rung 9a's star at `h = 0.6` (study `bns-9a-ball-0d950f8`) passed 900 M
 on the ball to 400 with `ℋ` inside at the frozen gauge's to 1% and below it outside, where the first echo, due
 by about 850 M, had raised it 3.4 times on the ball to 96. Whether the coarse outer shells damp the wave is for
