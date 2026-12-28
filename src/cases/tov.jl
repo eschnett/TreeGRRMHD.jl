@@ -30,18 +30,22 @@
 # density, the entropy and the metric stay the static star's, so the momentum
 # constraint is violated by `8π S_i`. The default `(0, 0, 0)` branches to the star at
 # rest.
+#
+# **The chart and the motion.** `chart = :harmonic` puts the same star into harmonic
+# coordinates (`src/tov_harmonic.jl`), and `offset` and `velocity` place and move it
+# (`src/cases/moving_star.jl`); the defaults are the star above, bit for bit.
 
 """
     TOVStar{T,M}
 
-The data of the Cowling TOV case, `isbits` as built: the star's [`TOVMetric`](@ref),
-the provider that serves it to the scheme, the star's entropy `s`, the
-electron fraction `Yₑ`, the atmosphere's density `ρ_atm`, and `δv`, the Chebyshev
+The data of the Cowling TOV case, `isbits` as built: the star's [`TOVMetric`](@ref) or
+[`HarmonicTOVMetric`](@ref), the provider that serves it to the scheme, the star's entropy
+`s`, the electron fraction `Yₑ`, the atmosphere's density `ρ_atm`, and `δv`, the Chebyshev
 coefficients in `2r̄²/R̄² − 1` of the initial velocity's `vⁱ/xⁱ` inside the star
 ([`tov_mode_velocity`](@ref)). On a device the metric's tables are arrays there
 ([`case_on`](@ref)), one copy for the metric and the provider. See `src/cases/tov.jl`.
 """
-struct TOVStar{T,M<:TOVMetric{T}}
+struct TOVStar{T,M<:AbstractTOVMetric{T}}
     metric::M
     provider::Analytic{M}
     s::T
@@ -86,7 +90,8 @@ tov_gas(::Type{T}; K=100, Γ=2, s_ref=5) where {T} =
 
 """
     tov_case([T]; K = 100, Γ = 2, ρ_c = 1.28e-3, L = 24, roots = 4, ρ_min = 1e-10,
-             NK = 129, steps = 4000, δv = (0, 0, 0), δv_modes = nothing)
+             NK = 129, steps = 4000, δv = (0, 0, 0), δv_modes = nothing,
+             chart = :isotropic, offset = (0, 0, 0), velocity = (0, 0, 0))
 
 The TOV star in the Cowling approximation ("Validation ladder" 4 in
 `CODE.md`) as a three-dimensional [`MHDCase`](@ref): the polytrope `p = K ρ^Γ`
@@ -99,7 +104,16 @@ static refinement around the star is [`tov_boxes!`](@ref): on the default
 box, whose root blocks are `12` wide, its first level covers `[−12, 12]³`, a
 coarse-fine face outside the surface at `R̄ = 8.1` (on `[−16, 16]³` with two
 roots it would refine every block). The case's data
-is `case.fields.w`, a [`TOVStar`](@ref); its solution is `TOVMetric`'s.
+is `case.fields.w`, a [`TOVStar`](@ref); its solution is `TOVMetric`'s. `L` may be one
+half-length per dimension, `[−L₁, L₁] × [−L₂, L₂] × [−L₃, L₃]`, with one root count each.
+
+`chart = :harmonic` is the same star in harmonic coordinates
+([`HarmonicTOVMetric`](@ref)), in which `□xᵃ = 0`. `velocity` moves the star, its centre at
+`offset + velocity t`, on its own boosted metric, exactly at every `t`: the case's data is
+then a [`MovingStar`](@ref) around the [`TOVStar`](@ref), the faces' hooks and the metric
+follow it, and the atmosphere is at rest with respect to the grid's normal observer
+(`src/cases/moving_star.jl`). The box must hold the star for as long as the run lasts, and
+[`tov_boxes!`](@ref) needs the run's `t_end`.
 
 `δv = (a₁, a₂, a₃)` starts the star moving in its radial modes F, H1 and H2, mode `n`
 with the amplitude `aₙ` in `ρ_c/ρ_c` (`aₙ > 0` expands the centre first), at the phase of
@@ -111,24 +125,25 @@ not a static star.
 """
 function tov_case(::Type{T}=Float64; K=100, Γ=2, ρ_c=1.28e-3, L=24, roots=4,
                   ρ_min=1e-10, NK::Integer=129, steps::Integer=4000,
-                  δv=(0, 0, 0), δv_modes=nothing) where {T}
+                  δv=(0, 0, 0), δv_modes=nothing, chart::Symbol=:isotropic,
+                  offset=(0, 0, 0), velocity=(0, 0, 0)) where {T}
     sol = tov_solve(T; K, Γ, ρ_c, steps)
-    T(L) > sol.R̄ || throw(ArgumentError(
-        "the box [−L, L]³ must hold the star, whose isotropic radius is $(sol.R̄); got L = $L."))
     0 < T(ρ_min) < T(ρ_c) || throw(ArgumentError(
         "the atmosphere's density must lie below the star's central density, got " *
         "ρ_min = $ρ_min, ρ_c = $ρ_c."))
+    chart === :isotropic || all(iszero, δv) || throw(ArgumentError(
+        "the modes' velocity δv is in isotropic coordinates; a perturbed star needs " *
+        "chart = :isotropic, got :$chart."))
     eos = tov_gas(T; K, Γ)
-    m = TOVMetric(sol; NK)
-    prov = Analytic(m)
+    m = TOVMetric(sol; NK, chart)
     rec = recovery_options(eos, T(ρ_min))
     s = EntropyEOS.polytropic_entropy(eos, T(K))
-    w = TOVStar(m, prov, s, T(1 // 2), T(ρ_min),
-                SVector{TOV_NCHEB,T}(tov_case_velocity(sol, δv, δv_modes; K, Γ, ρ_c, steps)))
-    return MHDCase(T, Val(3); fields=WaveFields(w), potential=WavePotential(w), eos=eos,
+    w0 = TOVStar(m, Analytic(m), s, T(1 // 2), T(ρ_min),
+                 SVector{TOV_NCHEB,T}(tov_case_velocity(sol, δv, δv_modes; K, Γ, ρ_c, steps)))
+    w, prov = moving_star(w0, offset, velocity)
+    return MHDCase(T, Val(3); fields=WaveFields(w), potential=star_potential(w), eos=eos,
                    rec..., model=IdealConductor(), provider=prov, periodic=false,
-                   extents=ntuple(_ -> (-T(L), T(L)), Val(3)), roots=roots,
-                   static_potential=true)
+                   extents=star_extents(T, L, w), roots=roots, static_potential=true)
 end
 
 # The Chebyshev coefficients of the perturbation's `vⁱ/xⁱ`, zero for the star at rest; the
@@ -145,7 +160,7 @@ function tov_case_velocity(sol::TOVSolution{T}, δv, δv_modes; K, Γ, ρ_c, ste
 end
 
 """
-    tov_boxes!(forest, case; levels = 1, half_width = 5R̄/4) -> forest
+    tov_boxes!(forest, case; levels = 1, half_width = 5R̄/4, t_end = nothing) -> forest
 
 The Cowling star's static refinement: `levels` times, every leaf that meets
 the cube `[−half_width, half_width]³` around the star (`R̄` its isotropic
@@ -153,6 +168,12 @@ radius) and is coarser than the level being made is refined, and the forest
 rebalanced, so that the whole star and its surface lie on the finest level. The case is
 [`tov_case`](@ref)'s or [`magnetized_tov_case`](@ref)'s.
 For `evolve!`'s `refine`: `refine = f -> tov_boxes!(f, case; levels = 2)`.
+
+A moving star ([`MovingStar`](@ref)) gets static boxes that hold its whole path: a leaf
+refines where it meets the cube around the star's centre `offset + velocity t` at any `t` in
+`[0, t_end]`, the volume the cube sweeps, so a diagonal path refines along the diagonal and
+not its bounding box. `t_end` has no default then, and a path whose star leaves a brick's box
+is refused.
 
 On a forest of patches (`layout`, the case's by default; step 29, "Refinement on a ball"
 in `CODE.md`) the cube is in physical coordinates through the affine patch's map, and
@@ -165,10 +186,12 @@ built.
 """
 function tov_boxes!(forest::Forest{3,T}, case::MHDCase; levels::Integer=1,
                     half_width=5 * star_metric(case.fields.w).R̄ / 4,
-                    layout=case.layout) where {T}
+                    layout=case.layout, t_end=nothing) where {T}
     a = T(half_width)
+    path = star_path(T, case, layout, t_end)
     for ℓ in 1:levels
-        ks = [k for k in forest.leaves if level(k) < ℓ && box_meets(T, forest, layout, k, a)]
+        ks = [k for k in forest.leaves
+              if level(k) < ℓ && box_meets(T, forest, layout, k, a, path)]
         layout === nothing || foreach(k -> check_box_block(forest, k, a), ks)
         refine!(forest, ks)
         balance!(forest)
@@ -176,16 +199,54 @@ function tov_boxes!(forest::Forest{3,T}, case::MHDCase; levels::Integer=1,
     return forest
 end
 
-# Whether leaf `k` meets the cube `[−a, a]³`: on a brick by its extent; on a layout only on
-# an affine patch, its logical extent mapped by `affine_map`.
-box_meets(::Type{T}, forest, ::Nothing, k, a) where {T} =
-    all(e -> e[1] < a && e[2] > -a, block_extent(T, forest, k))
-function box_meets(::Type{T}, forest, layout, k, a) where {T}
+# The path `(x₀, v, t_end)` of the star's centre that the boxes hold; at rest, a point.
+function star_path(::Type{T}, case, layout, t_end) where {T}
+    w = case.fields.w
+    x₀, v = SVector{3,T}(star_position(w, 0)), SVector{3,T}(star_velocity(w))
+    iszero(v) && return x₀, v, zero(T)
+    t_end === nothing && throw(ArgumentError(
+        "the boxes of a moving star hold its path, so tov_boxes! needs the run's t_end " *
+        "(velocity = $(Tuple(v)))."))
+    t_end ≥ 0 || throw(ArgumentError("t_end must not be negative, got $t_end."))
+    x₁, R̄ = x₀ + T(t_end) * v, T(star_metric(w).R̄)
+    layout === nothing &&
+        !all(d -> case.extents[d][1] < x₁[d] - R̄ && x₁[d] + R̄ < case.extents[d][2], 1:3) &&
+        throw(ArgumentError(
+            "the star, of radius $R̄, leaves the box $(case.extents) by t_end = $t_end, " *
+            "where its centre is at $(Tuple(x₁))."))
+    return x₀, v, T(t_end)
+end
+
+# Whether leaf `k` meets the cube `[−a, a]³` around a point of the star's path: on a brick by
+# its extent; on a layout only on an affine patch, its logical extent mapped by `affine_map`.
+box_meets(::Type{T}, forest, ::Nothing, k, a, path) where {T} =
+    path_meets(block_extent(T, forest, k), a, path)
+function box_meets(::Type{T}, forest, layout, k, a, path) where {T}
     q = patch(forest, k)
     TreeMultiPatch.affine_patch(layout, q) || return false
     o, s = TreeMultiPatch.affine_map(layout, q)
     ext = block_extent(T, forest, k)
-    return all(d -> T(o[d]) + T(s) * ext[d][1] < a && T(o[d]) + T(s) * ext[d][2] > -a, 1:3)
+    return path_meets(ntuple(d -> (T(o[d]) + T(s) * ext[d][1], T(o[d]) + T(s) * ext[d][2]),
+                             Val(3)), a, path)
+end
+
+# Whether the open cube of half-width `a` around `x₀ + v t` meets the box `ext` at some `t` in
+# `[0, t_end]`: along each dimension the two overlap for an open interval of `t`, and the
+# intervals have a time in common.
+function path_meets(ext, a::T, (x₀, v, t_end)) where {T}
+    lo, hi = zero(T), t_end
+    for d in 1:3
+        e₋, e₊ = ext[d][1] - a, ext[d][2] + a        # where the centre may be
+        if v[d] == 0
+            e₋ < x₀[d] < e₊ || return false
+        else
+            t₋, t₊ = minmax((e₋ - x₀[d]) / v[d], (e₊ - x₀[d]) / v[d])
+            # An interval's ends are outside it: a path that only touches is no meeting.
+            t₋ < t_end && t₊ > 0 || return false
+            lo, hi = max(lo, t₋), min(hi, t₊)
+        end
+    end
+    return lo < hi || (lo == hi == 0 && t_end == 0)
 end
 
 # Refuse a box that would refine a leaf on its patch's face: a face with no leaf across it

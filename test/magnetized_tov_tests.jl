@@ -163,8 +163,12 @@ end
     # Guards `case_on` and the stars' `Adapt` rules: with its 129-knot tables by value the
     # star's callbacks are over the 4096 bytes Metal allows an argument, and every run of a
     # star there is refused at its initial data. The quick tier's device run is the
-    # wave's, which holds no table, so nothing before the full tier would show it.
+    # wave's, which holds no table, so nothing before the full tier would show it. The
+    # moving star's metric holds its tables inside SpacetimeMetrics' `translate` and `boost`,
+    # which `adapt_metric` (`src/metric.jl`) walks.
     for case in (tov_case(Float32; L=12, roots=3),
+                 tov_case(Float32; L=12, roots=3, chart=:harmonic, offset=(-1, 0, 0),
+                          velocity=(0.13, 0, 0)),
                  magnetized_tov_case(Float32; σ₀=1e6, μ_max=10, L=12, roots=3),
                  magnetized_tov_case(Float32; σ₀=1e6, μ_max=10, L=12, roots=3,
                                      field=:confined))
@@ -172,7 +176,7 @@ end
         dev = MT.case_on(MTDevice(), case)
         hooks = MT.case_boundary(dev)
         W = MT.primitive_boundary(hooks[1]; kinked=true, potential=dev.potential)
-        for arg in (dev.fields, dev.potential,
+        for arg in (dev.fields, dev.potential, dev.provider,
                     map(h -> MT.DirichletAt(h, 0.0f0), (hooks..., W))...)
             @test isbits(arg) && sizeof(arg) < 1024
             @test MT.Adapt.adapt(MTDevice(), arg) === arg    # the rules drop nothing

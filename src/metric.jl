@@ -92,8 +92,18 @@ struct Analytic{M<:SpacetimeMetrics.AbstractMetric} <: MetricProvider
 end
 
 # A metric that holds arrays (`TOVMetric` after `provider_on`) reaches a kernel through its
-# own rule; an `isbits` one is unchanged.
-Adapt.adapt_structure(to, a::Analytic) = Analytic(Adapt.adapt(to, a.metric))
+# own rule; an `isbits` one is unchanged. SpacetimeMetrics' wrappers of a metric (a moving
+# star's, `src/cases/moving_star.jl`) have no rule of their own there, and this package does
+# not define `Adapt`'s for another package's types, so they are walked here.
+Adapt.adapt_structure(to, a::Analytic) = Analytic(adapt_metric(to, a.metric))
+
+adapt_metric(to, m) = Adapt.adapt(to, m)
+adapt_metric(to, m::SpacetimeMetrics.TranslatedMetric) =
+    SpacetimeMetrics.TranslatedMetric(adapt_metric(to, m.metric), m.distance)
+adapt_metric(to, m::SpacetimeMetrics.BoostedMetric) =
+    SpacetimeMetrics.BoostedMetric(adapt_metric(to, m.metric), m.velocity, m.Λ)
+adapt_metric(to, m::SpacetimeMetrics.RotatedMetric) =
+    SpacetimeMetrics.RotatedMetric(adapt_metric(to, m.metric), m.angles, m.R)
 
 """
     provider_on(backend, provider)
@@ -104,14 +114,15 @@ that a kernel indexes at run time — an [`Analytic`](@ref) around a [`TOVMetric
 `SVector`s of 129 knots — is copied by every GPU thread into its local memory, at every
 launch, which on an H100 made the TOV star's right-hand side 2.5 times slower. Uploaded,
 the table is read where it is needed. Called by [`MHDProblem`](@ref) and [`case_on`](@ref).
-Only an `Analytic` metric is copied, through its metric's `Adapt` rule, so an `isbits` one
+Only an `Analytic` metric is copied, through its metric's `Adapt` rule, inside
+SpacetimeMetrics' `translate`, `boost` and `rotate` too, so an `isbits` one
 (`KerrSchild`) comes back as it was; `Flat` and the coupling's [`VertexMetric`](@ref), whose
 arrays are already the backend's, are returned themselves. See
 "Devices" in `CODE.md`.
 """
 provider_on(::Backend, provider) = provider
 provider_on(::CPU, a::Analytic) = a
-provider_on(backend::Backend, a::Analytic) = Analytic(Adapt.adapt(backend, a.metric))
+provider_on(backend::Backend, a::Analytic) = Adapt.adapt(backend, a)
 
 """
     point_metric(provider, t, x::SVector{3}) -> Metric3

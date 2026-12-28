@@ -14,15 +14,15 @@ function run_cli(main, args)
         if k in ("N", "levels", "roots", "order")
             kw[Symbol(k)] = parse(Int, v)
         elseif k in ("L", "t_end", "chunk", "cfl_gh", "γ0M", "γ2", "ρ_min", "σ_g", "t_0",
-                     "A_DH")
+                     "A_DH", "half_width")
             kw[Symbol(k)] = parse(Float64, v)
         elseif k == "table"
             table = String(v)
         elseif k == "ρ_c"
             ρ_c = parse(Float64, v)
-        elseif k == "δv"
-            kw[:δv] = Tuple(parse.(Float64, split(v, ',')))
-        elseif k in ("limiter", "gauge")
+        elseif k in ("δv", "offset", "velocity")
+            kw[Symbol(k)] = Tuple(parse.(Float64, split(v, ',')))
+        elseif k in ("limiter", "gauge", "chart")
             kw[Symbol(k)] = Symbol(v)
         elseif k == "out"
             out = v
@@ -35,16 +35,20 @@ function run_cli(main, args)
         else
             error("tov_coupled.jl: unknown key `$k` (N, levels, L, roots, t_end, chunk, " *
                   "cfl_gh, γ0M, γ2, δv, order, ρ_min, table, ρ_c, limiter, out, backend, " *
-                  "mpi, ball, grading, gauge, σ_g, t_0, A_DH)")
+                  "mpi, ball, grading, gauge, σ_g, t_0, A_DH, chart, offset, velocity, " *
+                  "half_width)")
         end
     end
     (table === nothing) == (ρ_c === nothing) ||
         error("tov_coupled.jl: `table` and `ρ_c` go together (the tabulated star)")
     if table !== nothing
         d = load_table(table)
+        # The star's place, chart and motion are the case's, which `main` then takes whole.
+        star = (; (k => pop!(kw, k) for k in (:chart, :offset, :velocity) if haskey(kw, k))...)
         kw[:case] = TreeGRRMHD.tabulated_tov_case(Float64; d.table, d.eos, ρ_c,
                                                   ρ_min=get(kw, :ρ_min, 1e-12),
-                                                  L=get(kw, :L, 24), roots=get(kw, :roots, 4))
+                                                  L=get(kw, :L, 24), roots=get(kw, :roots, 4),
+                                                  star...)
     end
     ball = pop!(kw, :ball, nothing)
     grading = pop!(kw, :grading, nothing)

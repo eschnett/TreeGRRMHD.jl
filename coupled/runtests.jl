@@ -25,6 +25,8 @@ include(joinpath(@__DIR__, "tov_coupled.jl"))
     include("ball_tests.jl")
     # TreeGH's gauge by name, on the brick and on the ball.
     include("gauge_tests.jl")
+    # Step 36, rungs 9b and 9c: the harmonic star at rest and moving under `H ≡ 0`.
+    include("moving_tests.jl")
     # Step 13: the tabulated star (DD2) in the evolved spacetime, where
     # `ENTROPYEOS_TABLE_DIR` holds the table (`test/helpers/tables.jl`).
     include(joinpath(@__DIR__, "..", "test", "helpers", "tables.jl"))
