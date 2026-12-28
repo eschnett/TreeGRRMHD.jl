@@ -174,6 +174,9 @@ restarts from.
 - **The magnetized TOV star in `D = 3`** on its static boxes, and the host diagnostics:
   `cell_profile` gathered, `field_diagnostics`, `field_drift`, `ohm_map`, `charge_norms`,
   `outside_l1`, `field_l1`.
+- **A start from sampled data in `D = 3`** (`src/sampled_start.jl`): the Cowling star's own
+  metric and matter at each rank's vertices, on a mesh with one root refined, the counts of
+  the averages and of the first recovery, and the pressure's mismatch.
 - **The ball with neutrinos in `D = 2`** (step 21): gray rates with feedback and an
   optical depth, the depth converged at the start and swept once a step; on a static mesh,
   and on an adaptive one, regridded every chunk, uninterrupted and restarted from the
@@ -255,6 +258,8 @@ function mpi_cases(comm, dir, from; mode=:gate)
     push!(lines, string("~star field_l1=", repr(field_l1(p, u, u0, t, R̄))))
 
     tick("star")
+    mpi_sampled!(lines, comm)
+    tick("sampled")
     ball = mpi_ball()
     r = mpi_result!(lines, "ball", evolve!(ball, Val(2); MPI_BALL..., t_end=0.15, comm))
     mpi_neutrinos!(lines, "ball", r)
@@ -286,6 +291,31 @@ function mpi_cases(comm, dir, from; mode=:gate)
     tick("seven")
     mpi_refusal!(lines, comm, dir)
     tick("refusal")
+    return lines
+end
+
+# The start from data sampled at the vertices each rank holds: its state and vertex sets, and
+# every count, are the serial run's; the injections and the pressure's mean are sums.
+function mpi_sampled!(lines, comm)
+    star = tov_case(Float64; L=16, roots=2)
+    forest = Forest{Float64}(star.roots; N=8, periodic=star.periodic, extents=star.extents,
+                             comm=comm)
+    refine!(forest, [first(forest.leaves)])
+    balance!(forest)
+    p = MHDProblem(mhd_fields(Float64, forest), star; limiter=:mc)
+    pts = sample_points(p)
+    d = sample_case(star, pts, 0.0)
+    smp = VertexSample(p, star, pts, 0.0; d..., Yₑ_atm=0.5, p_sample=1.01 .* d.p_sample)
+    u = statevector(MHD.evolved_sets(p))
+    cells = sampled_state!(u, p, star, smp, 0.0)
+    fr = first_recovery(p, u, 0.0)
+    pm = pressure_mismatch(p, smp)
+    own(fs) = mpi_hash(gather_cells(p, vec(Array(fs.work))))
+    push!(lines, string("sampled u=", mpi_digest(p, u), " M=", own(smp.M), " Q=", own(smp.Q),
+                        " cells=", cells, " recovery=", (fr.atmosphere, fr.floored, fr.other),
+                        " p=", repr(pm.max), " n=", pm.n))
+    push!(lines, string("~sampled injected=", repr((fr.injected_D, fr.injected_τ)), " p=",
+                        repr(pm.mean)))
     return lines
 end
 

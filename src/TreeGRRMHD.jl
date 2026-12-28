@@ -106,6 +106,9 @@ export MetricProvider, Flat, Analytic, MetricGradient, point_metric, metric_grad
 export VertexMetricSet, VertexMetric, SampledADM, metric_fallbacks
 # The matter of the coupling contract (step 11)
 export ADMMatter, adm_matter_set
+# The start from data sampled at the vertices
+export SamplePoints, sample_points, VertexSample, sample_case, cold_beta_state, sampled_case,
+       sampled_state!, first_recovery, pressure_mismatch
 # The pointwise physics
 export stress_energy, T4_lower
 export Conductivity, Vacuum, Constant, DensityProfile, IdealConductor, MagnetizationCutoff,
@@ -222,6 +225,7 @@ include("cases/moving_star.jl")
 include("cases/tov.jl")
 include("cases/magnetized_tov.jl")
 include("cases/tabulated_tov.jl")
+include("sampled_start.jl")
 include("field_diagnostics.jl")
 include("neutrinos/fermi.jl")
 include("neutrinos/rates.jl")
