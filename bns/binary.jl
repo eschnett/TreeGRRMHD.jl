@@ -29,7 +29,7 @@ end
 cube(a) = (float(a), float(a), float(a))
 
 # `target` and `smoke` are the design's. `laptop` keeps the cube ±60 and refines boxes about
-# the pair instead of whole cubes: `h = 36/N` in ±36 and `18/N` in ±24 × ±12 × ±12, which
+# the pair instead of whole cubes: `h = 12/N` in ±36 and `6/N` in ±24 × ±12 × ±12, which
 # holds both stars (`|x| = 7.9 … 22.6`, `|y| < 7.4`). `N = 10`, the least that `Mv`'s four
 # ghosts allow, and `12` are its two resolutions.
 const MESHES = Dict(

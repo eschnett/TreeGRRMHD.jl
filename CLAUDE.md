@@ -214,6 +214,16 @@ On Symmetry `jobs/coupled-suite.toml` runs it three ways side by side
 `simlaunch submit`); its row in the logs is `TreeGRRMHD coupled to
 TreeGeneralizedHarmonic`, which `ci/suite-summary.sh` does not read.
 
+The binary (`CODE.md`, "Binary neutron stars from FUKA") runs in `bns/`, an
+environment of its own with FUKA; `bns/start.jl` makes a start from FUKA's
+data, `bns/bns.jl` runs it, their keys in their headers, their jobs
+`jobs/bns-*.toml`. Its tests need neither the data nor a table and run by hand
+(13 minutes, 4 GB a rank); FUKA's data stay out of the repository:
+
+```bash
+julia --project=bns bns/runtests.jl
+```
+
 The scripts in `bin/` and `coupled/` take `mpi=true` under `mpiexec`, in an
 environment that has MPI beside the package (`bin/mpi.jl`).
 

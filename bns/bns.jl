@@ -13,7 +13,8 @@
 # start of the process after which it stops, with exit code 3; none), `out` (`series.txt`, in
 # the working directory; rewritten from the checkpoint's rows by a restart), `cfl_gh` (0.5),
 # `limiter` (`ppm`), `cut` (1e-5, the density above which matter belongs to a star),
-# `backend` (`cpu`, `cuda`, `metal`) and `mpi` (`bin/mpi.jl`). The float type is the start's.
+# `backend` (`cpu`, `cuda`) and `mpi` (`bin/mpi.jl`). The float type is the start's, which is
+# `Float64`, so there is no Metal.
 #
 # A restart at a chunk's end is the uninterrupted run bit for bit.
 
@@ -49,14 +50,22 @@ const ROW_REGIONS = (:stars, :surface, :between, :cube, :glue, :shells, :blend, 
 What the series records of the state at `t`: per star its greatest density `ρ`, the lapse
 there, its rest mass above `cut` and its centre `(x, y, z)`; the separation `d` and the phase
 `φ`, unwrapped about the expected `phase`, with `φ − Ωt`; the rest mass on the mesh; and per
-region the L2 of `ℋ − 16πρ`, `|ℳ_i − 8πS_i|` and `|C_a|`. The regions follow the stars.
+region the L2 of `ℋ − 16πρ`, `|ℳ_i − 8πS_i|` and `|C_a|`. The regions follow the stars; one
+that holds no point is `NaN`, as `between` is once the stars' skins overlap (`d` below about
+`1.33 R★`).
+
+Once the pair has merged, `d`, `φ` and the masses are those of the two halves of one body, cut
+by a plane that turns at the orbit's last phase and the first `Ω`: `ρ`, `α` and the
+constraints keep their meaning, the others do not. A half without matter above `cut` has the
+place opposite to the other's for the regions, and `NaN` in the row.
 """
 function binary_row(run, facts, t, phase; cut)
     a, b = find_stars(run; t, phase, cut)
     Δ = a.x .- b.x
     φ = phase + rem2pi(atan(Δ[2], Δ[1]) - phase, RoundNearest)
     M = MHD.conserved_totals(run.p.mhd, view(run.u, run.p.s[2]))[MHD.U_D]
-    c = constraint_report(run, follow(star_regions(facts, run.mesh), a.x, b.x); t)
+    xa, xb = isfinite(a.x[1]) ? a.x : .-b.x, isfinite(b.x[1]) ? b.x : .-a.x
+    c = constraint_report(run, follow(star_regions(facts, run.mesh), xa, xb); t)
     names, values = Symbol[], Float64[]
     put(n, v) = (push!(names, n); push!(values, Float64(v)))
     foreach(((n, v),) -> put(n, v),
@@ -140,7 +149,9 @@ function evolve_binary(; table, start=nothing, t_end, chunk=1, every::Integer=20
     c, t, steps = run.chunk, T(run.t), run.steps
     tally0 = (; injected=0.0, injected_τ=0.0, resets=0, floors=0, floor_τ=0.0)
     function row!(rows, sums, wall)
-        φ = isempty(rows) ? 0.0 : rows[end].φ + facts.Ω * (t - rows[end].t)
+        # From the last row that has a phase: one without must not lose the stars for good.
+        k = findlast(r -> isfinite(r.φ), rows)
+        φ = k === nothing ? 0.0 : rows[k].φ + facts.Ω * (t - rows[k].t)
         r = (; t=Float64(t), binary_row(run, facts, Float64(t), φ; cut)...)
         r = (; r..., ΔM=isempty(rows) ? 0.0 : r.M - rows[1].M, sums..., steps, wall)
         push!(rows, r)
@@ -213,8 +224,8 @@ function bns_main(args; clock=time())
         end
     end
     haskey(kw, :t_end) || error("bns.jl: give t_end")
-    T = backendname == "metal" ? Float32 : Float64
-    return withrun(backendname, T, mpi) do backend, comm
+    backendname == "metal" && error("bns.jl: the start is Float64, which Metal has not")
+    return withrun(backendname, Float64, mpi) do backend, comm
         root = MHD.isroot(comm)
         io = root ? open(out, "w") : devnull
         record(r, first) = root && (first && println(io, "# ", join(keys(r), "  "));

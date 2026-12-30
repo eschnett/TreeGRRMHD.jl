@@ -21,6 +21,9 @@ include(joinpath(@__DIR__, "regions.jl"))
 function solution_facts(info)
     b = FUKA.read_info(info).binary
     x = b.distance / 2
+    isapprox(b.ns1.madm, b.ns2.madm; rtol=1e-6) || throw(ArgumentError(
+        "the regions, the damping and the stars' places are an equal pair's; the solution's " *
+        "stars have the masses $(b.ns1.madm) and $(b.ns2.madm)."))
     return (; centres=((-x, 0.0, 0.0), (x, 0.0, 0.0)), R★=b.ns1.rmid, M★=b.ns1.madm,
             mb=b.ns1.mb + b.ns2.mb, Ω=b.global_omega)
 end

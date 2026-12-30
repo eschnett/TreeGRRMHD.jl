@@ -13,6 +13,7 @@ The numbering continues the earlier plans' (steps 0–32, `HISTORY.md`).
 **Contents**
 
 - [Ground rules, every step](#ground-rules-every-step)
+- [State](#state)
 - [Order](#order)
 - [Step 33 — `H ≡ 0` for a star on the ball](#step-33--h--0-for-a-star-on-the-ball)
 - [Step 34 — The star at rest under `H ≡ 0` (9a)](#step-34--the-star-at-rest-under-h--0-9a)
@@ -41,6 +42,13 @@ The numbering continues the earlier plans' (steps 0–32, `HISTORY.md`).
 - Tests are small and go in a tier; studies are scripts with specs in `jobs/`.
 - A claim missed is reported as missed.
 
+## State
+
+Steps 33–36 and 38–40 are done; of 37, 9e's start is built and tested but has not been
+evolved against 9c, and 9d has not run; of 38, the coupled suite's device tests have not run
+on CUDA (the binary has). 41 and 42 are next. The results are in `CODE.md`, "Working
+decisions" and "The path to the first binary", and in `HISTORY.md`.
+
 ## Order
 
 Steps 33 and 35 are independent. 34 needs 33; 36 needs 33 and 35; 37 needs 35;
@@ -59,7 +67,7 @@ detail after 40.
   central lapse and the half-density radius in the series.
 
 **Accept:** `C_a` at `t = 0` converges at TreeGH's order on a brick and on a
-ball. `gauge = :frozen` gives the runs of before. With a TreeGH that lacks X1
+ball. `gauge = :frozen` gives the runs of before. With a TreeGH that lacks GH-12
 the new gauge refuses, and says why.
 
 ## Step 34 — The star at rest under `H ≡ 0` (9a)
@@ -115,7 +123,7 @@ estimates in "The path to the first binary".
 
 ## Step 39 — The binary at `t = 0`
 
-`bns/`: the environment, `fuka_start.jl`, the far field and the blend, the two
+`bns/`: the environment, `start.jl`, the far field and the blend, the two
 stars' boxes.
 
 **Accept:** "Tests of the start", the FUKA part; the constraints at `t = 0` at

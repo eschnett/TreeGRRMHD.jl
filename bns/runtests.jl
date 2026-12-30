@@ -30,7 +30,7 @@ ricci(m, x) = SpacetimeMetrics.RicciTensor(m, SVector(0.0, x...))
         lap = sum(D(D(β, d), d)(x₀) for d in 1:3)
         div(x) = sum(D(β, d)(x)[d] for d in 1:3)
         grad = SVector(ntuple(d -> D(div, d)(x₀), 3))
-        @test norm(lap + grad / 3) < 1e-8 < 1e-3 * (norm(lap) + 1e-4)
+        @test norm(lap + grad / 3) < 1e-8 && norm(lap) > 1e-3
     end
     J = SVector(0.3, -0.4, 6.8)
     A = SMatrix{3,3}(0, J[3], -J[2], -J[3], 0, J[1], J[2], -J[1], 0) / 2

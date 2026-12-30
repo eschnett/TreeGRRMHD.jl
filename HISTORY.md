@@ -10271,12 +10271,17 @@ centre is off by 0.0044 M at 100 M (rate 2.1), `ρ_c` within 0.33% of the star's
 **The pair in the target's ball (2026-12-28).** The same stars in `ThirteenPatchBall(60, 128, 4500, (6, 2,
 6))` with the atmosphere at `10⁻¹⁵` and the blend over `[400, 800]` (study `bns-wide-1`: start 655472, run
 655478, 300 M in 1h42 on one H200) agree with the first run as `CODE.md`'s "Working decisions" 2 and 3 say. At
-Erik's word the run goes on from there towards the merger (`jobs/bns-wide-long.toml`, job 655532).
+Erik's word the run went on from there (`jobs/bns-wide-long.toml`), through the merger to 4000 M: 52 jobs on
+`h200preq` from 655532 to 658525, 51 of them pre-empted, 24 hours of an H200 in 33 hours. Every checkpoint from 3580 M on
+is in the study's `merger-checkpoints` on Symmetry; the series are in this checkout's
+`simlaunch-data/bns-first-binary`.
 
 **The echo at `R = 400` (2026-12-28).** Rung 9a's star at `h = 0.6` (study `bns-9a-ball-0d950f8`) passed 900 M
 on the ball to 400 with `ℋ` inside at the frozen gauge's to 1% and below it outside, where the first echo, due
-by about 850 M, had raised it 3.4 times on the ball to 96. Whether the coarse outer shells damp the wave is for
-the row at `h = 0.375`.
+by about 850 M, had raised it 3.4 times on the ball to 96. The row at `h = 0.375` (33 hours on 64 cores) shows
+none either, to 1000 M. On the ball to 96 the echoes at 220, 437, 667 and 883 M raise `ℋ` inside to 3.4, 3.2, 2.6
+and 2.4 times the frozen gauge's at `h = 0.6` and to 11.6, 10.9, 9.1 and 7.6 times at 0.375, the same height at
+both. They also spoil H1 there (4.72 and 3.83 kHz, for 3.94 at `R = 400`).
 
 Erik accepted the nine choices of `CODE.md`'s "Working decisions" on 2026-12-27, for the time being: one that
 turns out not to work is revisited, and each is settled once there is evidence. He is least sure of the outer

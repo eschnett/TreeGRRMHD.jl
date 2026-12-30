@@ -109,7 +109,12 @@ struct SamplePoints{T,F}
     index::Vector{NTuple{4,Int32}}                   # the owned vertex and its local block
     r₁::T
     forest::F
+    mesh::UInt                                       # its leaves when they were made
 end
+
+# Which mesh a forest holds now: `refine!` and `balance!` change a forest in place, so that
+# it is the same object says nothing. The leaves are every rank's, so the answer is one.
+mesh_id(forest) = hash(forest.leaves)
 
 Base.length(pts::SamplePoints) = length(pts.x)
 Base.getindex(pts::SamplePoints, i::Integer) = SVector(pts.x[i], pts.y[i], pts.z[i])
@@ -156,7 +161,7 @@ function sample_points(p::MHDProblem{T,D}; r₁=Inf) where {T,D}
         push!(z, xv[3])
         push!(index, (i, j, k, b))
     end
-    return SamplePoints(x, y, z, index, T(r₁), p.f.U.forest)
+    return SamplePoints(x, y, z, index, T(r₁), p.f.U.forest, mesh_id(p.f.U.forest))
 end
 
 # --- the sample --------------------------------------------------------------------
@@ -211,6 +216,7 @@ struct VertexSample{T,FM,FQ,AT,CA,BG}
     t::T
     r₀::T
     r₁::T
+    mesh::UInt                                       # the leaves it was made on
 end
 
 function VertexSample(p::MHDProblem{T}, case::MHDCase, pts::SamplePoints, t; α, β, γ, K, ρ,
@@ -221,6 +227,9 @@ function VertexSample(p::MHDProblem{T}, case::MHDCase, pts::SamplePoints, t; α,
     pts.forest === forest || throw(ArgumentError(
         "the points were made on another forest: a sample belongs to the vertices of one " *
         "mesh (`sample_points(p)`, again after a regrid)."))
+    pts.mesh == mesh_id(forest) || throw(ArgumentError(
+        "the forest has been refined since the points were made: a sample belongs to the " *
+        "vertices of one mesh, so make the points, and the data, again."))
     0 ≤ r₀ ≤ pts.r₁ || throw(ArgumentError(
         "the blend runs from r₀ to the points' r₁ = $(pts.r₁), so 0 ≤ r₀ ≤ r₁; got $r₀."))
     (s === nothing) == (Yₑ === nothing) || throw(ArgumentError(
@@ -228,16 +237,19 @@ function VertexSample(p::MHDProblem{T}, case::MHDCase, pts::SamplePoints, t; α,
     (s === nothing) == (thermo === nothing) && throw(ArgumentError(
         "the start needs the matter's entropy and electron fraction from exactly one " *
         "place: `s` and `Yₑ` at the points, or `thermo`, a function `ρ -> (s, Yₑ)`."))
-    np = length(pts)
-    col(name, a) = length(a) == np ? a : throw(DimensionMismatch(
-        "$name holds $(length(a)) values for $np points."))
-    cols(name, a, n) =
-        length(a) == n ? ntuple(i -> col(name, a[i]), n) :
-        throw(DimensionMismatch("$name needs $n components, got $(length(a))."))
-    metric = (col("α", α), cols("β", β, 3)..., cols("γ", γ, 6)..., cols("K", K, 6)...)
-    state = (; ρ=col("ρ", ρ), v=cols("v", v, 3), s=s === nothing ? nothing : col("s", s),
-             Yₑ=Yₑ === nothing ? nothing : col("Yₑ", Yₑ),
-             p=p_sample === nothing ? nothing : col("p_sample", p_sample))
+    # The number of points is each rank's own, so a wrong length is refused by all together.
+    agree_refusal(forest) do
+        for (name, a, n) in (("β", β, 3), ("γ", γ, 6), ("K", K, 6), ("v", v, 3))
+            length(a) == n || throw(ArgumentError(
+                "$name needs $n components, got $(length(a))."))
+            foreach(c -> check_column(name, c, pts), a)
+        end
+        for (name, a) in (("α", α), ("ρ", ρ), ("s", s), ("Yₑ", Yₑ), ("p_sample", p_sample))
+            a === nothing || check_column(name, a, pts)
+        end
+    end
+    metric = (α, β..., γ..., K...)
+    state = (; ρ, v=Tuple(v), s, Yₑ, p=p_sample)
     # The atmosphere, on the host with the case's EOS (`p`'s may live on a device).
     y = isfinite(case.pol.ye_atm) ? T(case.pol.ye_atm) :
         thermo !== nothing ? T(thermo(case.proj.ρ_min)[2]) :
@@ -268,8 +280,11 @@ function VertexSample(p::MHDProblem{T}, case::MHDCase, pts::SamplePoints, t; α,
     # glue the copies' positions, and so the caller's numbers, differ in the last bits.
     unify!(M, UnifySchedule(M))
     unify!(Q, UnifySchedule(Q))
-    return VertexSample(M, Q, atm, atm_cons, background, T(t), T(r₀), pts.r₁)
+    return VertexSample(M, Q, atm, atm_cons, background, T(t), T(r₀), pts.r₁, pts.mesh)
 end
+
+check_column(name, a, pts) = length(a) == length(pts) || throw(ArgumentError(
+    "$name holds $(length(a)) values for $(length(pts)) points."))
 
 # The refusals that look at the numbers.
 function check_sample(metric, state, ρ_min, pts)
@@ -364,6 +379,8 @@ function (smp::VertexSample)(fs::FieldSet)
     fs.forest === smp.M.forest || throw(ArgumentError(
         "the sample binds to a vertex set on its own forest (the coupling contract crosses " *
         "at the owned vertices of one mesh); the vertex set is on another forest."))
+    smp.mesh == mesh_id(fs.forest) || throw(ArgumentError(
+        "the forest has been refined since the sample was made: make it again."))
     staggers(fs) == (1, 1, 1) || throw(ArgumentError(
         "the sample binds to a vertex set (the coupling contract's metric crosses at the " *
         "vertices), got staggers $(staggers(fs))."))
@@ -576,6 +593,8 @@ function sampled_state!(u, p::MHDProblem{T,D}, case::MHDCase, smp::VertexSample,
     forest = p.f.U.forest
     smp.M.forest === forest || throw(ArgumentError(
         "the sample is on another forest than the problem: make it again on this one."))
+    smp.mesh == mesh_id(forest) || throw(ArgumentError(
+        "the forest has been refined since the sample was made: make it again."))
     T(t) == smp.t || throw(ArgumentError(
         "the sample was made for t = $(smp.t), its background's time, and the start is at " *
         "t = $t."))

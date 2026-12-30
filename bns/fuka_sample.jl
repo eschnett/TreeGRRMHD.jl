@@ -113,7 +113,9 @@ function fuka_source(info::AbstractString)
         isfile(f) || throw(ArgumentError("FUKA's data are incomplete: there is no $f."))
         bytes2hex(open(sha256, f))
     end
-    return "FUKA BNS " * join(sums, " ")
+    # The evaluator with the data: another release may evaluate or order its columns otherwise.
+    versions = "FUKA $(pkgversion(FUKA)) FUKA_jll $(pkgversion(FUKA.FUKA_jll))"
+    return "FUKA BNS " * versions * " " * join(sums, " ")
 end
 
 """

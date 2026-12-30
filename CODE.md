@@ -60,12 +60,16 @@ the plan"](HISTORY.md#the-steps-of-the-plan).
   its modes within 0.5% of the brick's, `ℳ` outside the star up to 1.3 times
   the brick's ([Known risks](#known-risks)); a hot star's neutrinos through the
   sphere within 2% of what leaves the brick, the light's travel time counted; over
-  ranks, from a checkpoint and
-  on a device. The coupled run has not run on a device.
+  ranks, from a checkpoint and on a device.
+- **Stars that move** ([A moving star](#a-moving-star)): under `H ≡ 0` a boosted star
+  follows its exact path to 0.0044 M over 100 M, converging at 2.1; and FUKA's neutron
+  star pair ([Binary neutron stars from FUKA](#binary-neutron-stars-from-fuka)) runs on
+  one H200 through six orbits, its merger and 300 M after it, at one resolution so far.
 
 What is not built, or measured short, is under [Known risks](#known-risks)
 and [Possible extensions](#possible-extensions). The
-upstream items still waiting (TreeGH's registration, with a workaround;
+upstream items still waiting (TreeGH's registration, with a workaround, and its gauges for
+a star that moves;
 EntropyEOS's fixed-entropy inversion) are under
 [Requests still waiting](#requests-still-waiting). The
 numbers
@@ -163,13 +167,13 @@ rather than diverging silently.
 - [Tests](#tests)
 - [Code layout](#code-layout)
 - [Validation ladder](#validation-ladder)
-- [A moving star (proposed)](#a-moving-star-proposed)
+- [A moving star](#a-moving-star)
   - [What it answers](#what-it-answers)
   - [The gauge](#the-gauge)
   - [The star in harmonic coordinates](#the-star-in-harmonic-coordinates)
   - [The boosted star](#the-boosted-star)
   - [The steps of the moving star](#the-steps-of-the-moving-star)
-- [Binary neutron stars from FUKA (proposed)](#binary-neutron-stars-from-fuka-proposed)
+- [Binary neutron stars from FUKA](#binary-neutron-stars-from-fuka)
   - [What GRaM-X does at the start](#what-gram-x-does-at-the-start)
   - [Where it lives](#where-it-lives)
   - [The mesh of the target run](#the-mesh-of-the-target-run)
@@ -641,7 +645,7 @@ contract](#the-coupling-contract)). GH-5 is withdrawn.
 
   The request and its record: [HISTORY.md,
   "TreeGeneralizedHarmonic"](HISTORY.md#treegeneralizedharmonic). GH-9 is
-  the same verb's start, which the [binary](#binary-neutron-stars-from-fuka-proposed)
+  the same verb's start, which the [binary](#binary-neutron-stars-from-fuka)
   asked for.
 
 The CFL factor of TreeGH under SSP3(4,3,3)'s explicit tableau is *not* an
@@ -1113,6 +1117,24 @@ boundaries, excision or a generalized interior for collapse, and Ψ₄. The
 radiative boundary is the one a coupled run now has a measured need for:
 TreeGH's Dirichlet outer boundary grows the tabulated star's oscillation
 at `L = 24` ("Validation ladder" 7).
+
+#### GH-12 — The gauge's momentum for one background (req; built)
+
+**Why.** A star that moves cannot run in the frozen gauge, and `H ≡ 0` on a star
+whose coordinates are not harmonic needs `Π` from `C_a = 0`, in the data and in every
+fill of the outer boundary ("The gauge").
+
+**API.** `GHCase(T, background; …, gauge_source, momentum = :gauge)` and `ball_case`'s
+the same, on a brick and on a ball, at rest and boosted; `ZeroGaugeSource(T)`;
+`BackgroundGaugeSource(T, background)`, the background's own source at `(t, x)`.
+
+**State.** Built in TreeGH's branch `claude/star-gauges-ball` (d1032bd) by this package's
+sessions, as Erik allowed for the gauge, and used by every run under `H ≡ 0` here. It
+waits for its pull request (eschnett/TreeGeneralizedHarmonic.jl#61) and a release. Until then `coupled/`, which takes TreeGH's
+`main`, refuses these gauges and says why, and `bns/` pins the branch's commit.
+
+**Probe.** `isdefined(TreeGeneralizedHarmonic, :BackgroundGaugeSource)`
+(`has_star_gauges`, `coupled/tov_coupled.jl`).
 
 #### GH-8 — Constraint damping on a star (note)
 
@@ -4028,9 +4050,9 @@ variables, vertex-centered, on the matter's forest:
 - **The outer boundary** (the shared plane `n = N + 1` and the ghosts
   beyond it) is this package's hook: Dirichlet from the case's own analytic
   provider where it has one, as the TOV star's static exterior;
-  a case without one has a proposal for binary neutron stars ([The
-  sphere and the far field](#the-sphere-and-the-far-field))
-  and none in general ("Possible extensions").
+  a case without one takes a far field fitted to its data, as the binary does ([The
+  sphere and the far field](#the-sphere-and-the-far-field)); there is no design for data
+  without one ("Possible extensions").
 - A snapshot: valid until the producer's state changes; a regrid replaces
   `Mv` with the other sets, and the script refills it from the rebuilt
   adapter.
@@ -7723,6 +7745,14 @@ suite"](HISTORY.md#the-test-suite). The coupled suite shares two helpers,
   (`@dd2_gated`): where `ENTROPYEOS_TABLE_DIR` does not hold the table, as
   on GitHub, it is one skipped test, named at the end of the run. The gate's
   and full run's specs set the variable.
+- `test/moving_star_tests.jl`: the harmonic chart's `□x^a` inside, across the surface and
+  outside, against the isotropic chart's; both charts the same star; the matter's
+  right-hand side on the exact moving metric converging to the exact rate, along an axis
+  and a diagonal; the centre of rest mass on its path; DD2's star moving (the full tier).
+- `test/sampled_start_tests.jl`: the cell averages from vertex samples against Gauss's,
+  inside and at the surface, the polytrope and DD2; the total against the trapezoid sum;
+  no cell floored; `Mv` from the sample; the blend; the first step; the same on the
+  seven-patch ball.
 - `test/neutrino_rates_tests.jl`: the Fermi integrals against 128-bit
   quadrature; RJS96's β-processes in detailed balance; the pair emission
   against BRT06's fit; the nucleons' blocking; the scattering blocking
@@ -7814,6 +7844,11 @@ at one thread with bounds checks (`CLAUDE.md`, "Commands").
   patch against the analytic star, `ℋ − 16πρ` at `t = 0` the brick's inside
   and fourth order in the shells, `main` on the ball, and the study's
   checkpoint restarted bit for bit.
+- `coupled/gauge_tests.jl` and `coupled/moving_tests.jl`: TreeGH's gauges by name ("The
+  gauge") — the star's own source in the kernel against the sampled one, `C_a` at `t = 0`
+  under `H ≡ 0`, the study's restart — and the harmonic star at rest and moving against
+  the exact solution. Without GH-12 only their refusals are tested, and the runs are left
+  out with a notice.
 - `coupled/tabulated_tests.jl` (gated on DD2 as above): the
   tabulated star on TreeGH's frozen metric against its Cowling run, its
   `ℋ − 16πρ` with either transfer, and `main` to `t = 1` (rest mass and
@@ -7822,6 +7857,11 @@ at one thread with bounds checks (`CLAUDE.md`, "Commands").
   `coupled/mpi_workload.jl`): the coupled star on a device against the host,
   and at two ranks and one against the serial run, its study resumed from a
   two-rank checkpoint ("Running distributed").
+
+**The binary's tests** are `bns/runtests.jl`, in `bns/`'s own environment, without FUKA's
+data or a table: the far field's metric and its fit, the samples' cache, the meshes and
+the regions, a run stopped and restarted bit for bit, two ranks against one. Run by hand
+(`CLAUDE.md`, "Commands"); GitHub does not run them.
 
 ## Code layout
 
@@ -7918,6 +7958,9 @@ rounding; "Precision and devices"):
 - `src/tov.jl`: the host TOV solve in Lindblom's enthalpy form, generic
   over the barotrope (`barotrope_state`), `TOVMetric` ("Gauge for the TOV
   milestones").
+- `src/tov_harmonic.jl`: the star's second chart, harmonic coordinates,
+  `HarmonicTOVMetric` (`TOVMetric(sol; chart = :harmonic)`; "The star in harmonic
+  coordinates").
 - `src/tov_table.jl`: `cold_barotrope`, a table's cold
   β-equilibrium slice as the solve's barotrope, `hot_barotrope`, the hot
   star's at constant entropy (rung 8g), `tov_solve(T, b; ρ_c)`,
@@ -7955,6 +7998,8 @@ rounding; "Precision and devices"):
   monopole) and `spinning_wald_case` on `Analytic(KerrSchild(1))`;
   `kerr_schild_r`;
 - `src/cases/tov.jl`: `tov_case`, `tov_boxes!`;
+- `src/cases/moving_star.jl`: `MovingStar`, a star of this package in uniform motion,
+  `moving_metric`, `star_position`, `rest_mass_center` ("The boosted star");
 - `src/cases/magnetized_tov.jl`: `exterior_dipole` (the static vacuum
   dipole of Schwarzschild in isotropic coordinates), `StellarDipole` and
   `stellar_dipole` (its quadratic continuation inside the star),
@@ -7964,6 +8009,11 @@ rounding; "Precision and devices"):
   on a table's cold barotrope, `TabulatedTOVStar` ("Validation ladder" 7);
 - `src/cases/ye_advection.jl`: `ye_advection_case`, a `Yₑ`
   profile on a uniform flow.
+
+**The start from samples** (`src/sampled_start.jl`): `sample_points`,
+`VertexSample` (the adapter both packages start from), `sampled_state!`,
+`sampled_case`, `cold_beta_state`, `first_recovery`, `pressure_mismatch` ("The sample",
+"The matter from the samples").
 
 **The field diagnostics** (`src/field_diagnostics.jl`, host-side, outside a
 step): `cell_profile`, `field_diagnostics`, `field_drift`, `ohm_map`,
@@ -10009,14 +10059,16 @@ in [HISTORY.md, "The steps of the plan"](HISTORY.md#the-steps-of-the-plan).
        with neutrinos as on the host to `sqrt(eps)` at `Float32` and
        `Float64`, both recoveries; 470 of 470.
 
-Later, not specified yet: rotating stars, collapse to a black hole,
-binaries, supernovae with neutrinos.
+Beyond the ladder are [a moving star](#a-moving-star), its rung 9, and [the
+binary](#binary-neutron-stars-from-fuka). Later, not specified yet: rotating stars,
+collapse to a black hole, supernovae with neutrinos.
 
-## A moving star (proposed)
+## A moving star
 
-*Status: a design for review; what is built is said where it is. It is the
+*Status: built. 9a, 9b and 9c are done, 9c's diagonal at the coarser resolution only;
+9e has run without the spacetime's evolution, 9d has not. It is the
 rung between the stars at rest of the [validation ladder](#validation-ladder)
-and [the binary](#binary-neutron-stars-from-fuka-proposed): rung 9. The gauge
+and [the binary](#binary-neutron-stars-from-fuka): rung 9. The gauge
 experiments run in a branch of TreeGH ([HISTORY.md, "Validation
 ladder"](HISTORY.md#validation-ladder)).*
 
@@ -10067,8 +10119,8 @@ from `C_a = 0`.** Nothing in it knows where the matter is.
 What TreeGH needs for it is one change: the gauge's momentum for a single
 background (`GHCase(…; gauge_source, momentum = :gauge)`), so that the data's
 and the outer hook's `Π` satisfy `C_a = 0` under the case's source. TreeGH 0.1.4
-has it for holes only; its branch `claude/star-gauges-ball` has it on a brick and
-on a ball. The coupled script takes `gauge = :harmonic` (`problems`,
+has it for holes only; [GH-12](#gh-12--the-gauges-momentum-for-one-background-req-built)
+asks for it. The coupled script takes `gauge = :harmonic` (`problems`,
 `coupled/tov_coupled.jl`) and refuses it, with the reason, on a TreeGH without it.
 At `t = 0` the star's largest `C_a` is then `1.9·10⁻⁴` at `N = 10` and
 `1.5·10⁻⁵` at `N = 20`, against `7.4·10⁻³` with the star's own momentum.
@@ -10169,13 +10221,13 @@ put off ([HISTORY.md, "Validation ladder"](HISTORY.md#validation-ladder)).
    100 M. It has no reference: `ρ_c(t)`, the rest mass, the constraints, and
    the trajectory's speed after the transient, against 9c's.
 
-## Binary neutron stars from FUKA (proposed)
+## Binary neutron stars from FUKA
 
-*Status: under construction. The start from samples and the binary at `t = 0` are
-built and have run on a laptop's mesh, `ThirteenPatchBall(60, 128, 200, (5, 2, 1))`
-with `h = 0.6` and 0.5 at the stars and the blend over `[130, 190]`; what was
-measured there is said to be. The runs are not. Costs are estimates from the
-measurements named.*
+*Status: the start, the run and the coarse pair's inspiral and merger are done ("The path
+to the first binary", 1 to 4); the quarter ball and the target run are not. What was
+measured at `t = 0` is on a laptop's mesh, `ThirteenPatchBall(60, 128, 200, (5, 2, 1))`
+with `h = 0.6` and 0.5 at the stars and the blend over `[130, 190]`, where it does not
+say otherwise.*
 
 The target is GRaM-X's binary neutron star run, `~/data/bns/BNS_test.par`:
 DD2, two stars of ADM mass 1.3 each at `d = 30.47`, `Ω = 0.00863`, from FUKA's
@@ -10236,7 +10288,7 @@ exactly stationary.
    ranks and on a device, and stops and restarts at a wall time. The smoke
    test's jobs are `jobs/bns-smoke-*.toml`.
 3. **TreeGH's part**: `GH.initial_state!(u, p, adm, t)` starts it from 3+1
-   data at the owned vertices, on a brick and on a ball, and X1 ([The
+   data at the owned vertices, on a brick and on a ball, and GH-12 ([The
    gauge](#the-gauge)) for the sphere.
 
 FUKA_jll is a large binary with MPI programs, and only the start needs it, so
@@ -10434,6 +10486,16 @@ Each step has a number to meet before the next is worth its cost.
    phase is within `3.6·10⁻³` of `Ωt`, and the coordinate separation goes from
    30.46 to 30.74 at 45 M and is 30.58–30.71 after 100 M. The cold edge's
    floors begin at 240 M.
+   *(And on to the merger, in the ball to 4500 with the atmosphere at `10⁻¹⁵`:
+   56 000 steps to 4000 M, 23 hours of one H200.)* The pair spirals in at 0.98
+   of the point masses' leading-order rate up to 2600 M, eccentricity 1.5%, and
+   faster than that as the stars deform; they touch at about 3600 M, after 6.1
+   orbits. The merged star's greatest density peaks at 1.03 of the start's at
+   3707 M, falls to 0.89 at 3815 M and is 0.95–0.97 from 3860 M, the lapse at 0.58–0.60: no
+   collapse by 4000 M. `ℋ` in the stars is `1.3–2.2·10⁻⁵` through the inspiral
+   and `8·10⁻⁵` at most in the merger; the rest mass net of the reset holds to
+   `3·10⁻¹⁵`, the two halves agree to `2·10⁻⁸`. One resolution, `h = ½`: the merger's time, the heating
+   and the `0.04 M☉` below `ρ = 10⁻⁵` are not converged numbers.
 5. **The quarter ball.** The rotation by π and the mirror in `z` (TreeGH's
    `:half_bitant`) make the target four times cheaper. It is not built here
    ("Every patch: symmetric balls") and suppresses the odd modes after the
@@ -10442,21 +10504,20 @@ Each step has a number to meet before the next is worth its cost.
    stars' tracks, the neutrinos switched on in mid-run, `Ψ₄` (TreeGH's), and a
    gauge for the remnant.
 
-**What it costs.** Estimates, on P6's measured time a cell and step on 64
-cores (4.9 µs at `h = 0.6`, 2.3 µs at 0.375) and on an assumed 350 ns a cell
-at `N = 20` and 600 ns at `N = 10` on an H200, where the coupled code has not
-been timed:
+**What it costs.** The coupled pair takes 331 ns a cell and step on an H200 (`N = 10`) and
+4.0 µs on 64 cores; `N = 20` is not measured.
 
-| run | a CPU node | H200 |
-|---|---|---|
-| 9a, 1000 M, `h = 0.6`, 0.375 | 6 h, 19 h (64 cores) | 1 h, 3.5 h |
-| 9c, 100 M, `h = 0.6`, 0.375 | 2.3 h, 7 h (64 cores) | 1 h, 1.5 h |
-| smoke test, 300 M | 8 h (192 cores) | 2 h |
-| target, to the merger | | 270 GPU-hours |
-| target, 8000 M | 1300 h (192 cores) | 620 GPU-hours |
+| run | cost |
+|---|---|
+| 9a, 1000 M, `h = 0.6`, 0.375, `R = 96` | 5.7 h, 19.4 h (64 cores) |
+| the same, `R = 400` | 9 h, 33 h (64 cores) |
+| 9c, 100 M, `h = 0.6`, 0.375 | 1.8 h, 6.4 h (64 cores) |
+| the pair at `h = ½`, 300 M, `R = 400`, 4500 | 1.5 h, 1.7 h (H200) |
+| the pair at `h = ½` to 4000 M | 24 h (H200) |
+| target, 8000 M | some 600 GPU-hours (estimate), a quarter of it on the quarter ball |
 
-Counted from the field sets, the target takes about 170 GB (two H200s at
-least, four to run it) and the smoke test 27 GB.
+Counted from the field sets, the target takes about 170 GB (two H200s at least, four to
+run it) and the pair at `h = ½` 27 GB.
 
 ### Tests of the start
 
@@ -10484,7 +10545,8 @@ or for it, and is then decided. What would speak:
 1. **`H ≡ 0` through the inspiral**, and the remnant's gauge later. *Evidence*:
    9a, 9c and 9d. *So far*: 9c holds at `h = 0.375`, the moving star's centre
    within 0.0044 M of its path at 100 M and converging at 2.1, `ρ_c` within
-   0.33% of the star's at rest; and the pair's first 300 M.
+   0.33% of the star's at rest; and the pair through its inspiral, its merger
+   and 300 M after it.
 2. **A large graded ball, `R = 4500`, with frozen data at its sphere.** What is
    asked of the outer boundary is that it is **stable and convergent**, no more;
    a proper condition (radiative, constraint-preserving) is what this avoids,
@@ -10495,9 +10557,13 @@ or for it, and is then decided. What would speak:
    gauge's transient comes back from the sphere every 215 M and raises `ℋ` inside
    the star to `9.5·10⁻⁵` at `h = 0.6` and `1.1·10⁻⁴` at 0.375 (the frozen
    gauge's `2.8·10⁻⁵` and `9.5·10⁻⁶`), later echoes weaker, `ρ_c` within 0.4% of
-   the control's throughout. At `R = 400` and `h = 0.6` no echo is seen by
-   900 M, where one was due by 850. So a sphere must be beyond the run's reach, as
-   proposed. The pair in the ball to 4500 is the pair in the ball to 400 over
+   the control's throughout. At `R = 400` it is stable and convergent where the
+   star is: to 1000 M, past the echo's time at 850, `ℋ` inside is the frozen
+   gauge's to 6% at both resolutions, `ℋ` and `ℳ` inside and over
+   `10 ≤ r ≤ 96` converge at 2.0 or better, and F and H1 are within 0.6% of the
+   reference at `h = 0.375`. What the sphere injects stays outside: over the
+   whole ball `ℋ` is `10⁻⁷` to `3·10⁻⁸` from 300 M on and does not fall with `h`. So a sphere
+   at 400 serves a star for 1000 M, and one beyond the run's reach is safe. The pair in the ball to 4500 is the pair in the ball to 400 over
    300 M: `ρ_c` to `2.4·10⁻⁴`, the separation to 0.004 M, the phase to `3·10⁻⁴`,
    the constraints in the stars and at their surfaces to 6%. **To watch**: at the
    glue `ℋ` is up to 6.3 times the other run's between 150 and 300 M, `2·10⁻⁶` at
@@ -10599,14 +10665,13 @@ One in [Where a device's step goes](#where-a-devices-step-goes):
   pressure.
 
 And one in [Multi-patch domains](#multi-patch-domains):
-- **`Mv` beyond the outer sphere** for sampled data: a cubic
-  extrapolation along the radial axis ("The outer boundary"), for when a solved
-  binary runs on a ball.
+- **`Mv` beyond the outer sphere** for sampled data that are not blended into a
+  metric known there, as the binary's are ("The sphere and the far field"): a cubic
+  extrapolation along the radial axis ("The outer boundary").
 
-[A moving star](#a-moving-star-proposed) and the [binary neutron
-stars](#binary-neutron-stars-from-fuka-proposed) are designs for review;
-the choices they rest on, and what would overturn each, are under [Working
-decisions](#working-decisions).
+[A moving star](#a-moving-star) and the [binary neutron
+stars](#binary-neutron-stars-from-fuka) rest on choices taken for now; what would
+overturn each is under [Working decisions](#working-decisions).
 
 The questions decided, and when, are in [HISTORY.md, "Open
 questions"](HISTORY.md#open-questions); those the Cowling star settled are

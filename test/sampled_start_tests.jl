@@ -335,7 +335,8 @@ end
     @test_throws "exactly one" make(; thermo=ρ -> (5.0, 0.5))
     @test_throws "exactly one" make(; s=nothing, Yₑ=nothing)
     @test_throws "together" make(; s=nothing)
-    @test_throws DimensionMismatch make(; α=d.α[2:end])
+    @test_throws "values for" make(; α=d.α[2:end])
+    @test_throws "3 components" make(; v=d.v[1:2])
     @test_throws "0 ≤ r₀ ≤ r₁" make(; r₀=-1)
     centre = argmax(d.ρ)
     spoil(a, x) = (b = copy(a); b[centre] = x; b)
@@ -357,8 +358,16 @@ end
     @test_throws "background field" sampled_state!(u, pB, c, smp, 0.0)
     # The data's own pressure, one per cent high: the mismatch says so, and its absence.
     pm = pressure_mismatch(p, make(; p_sample=1.01 .* d.p_sample))
-    @test pm.max ≈ pm.max && abs(pm.max + 1 / 101) < 1e-12 && abs(pm.mean - 1 / 101) < 1e-12
+    @test abs(pm.max + 1 / 101) < 1e-12 && abs(pm.mean - 1 / 101) < 1e-12
     @test_throws "own pressure" pressure_mismatch(p, make(; p_sample=nothing))
+    # A forest refined in place is the same object and another mesh: the old points, with
+    # as many data, would be read at the wrong vertices.
+    refine!(p.f.U.forest, [first(p.f.U.forest.leaves)])
+    balance!(p.f.U.forest)
+    p2 = MHDProblem(mhd_fields(Float64, p.f.U.forest), c; limiter=:mc)
+    @test_throws "refined since the points" VertexSample(p2, c, pts, 0.0; Yₑ_atm=0.5, d...)
+    @test_throws "refined since the sample" sampled_state!(
+        statevector(SS.evolved_sets(p2)), p2, c, smp, 0.0)
 end
 
 @dd2_gated @testset "DD2's star from its density alone is the case's star, and no cell of it lies below the table's cold edge" begin
