@@ -5213,10 +5213,10 @@ CI (`.github/workflows/CI.yml`) runs the two GitHub runs of TreeAMR's `TESTING.m
 1.13: on a pull request and a push to `main` the quick tier on Linux, bounds checks forced,
 in three jobs (the plain files in two shares by weight, and the two files that spawn); on a
 daily schedule, when `main` changed and every Monday, the gate tier on Linux at one and four
-threads, on macOS without the MPI comparison, and with coverage on Linux without forced
+threads, and with coverage without forced
 bounds checks (`--code-coverage` with `--check-bounds=yes` miscompiles on GitHub's AVX-512
 Zen 4/5 runners under 1.13, TreeGeneralizedHarmonic's finding), and the coupled suite.
-Precompiled code is built for a fixed CPU (`JULIA_CPU_TARGET`, `x86-64-v3` and `apple-m1`),
+Precompiled code is built for a fixed CPU (`JULIA_CPU_TARGET`, `x86-64-v3`),
 which the cache's key names. Markdown and `docs/` changes run no CI, and tags are not
 tested, since a release tags a commit `main` has passed. The tiers themselves are in
 [Tests](#tests); why the cells were what they were before them is in [HISTORY.md, "Julia
@@ -6010,8 +6010,7 @@ which no other rank count could read and which carried no device array:
   the same distributed on the hosts, under the single-device tolerances; 306 of 306 on
   each rank in 19 minutes.
 - **CI** runs the quick tier's MPI comparison (two ranks) in its job of the spawning files;
-  the gate's MPI run runs the whole at three ranks under the site's MPI, and the scheduled
-  macOS cells skip it (`TREEGRRMHD_TEST_MPI=0`). The device runs are the gate's GPU job and
+  the gate's MPI run runs the whole at three ranks under the site's MPI. The device runs are the gate's GPU job and
   the device specs.
 
 ## Multi-patch domains
