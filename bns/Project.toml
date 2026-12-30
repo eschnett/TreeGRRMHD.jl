@@ -19,14 +19,13 @@ TreeGRRMHD = "f3727fb5-afac-43cc-bb8c-9034b99ae834"
 TreeGeneralizedHarmonic = "ec251ae6-5b3e-4df5-a9c7-7e3f01cdd68c"
 TreeMultiPatch = "7cd1219e-1b18-4d4d-a931-ceef91256e6d"
 
-# `momentum = :gauge` for one background (H = 0 on data that are not harmonic) is in no
-# release of TreeGeneralizedHarmonic yet: this is its branch claude/star-gauges-ball. It
-# goes back to a release, and a [compat] bound, once that branch is merged and released.
+# `momentum = :gauge` for one background (H = 0 on data that are not harmonic) is on
+# TreeGeneralizedHarmonic's `main` and in no release yet (GH-12 in `CODE.md`).
 [sources]
 ApparentHorizonFinder = {rev = "main", url = "https://github.com/eschnett/ApparentHorizonFinder.jl"}
 IMEXRungeKutta = {rev = "main", url = "https://github.com/eschnett/IMEXRungeKutta.jl"}
 TreeGRRMHD = {path = ".."}
-TreeGeneralizedHarmonic = {rev = "d1032bd", url = "https://github.com/eschnett/TreeGeneralizedHarmonic.jl"}
+TreeGeneralizedHarmonic = {rev = "main", url = "https://github.com/eschnett/TreeGeneralizedHarmonic.jl"}
 
 [compat]
 ApparentHorizonFinder = "2.1"

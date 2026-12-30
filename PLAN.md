@@ -60,7 +60,7 @@ detail after 40.
 
 `CODE.md`, "The gauge".
 
-- **TreeGH** (branch `claude/star-gauges-ball`): `GHCase(…; gauge_source,
+- **TreeGH** (eschnett/TreeGeneralizedHarmonic.jl#61): `GHCase(…; gauge_source,
   momentum = :gauge)` for a single background, on a brick and on a ball, with
   the outer hook's `Π` under the case's source.
 - **`coupled/`**: `problems(…; gauge)` and the study's `gauge` option; the

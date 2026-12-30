@@ -10254,6 +10254,8 @@ revised (proposed, for Erik's review). What changed, and why:
   the sphere holds the shift of the rotation alone, since the rest of the `1/r²` shift turns with the orbit;
   and the fourth-order averages, switched cell by cell to the corners' mean at the surface, had added 0.6% to
   the rest mass, so their correction is written on the faces.
+- *The gauges* went into TreeGH as its pull request 61 (2026-12-30), stacked on 60, the orbiting holes. Every run
+  here before that is on its branch's d1032bd.
 - *GRaM-X's outer boundary* was read on Erik's suggestion (2026-12-27; Swapnil Shankar's run, whose exact commit
   is not known). It is radiative with the shift tending to zero, and its production runs have boxes of ±1024 and
   ±1408 with a floor of 10⁻¹⁵ where the file here has ±200 and 10⁻¹². The first design had cited 24c751e, which
@@ -10273,8 +10275,8 @@ centre is off by 0.0044 M at 100 M (rate 2.1), `ρ_c` within 0.33% of the star's
 655478, 300 M in 1h42 on one H200) agree with the first run as `CODE.md`'s "Working decisions" 2 and 3 say. At
 Erik's word the run went on from there (`jobs/bns-wide-long.toml`), through the merger to 4000 M: 52 jobs on
 `h200preq` from 655532 to 658525, 51 of them pre-empted, 24 hours of an H200 in 33 hours. Every checkpoint from 3580 M on
-is in the study's `merger-checkpoints` on Symmetry; the series are in this checkout's
-`simlaunch-data/bns-first-binary`.
+is in the study's `merger-checkpoints` on Symmetry; the series, their plots and
+the scripts are in the main checkout's `.claude/data/bns-wide`, and rung 9's stars in `rung9-stars` beside it.
 
 **The echo at `R = 400` (2026-12-28).** Rung 9a's star at `h = 0.6` (study `bns-9a-ball-0d950f8`) passed 900 M
 on the ball to 400 with `ℋ` inside at the frozen gauge's to 1% and below it outside, where the first echo, due

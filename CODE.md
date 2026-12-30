@@ -68,8 +68,8 @@ the plan"](HISTORY.md#the-steps-of-the-plan).
 
 What is not built, or measured short, is under [Known risks](#known-risks)
 and [Possible extensions](#possible-extensions). The
-upstream items still waiting (TreeGH's registration, with a workaround, and its gauges for
-a star that moves;
+upstream items still waiting (TreeGH's registration, with a workaround, and a release with
+its gauges for a star that moves;
 EntropyEOS's fixed-entropy inversion) are under
 [Requests still waiting](#requests-still-waiting). The
 numbers
@@ -1118,7 +1118,7 @@ radiative boundary is the one a coupled run now has a measured need for:
 TreeGH's Dirichlet outer boundary grows the tabulated star's oscillation
 at `L = 24` ("Validation ladder" 7).
 
-#### GH-12 — The gauge's momentum for one background (req; built)
+#### GH-12 — The gauge's momentum for one background (landed; no release yet)
 
 **Why.** A star that moves cannot run in the frozen gauge, and `H ≡ 0` on a star
 whose coordinates are not harmonic needs `Π` from `C_a = 0`, in the data and in every
@@ -1128,10 +1128,10 @@ fill of the outer boundary ("The gauge").
 the same, on a brick and on a ball, at rest and boosted; `ZeroGaugeSource(T)`;
 `BackgroundGaugeSource(T, background)`, the background's own source at `(t, x)`.
 
-**State.** Built in TreeGH's branch `claude/star-gauges-ball` (d1032bd) by this package's
-sessions, as Erik allowed for the gauge, and used by every run under `H ≡ 0` here. It
-waits for its pull request (eschnett/TreeGeneralizedHarmonic.jl#61) and a release. Until then `coupled/`, which takes TreeGH's
-`main`, refuses these gauges and says why, and `bns/` pins the branch's commit.
+**State.** Landed on TreeGH's `main` (eschnett/TreeGeneralizedHarmonic.jl#61), built by this
+package's sessions as Erik allowed for the gauge. `coupled/` and `bns/` take it from there.
+Its version is still 0.1.4, so `[compat]` does not guarantee it: a TreeGH without it is
+refused, with the reason, until a release does.
 
 **Probe.** `isdefined(TreeGeneralizedHarmonic, :BackgroundGaugeSource)`
 (`has_star_gauges`, `coupled/tov_coupled.jl`).
@@ -7847,8 +7847,8 @@ at one thread with bounds checks (`CLAUDE.md`, "Commands").
 - `coupled/gauge_tests.jl` and `coupled/moving_tests.jl`: TreeGH's gauges by name ("The
   gauge") — the star's own source in the kernel against the sampled one, `C_a` at `t = 0`
   under `H ≡ 0`, the study's restart — and the harmonic star at rest and moving against
-  the exact solution. Without GH-12 only their refusals are tested, and the runs are left
-  out with a notice.
+  the exact solution. On a TreeGH without GH-12 only their refusals are tested, and the runs
+  are left out with a notice.
 - `coupled/tabulated_tests.jl` (gated on DD2 as above): the
   tabulated star on TreeGH's frozen metric against its Cowling run, its
   `ℋ − 16πρ` with either transfer, and `main` to `t = 1` (rest mass and
@@ -10118,9 +10118,8 @@ from `C_a = 0`.** Nothing in it knows where the matter is.
 
 What TreeGH needs for it is one change: the gauge's momentum for a single
 background (`GHCase(…; gauge_source, momentum = :gauge)`), so that the data's
-and the outer hook's `Π` satisfy `C_a = 0` under the case's source. TreeGH 0.1.4
-has it for holes only; [GH-12](#gh-12--the-gauges-momentum-for-one-background-req-built)
-asks for it. The coupled script takes `gauge = :harmonic` (`problems`,
+and the outer hook's `Π` satisfy `C_a = 0` under the case's source. TreeGH has
+it since [GH-12](#gh-12--the-gauges-momentum-for-one-background-landed-no-release-yet). The coupled script takes `gauge = :harmonic` (`problems`,
 `coupled/tov_coupled.jl`) and refuses it, with the reason, on a TreeGH without it.
 At `t = 0` the star's largest `C_a` is then `1.9·10⁻⁴` at `N = 10` and
 `1.5·10⁻⁵` at `N = 20`, against `7.4·10⁻³` with the star's own momentum.
