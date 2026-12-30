@@ -146,10 +146,10 @@ directory. Cancel a job with `simlaunch cancel`, never `scancel`.
 run the quick tier on Linux, bounds checks forced, in three jobs (the plain
 files in two shares by weight, and the two files that spawn), each within
 ten minutes; the gate tier runs on a daily schedule when `main` changed and
-every Monday (Linux at one and four threads, macOS without MPI, coverage on
-Linux without forced bounds checks) beside the coupled suite. Markdown-only
-changes run nothing. So the local run is the macOS run a pull request does
-not get, and the gate its only GPU and cluster MPI.
+every Monday (Linux at one and four threads, and coverage without forced
+bounds checks) beside the coupled suite. Markdown-only
+changes run nothing. So the local run is the only macOS run there is, and
+the gate the only GPU and cluster MPI.
 
 The device tests (`test/device_tests.jl`; in the suite the CPU stands in)
 need a device package, which is never a test dependency: an environment of
@@ -397,9 +397,9 @@ Tests (`CODE.md`, "Tests"):
   `julia --project=test test/runtests.jl <file>`.
 - **Run the local run before opening a pull request, and the gate before
   it is merged** ("Commands"). A pull request's CI runs only the quick tier
-  on Linux; macOS, coverage and the gate tier on GitHub are the daily
-  schedule's, and Markdown-only changes run nothing. So the local run is
-  the macOS and Metal run the pull request does not get.
+  on Linux; coverage and the gate tier on GitHub are the daily schedule's,
+  on Linux too, and Markdown-only changes run nothing. So the local run is
+  the only macOS and Metal run there is.
 
 ## Repository facts
 

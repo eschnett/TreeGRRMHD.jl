@@ -29,7 +29,7 @@ end
 
 # Whether the job may run: its ranks, two in the quick tier and three beyond, must fit the
 # core budget. `TREEGRRMHD_TEST_MPI=1` or `0` decides it by hand — `0` for a runner whose
-# memory cannot hold three ranks of a few GB (a 7 GB macOS runner, CI's scheduled run).
+# memory cannot hold three ranks of a few GB (a machine of 8 GB).
 function mpi_runnable(mode)
     choice = get(ENV, "TREEGRRMHD_TEST_MPI", "")
     choice == "1" && return true
