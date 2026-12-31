@@ -35,8 +35,9 @@ The package's documents, and what goes in each:
   fixed, the release history, the suite's sizes and timings over time,
   and the implementation plan the package was built by, step by step
   ("The steps of the plan").
-- **`PLAN.md`**, only while a plan is under way (none is now; the earlier
-  plans, steps 0–32, are in `HISTORY.md`): the work breakdown,
+- **`PLAN.md`**, only while a plan is under way (now the way to
+  a neutron star binary, steps 33–42; the earlier plans, steps 0–32, are in
+  `HISTORY.md`): the work breakdown,
   step by step, for the agents that implement it. When its last rung is done
   its steps move to `HISTORY.md` and the file is deleted.
 
@@ -212,6 +213,16 @@ On Symmetry `jobs/coupled-suite.toml` runs it three ways side by side
 (`simlaunch prepare … --spec jobs/coupled-suite.toml`, then
 `simlaunch submit`); its row in the logs is `TreeGRRMHD coupled to
 TreeGeneralizedHarmonic`, which `ci/suite-summary.sh` does not read.
+
+The binary (`CODE.md`, "Binary neutron stars from FUKA") runs in `bns/`, an
+environment of its own with FUKA; `bns/start.jl` makes a start from FUKA's
+data, `bns/bns.jl` runs it, their keys in their headers, their jobs
+`jobs/bns-*.toml`. Its tests need neither the data nor a table and run by hand
+(13 minutes, 4 GB a rank); FUKA's data stay out of the repository:
+
+```bash
+julia --project=bns bns/runtests.jl
+```
 
 The scripts in `bin/` and `coupled/` take `mpi=true` under `mpiexec`, in an
 environment that has MPI beside the package (`bin/mpi.jl`).

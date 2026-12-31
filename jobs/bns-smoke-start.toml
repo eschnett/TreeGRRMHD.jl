@@ -1,0 +1,24 @@
+# The smoke test of the binary, its start ("The path to the first binary", 4, in `CODE.md`):
+# FUKA's solution sampled at the vertices of `ThirteenPatchBall(60, 128, 400, (6, 2, 3))`,
+# graded (200, 0.7), `N = 10` (3.26·10⁶ cells, `h = 2, 1, 1/2` in the cube), blended into the
+# stationary far field over `[200, 350]`, and written as the checkpoint that
+# `bns-smoke-cpu.toml` and `bns-smoke-gpu.toml` run from. One Julia process on 32 threads and
+# 32 of FUKA's, which wait for each other: about 3·10⁶ points at 0.3 ms, some 20 GB for the
+# problem. The report is in the log.
+#
+# The solution (`.info` and `.dat`) must be in the directory `info` names; its EOS comes with
+# FUKA_jll. The start is copied to the study's directory on scratch, where the runs read it.
+name = "bns-smoke-start"
+project = "bns"
+threads = 32
+vars = { ENTROPYEOS_TABLE_DIR = "/mnt/beegfs/eschnetter/EOS" }
+
+[site.symmetry]
+time = "1:00:00"
+
+[[run]]
+label = "n10"
+cmd = "start.jl info=/mnt/beegfs/eschnetter/bns/BNS_ECC_RED.dd2.30.4748.0.0.2.6.q1.0.0.15.info mesh=smoke workers=32 cache=cache far=rotation out=start.h5"
+
+[after]
+cmd = "cp $SIMLAUNCH_JOBDIRS/start.h5 bns-smoke-start.h5.partial && mv bns-smoke-start.h5.partial bns-smoke-start.h5"

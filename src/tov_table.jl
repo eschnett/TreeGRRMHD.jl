@@ -274,21 +274,24 @@ Adapt.adapt_structure(to, c::TOVComposition) =
                    upload_table(to, c.dYₑ))
 
 """
-    TOVComposition(sol::TOVSolution{T,ColdBarotrope}; NC = 129) -> TOVComposition
+    TOVComposition(sol::TOVSolution{T,ColdBarotrope}; NC = 129, chart = :isotropic)
+        -> TOVComposition
 
-The solution's matter at `NC` knots uniform in `r̄²`: at each the `η` of the
+The solution's matter at `NC` knots uniform in the squared radius of the chart (`r̄²`, or
+`R²` with `chart = :harmonic`, as [`TOVMetric`](@ref)'s): at each the `η` of the
 solve ([`tov_eta`](@ref)), the barotrope there, and `d/du = (dη/du) d/dη`.
 """
-function TOVComposition(sol::TOVSolution{T,ColdBarotrope}; NC::Integer=129) where {T}
+function TOVComposition(sol::TOVSolution{T,ColdBarotrope}; NC::Integer=129,
+                        chart::Symbol=:isotropic) where {T}
     NC ≥ 2 || throw(ArgumentError("the table needs at least two knots, got NC = $NC."))
-    us = sol.R̄^2
+    ch = chart_of(sol, chart)
+    us = surface_radius(ch)^2
     Δu = us / (NC - 1)
     logρ, dlogρ, s, ds, Y, dY = (Vector{Float64}(undef, NC) for _ in 1:6)
     for k in 1:NC
         u = k == NC ? us : (k - 1) * Δu
-        η, i = k == NC ? (zero(T), length(sol.η) - 1) : tov_eta(sol, u)
-        y = k == NC ? sol.y[end] : tov_state(sol, i, η)
-        _, du, _ = tov_u(sol, η, y)
+        η, i = k == NC ? (zero(T), length(sol.η) - 1) : tov_eta(ch, u)
+        _, du = k == NC ? chart_u_surface(ch) : chart_u(ch, i, η)
         st = barotrope_state(sol.eq, η)
         dη_du = 1 / Float64(du)
         logρ[k] = log(st.ρ)

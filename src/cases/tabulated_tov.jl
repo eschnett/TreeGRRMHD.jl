@@ -27,7 +27,7 @@ and the provider that serves it, its [`TOVComposition`](@ref), and the
 atmosphere `(ρ_atm, s_atm, Yₑ_atm)`, the slice's state at `ρ_min`. On a device the
 tables are arrays there ([`case_on`](@ref)). See `src/cases/tabulated_tov.jl`.
 """
-struct TabulatedTOVStar{T,M<:TOVMetric{T},C<:TOVComposition{T}}
+struct TabulatedTOVStar{T,M<:AbstractTOVMetric{T},C<:TOVComposition{T}}
     metric::M
     provider::Analytic{M}
     comp::C
@@ -59,7 +59,8 @@ star_metric(w::TabulatedTOVStar) = w.metric
 
 """
     tabulated_tov_case([T]; table, eos, ρ_c, ρ_min, s = nothing, L = 24, roots = 4,
-                       NK = 129, NC = 129, steps = 4000, samples = 8001)
+                       NK = 129, NC = 129, steps = 4000, samples = 8001,
+                       chart = :isotropic, offset = (0, 0, 0), velocity = (0, 0, 0))
 
 The TOV star of a tabulated EOS in the Cowling approximation ("Validation
 ladder" 7 in `CODE.md`) as a three-dimensional [`MHDCase`](@ref), as
@@ -75,10 +76,13 @@ data is `case.fields.w`, a [`TabulatedTOVStar`](@ref); [`tov_boxes!`](@ref)
 refines around it as around rung 4's. With `s` (per baryon), the hot star of rung 8g
 instead: the barotrope at constant `s` with the slice's `Yₑ` ([`hot_barotrope`](@ref)),
 in hydrostatic equilibrium; the atmosphere is the cold slice's state at `ρ_min` either way.
+`chart`, `offset`, `velocity` and a tuple `L` are [`tov_case`](@ref)'s: the star in harmonic
+coordinates, and moving.
 """
 function tabulated_tov_case(::Type{T}=Float64; table, eos, ρ_c, ρ_min, s=nothing, L=24,
                             roots=4, NK::Integer=129, NC::Integer=129, steps::Integer=4000,
-                            samples::Integer=8001) where {T}
+                            samples::Integer=8001, chart::Symbol=:isotropic,
+                            offset=(0, 0, 0), velocity=(0, 0, 0)) where {T}
     0 < ρ_min < ρ_c || throw(ArgumentError(
         "the atmosphere's density must lie below the star's central density, got " *
         "ρ_min = $ρ_min, ρ_c = $ρ_c."))
@@ -86,13 +90,10 @@ function tabulated_tov_case(::Type{T}=Float64; table, eos, ρ_c, ρ_min, s=nothi
     b = s === nothing ? cold_barotrope(slice; ρ_surface=ρ_min, samples) :
         hot_barotrope(slice, eos; s, ρ_surface=ρ_min, samples)
     sol = tov_solve(T, b; ρ_c, steps)
-    T(L) > sol.R̄ || throw(ArgumentError(
-        "the box [−L, L]³ must hold the star, whose isotropic radius is $(sol.R̄); got L = $L."))
     geos = GeometricEOS(EntropyEOS.EOSTableView(eos); density=MSUN_DENSITY_CGS)
     geos_T = T === Float64 ? geos : EntropyEOS.narrow(geos, T)
-    m = TOVMetric(sol; NK)
-    prov = Analytic(m)
-    comp = TOVComposition(sol; NC)
+    m = TOVMetric(sol; NK, chart)
+    comp = TOVComposition(sol; NC, chart)
     atm = if s === nothing
         barotrope_state(b, 0.0)
     else
@@ -101,9 +102,9 @@ function tabulated_tov_case(::Type{T}=Float64; table, eos, ρ_c, ρ_min, s=nothi
     end
     proj = EntropyEOS.default_projection(geos_T, T(ρ_min))
     pol = EntropyEOS.PolicyOptions{T}()                 # cold, the state's own Yₑ
-    w = TabulatedTOVStar(m, prov, comp, T(ρ_min), T(atm.s), T(atm.Yₑ))
-    return MHDCase(T, Val(3); fields=WaveFields(w), potential=WavePotential(w), eos=geos_T,
+    w0 = TabulatedTOVStar(m, Analytic(m), comp, T(ρ_min), T(atm.s), T(atm.Yₑ))
+    w, prov = moving_star(w0, offset, velocity)
+    return MHDCase(T, Val(3); fields=WaveFields(w), potential=star_potential(w), eos=geos_T,
                    proj, pol, model=IdealConductor(), provider=prov, periodic=false,
-                   extents=ntuple(_ -> (-T(L), T(L)), Val(3)), roots=roots,
-                   static_potential=true)
+                   extents=star_extents(T, L, w), roots=roots, static_potential=true)
 end

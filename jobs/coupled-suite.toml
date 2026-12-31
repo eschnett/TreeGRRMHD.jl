@@ -10,8 +10,8 @@ project = "coupled"
 mode = "parallel"
 julia = "1.13"
 
-[site.symmetry]                     # amddebugq, by the profile's rule
-time = "1:00:00"
+[site.symmetry]                     # amdq, by the profile's rule: the bounds-checked run took 45
+time = "1:30:00"                    # minutes before the gauges' and the moving star's tests
 vars = { ENTROPYEOS_TABLE_DIR = "/mnt/beegfs/eschnetter/EOS" }
 
 [[run]]

@@ -39,7 +39,7 @@
 # in `Float64`, the default), which a device's parameter space must hold
 # (it does on CUDA and Metal). The density is not tabulated: `ρ = ρ(h)` with `h = α_s/α`, the
 # polytrope's own relation, so the initial data and the metric are one
-# solution.
+# solution. The star's other chart, harmonic coordinates, is `src/tov_harmonic.jl`'s.
 
 """
     Polytrope{T}(K, Γ)
@@ -210,17 +210,19 @@ end
     return q * e2, e2 * (d[1] + 2 * q * d[3]), d
 end
 
-# The log-enthalpy at which `r̄² = u`, inside the star: the RK4 step that
-# brackets it, then Newton on the step's Hermite interpolant, safeguarded by
-# bisection. `u(η)` decreases from `r̄_s²` at `η = 0` to 0 at `η_c`.
-function tov_eta(sol::TOVSolution{T}, u::T) where {T}
-    u ≤ 0 && return sol.η[1], 1
-    us = [tov_u(sol, sol.η[i], sol.y[i])[1] for i in eachindex(sol.η)]
+# The log-enthalpy at which `u`, the squared radius of the chart `ch` (the solution itself for
+# the isotropic `r̄²`, a `HarmonicChart` for `R²`), has the given value, inside the star: the
+# RK4 step that brackets it, then Newton on the step's Hermite interpolant, safeguarded by
+# bisection. `u(η)` decreases from the surface's at `η = 0` to 0 at `η_c`.
+function tov_eta(ch, u::T) where {T}
+    ηs = solution(ch).η
+    u ≤ 0 && return ηs[1], 1
+    us = [chart_node_u(ch, i) for i in eachindex(ηs)]
     i = clamp(searchsortedlast(us, u), 1, length(us) - 1)
-    lo, hi = sol.η[i + 1], sol.η[i]                  # u(lo) ≥ u ≥ u(hi)
+    lo, hi = ηs[i + 1], ηs[i]                        # u(lo) ≥ u ≥ u(hi)
     η = (lo + hi) / 2
     for _ in 1:100
-        uη, du, _ = tov_u(sol, η, tov_state(sol, i, η))
+        uη, du = chart_u(ch, i, η)
         r = uη - u
         r == 0 && break
         r > 0 ? (lo = η) : (hi = η)
@@ -233,7 +235,17 @@ function tov_eta(sol::TOVSolution{T}, u::T) where {T}
 end
 
 """
-    TOVMetric{T,V,E} <: SpacetimeMetrics.AbstractMetric
+    AbstractTOVMetric{T} <: SpacetimeMetrics.AbstractMetric
+
+A TOV star's static metric centred at the origin, in one of its two charts:
+[`TOVMetric`](@ref), isotropic, or [`HarmonicTOVMetric`](@ref). Both hold the barotrope `eq`,
+the mass `M`, the surface's lapse `α_s` and its radius in the chart, `R̄`, and answer
+[`tov_density`](@ref).
+"""
+abstract type AbstractTOVMetric{T} <: SpacetimeMetrics.AbstractMetric end
+
+"""
+    TOVMetric{T,V,E} <: AbstractTOVMetric{T}
 
 The static metric of a TOV star in isotropic coordinates, `ds² = −α² dt² +
 ψ⁴ δ_ij dxⁱ dxʲ` centred at the origin: `ψ` and `α` tabulated in `u = r̄²`
@@ -250,7 +262,7 @@ in `CODE.md`). Built by [`TOVMetric(sol)`](@ref TOVMetric(::TOVSolution)); see
 [`tov_density`](@ref) recovers the density, or `nothing` for a tabulated star,
 whose composition is kept apart from the metric ([`TOVComposition`](@ref)).
 """
-struct TOVMetric{T,V<:AbstractVector{T},E} <: SpacetimeMetrics.AbstractMetric
+struct TOVMetric{T,V<:AbstractVector{T},E} <: AbstractTOVMetric{T}
     eq::E
     M::T
     R̄::T
@@ -276,12 +288,17 @@ Adapt.adapt_structure(to, m::TOVMetric) =
 Base.nameof(m::TOVMetric) = "TOV star (isotropic), M = $(m.M), R̄ = $(m.R̄)"
 
 """
-    TOVMetric(sol::TOVSolution; NK = 129) -> TOVMetric
+    TOVMetric(sol::TOVSolution; NK = 129, chart = :isotropic) -> AbstractTOVMetric
 
-The solution's metric tabulated at `NK` knots uniform in `r̄²`.
+The solution's metric tabulated at `NK` knots uniform in the squared radius of the chart:
+isotropic coordinates, a `TOVMetric`, or with `chart = :harmonic` harmonic ones, a
+[`HarmonicTOVMetric`](@ref).
 """
-function TOVMetric(sol::TOVSolution{T}; NK::Integer=129) where {T}
+function TOVMetric(sol::TOVSolution{T}; NK::Integer=129, chart::Symbol=:isotropic) where {T}
     NK ≥ 2 || throw(ArgumentError("the table needs at least two knots, got NK = $NK."))
+    chart === :harmonic && return harmonic_tov_metric(sol, NK)
+    chart === :isotropic || throw(ArgumentError(
+        "the star's chart is :isotropic or :harmonic, got :$chart."))
     us = sol.R̄^2
     Δu = us / (NK - 1)
     ψ = Vector{T}(undef, NK)
@@ -303,14 +320,14 @@ function TOVMetric(sol::TOVSolution{T}; NK::Integer=129) where {T}
                      SVector{NK}(α), SVector{NK}(dα))
 end
 
+# What the metric keeps of the barotrope: the polytrope itself, nothing of a table.
+metric_eq(eq::Polytrope) = eq
+
 """
     tov_potentials(m::TOVMetric, u) -> (ψ, α)
 
 The conformal factor and the lapse at `u = r̄²`, generic over dual numbers.
 """
-# What the metric keeps of the barotrope: the polytrope itself, nothing of a table.
-metric_eq(eq::Polytrope) = eq
-
 @inline function tov_potentials(m::TOVMetric, u)
     if u < m.R̄^2
         ξ = u / m.Δu
@@ -336,11 +353,11 @@ function SpacetimeMetrics.metric(m::TOVMetric, x::AbstractVector)
 end
 
 """
-    tov_density(m::TOVMetric, u) -> ρ
+    tov_density(m::AbstractTOVMetric, u) -> ρ
 
-The star's rest-mass density at `u = r̄²`: the polytrope's `ρ(h)` at the
-enthalpy `h = α_s/α` of hydrostatic equilibrium (`h α` constant), zero
-outside the surface.
+The star's rest-mass density at `u`, the squared radius in `m`'s chart: the
+polytrope's `ρ(h)` at the enthalpy `h = α_s/α` of hydrostatic equilibrium
+(`h α` constant), zero outside the surface.
 """
 @inline function tov_density(m::TOVMetric{T,V,<:Polytrope}, u) where {T,V}
     u < m.R̄^2 || return zero(u)

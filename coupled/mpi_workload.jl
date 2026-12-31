@@ -16,7 +16,8 @@
 # - **The coupled star regridded**: `regrid_all` over TreeGH's set, the matter's and `Mv`.
 # - **The study checkpointed**: TreeGH's set beside the matter's in one checkpoint, written
 #   by the two-rank group after one chunk and resumed by every group: the resumed run is
-#   the uninterrupted one.
+#   the uninterrupted one. Its rows hold the numbers of step 36 too: the centre of rest
+#   mass, the density interpolated at the star's centre, and the errors against the star.
 # - **The same three with neutrinos** (step 21): gray rates with feedback and an optical
 #   depth about the star's centre, so that `Nν`'s segment, `Nτ` and their regrid beside
 #   TreeGH's set, and a checkpoint holding all of them, are held to the serial run.
@@ -89,11 +90,16 @@ function cw_plain!(lines, comm, dir, from, pre, nu)
     put(tag, s) = begin
         for row in s.rows
             push!(lines, string(tag, " t=", repr(row.t), " ρ_c=", repr(row.ρ_c), " steps=",
-                                row.steps, " resets=", row.resets))
+                                row.steps, " resets=", row.resets, " α_c=", repr(row.α_c),
+                                " r_half=", repr(row.r_half), " ρ_x=", repr(row.ρ_x)))
             push!(lines, string("~", tag, " t=", repr(row.t), " ham_in=", repr(row.ham_in),
                                 " ham_out=", repr(row.ham_out), " ΔM=", repr(row.ΔM),
-                                " injected=", repr(row.injected),
-                                nu === nothing ? "" :
+                                " injected=", repr(row.injected), " x̄=", repr(row.x̄),
+                                " ȳ=", repr(row.ȳ), " z̄=", repr(row.z̄),
+                                # With neutrinos the run has no exact solution.
+                                nu === nothing ?
+                                string(" err_l2=", repr(row.err_l2), " err_linf=",
+                                       repr(row.err_linf), " err_D=", repr(row.err_D)) :
                                 string(" nuE=", repr(row.nuE), " nuY=", repr(row.nuY))))
         end
     end

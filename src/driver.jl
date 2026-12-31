@@ -300,6 +300,19 @@ function case_state!(u, p::MHDProblem{T,D}, case::MHDCase, t) where {T,D}
     map_blocks!(cell_average_kernel!, sets[SEG_U], statearray(u, sets, SEG_U), case.fields,
                 case.eos, case.provider, T(t), p.origins, p.spacings, p.geometry, p.patches,
                 Val(D))
+    case_potentials!(u, p, case, t)
+    p.neutrinos === nothing || fill!(statearray(u, sets, SEG_NU), 0)   # no neutrinos yet
+    # Every state is unified ("Every state is unified" in `CODE.md`): a coarse edge on a
+    # coarse-fine face is the mean of its fine edges, not the potential at its own
+    # point, and across a periodic wrap a point's copies sit at different positions.
+    unify_state!(u, p)
+    return u
+end
+
+# The case's `A_j` and `Φ̃` at `t` in the potentials' segments of `u`, not unified; `case`
+# where the kernels read it ([`case_on`](@ref)).
+function case_potentials!(u, p::MHDProblem{T,D}, case::MHDCase, t) where {T,D}
+    sets = p.sets
     for j in 1:3
         i = SEG_A + j - 1
         map_blocks!(potential_kernel!, sets[i], statearray(u, sets, i), case.potential, T(t),
@@ -309,11 +322,6 @@ function case_state!(u, p::MHDProblem{T,D}, case::MHDCase, t) where {T,D}
     map_blocks!(potential_kernel!, sets[SEG_Φ], statearray(u, sets, SEG_Φ), case.potential,
                 T(t), p.origins, p.spacings, p.geometry, p.patches, Val(D),
                 Val(staggers(sets[SEG_Φ])), Val(4))
-    p.neutrinos === nothing || fill!(statearray(u, sets, SEG_NU), 0)   # no neutrinos yet
-    # Every state is unified ("Every state is unified" in `CODE.md`): a coarse edge on a
-    # coarse-fine face is the mean of its fine edges, not the potential at its own
-    # point, and across a periodic wrap a point's copies sit at different positions.
-    unify_state!(u, p)
     return u
 end
 
