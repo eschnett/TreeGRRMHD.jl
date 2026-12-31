@@ -1,0 +1,15 @@
+# Where a step of the binary goes on one H200 (`bns/profile.jl`): every callback's parts over
+# 14 steps, then CUDA.jl's profile of two, from the pair at 300 M (study `bns-wide-1`).
+name = "bns-profile"
+project = "bns"
+env = "cuda"
+vars = { ENTROPYEOS_TABLE_DIR = "/mnt/beegfs/eschnetter/EOS" }
+
+[site.symmetry]
+resources = { gpus = 1 }
+time = "0:30:00"
+
+[[run]]
+label = "n10"
+cmd = "profile.jl start=../../../bns-wide-1/bns-wide-300/chunk-000300.h5 backend=cuda"
+threads = 8

@@ -212,23 +212,34 @@ end
     # Guards `FillKey` in `tov_coupled.jl`: a skipped fill must be
     # the fill it replaces, so the run with the key and the run that fills at every call
     # end in the same state bit for bit, and the key must skip, or it costs a comparison
-    # and a copy for nothing. A key that ignored `t`, missed a change of TreeGH's segment
-    # or survived another TreeGH verb would leave the two runs apart.
+    # and a copy for nothing. A key that missed a change of TreeGH's segment
+    # or survived another TreeGH verb would leave the two runs apart. The star at rest has
+    # static hooks, so its key ignores `t`: a step has three states of TreeGH's, and a key
+    # that also reads `t` fills five times. Only hooks that stand still may ignore it.
     run(reuse_fill) = main(; N=10, levels=0, L=CT_L, roots=CT_ROOTS, t_end=1, chunk=1 // 2,
                            limiter=:mc, reuse_fill, record=(t, ρ_c, c) -> nothing)
     a, b = run(true), run(false)
     (; p, u) = ct_problems(10)
-    integ = IRK.init(IRK.IMEXProblem(f_exp!, solve_imp!, u, (0.0, 1.0), p),
-                     IRK.IMEXSSP3433(); dt=1 / 16, stage_limiter=stage_limit!,
-                     step_limiter=step_limit!, partition=:even, alias_u0=true)
-    MHD.with_step_cache(() -> IRK.step!(integ), p.mhd)       # the first fill of a step
-    c0 = p.key.count[]                                       # finds the key empty
-    MHD.with_step_cache(() -> IRK.step!(integ), p.mhd)
-    fills = p.key.count[] - c0
-    @info "FillKey: $(fills) fills in an SSP3(4,3,3) step of 11 calls; the runs with and " *
+    @test p.key.static
+    u0 = copy(u)
+    steps = map((true, false)) do static
+        q = merge(p, (; key=FillKey(u, p.s[1]; static)))
+        integ = IRK.init(IRK.IMEXProblem(f_exp!, solve_imp!, copyto!(u, u0), (0.0, 1.0), q),
+                         IRK.IMEXSSP3433(); dt=1 / 16, stage_limiter=stage_limit!,
+                         step_limiter=step_limit!, partition=:even, alias_u0=true)
+        MHD.with_step_cache(() -> IRK.step!(integ), q.mhd)   # the first fill of a step
+        c0 = q.key.count[]                                   # finds the key empty
+        MHD.with_step_cache(() -> IRK.step!(integ), q.mhd)
+        (; fills=q.key.count[] - c0, u=copy(integ.u))
+    end
+    @info "FillKey: $(steps[1].fills) fills in an SSP3(4,3,3) step of 11 calls, " *
+          "$(steps[2].fills) with t in the key; the runs with and " *
           "without the key agree bit for bit: $(isequal(a.u, b.u))"
     @test isequal(a.u, b.u) && a.t == b.t
-    @test fills < 11
+    @test steps[1].fills == 3 && steps[2].fills == 5
+    @test isequal(steps[1].u, steps[2].u)
+    @test static_fill(:harmonic, (0, 0, 0)) && !static_fill(:harmonic, (0.13, 0, 0)) &&
+          !static_fill(:damped, (0, 0, 0)) && !static_fill(:harmonic_damped, (0, 0, 0))
 end
 
 @testset "The script's regrid moves every set together and conserves rest mass" begin

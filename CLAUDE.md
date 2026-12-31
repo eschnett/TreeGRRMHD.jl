@@ -198,7 +198,8 @@ d=$(mktemp -d) && git archive HEAD | tar -x -C "$d" && \
 
 The coupled suite (`CODE.md`, "The coupling contract") runs in
 `coupled/`, an environment of its own that loads TreeGeneralizedHarmonic
-beside this checkout, never in the package's suite. It has no tiers; the
+beside this checkout, never in the package's suite. It has no tiers;
+arguments name the files to run (`coupled/runtests.jl gauge_tests`), and the
 thread count and bounds checks are passed to `julia` itself:
 
 ```bash
@@ -209,15 +210,16 @@ julia --project=coupled -e 'using Pkg; Pkg.instantiate()'
 julia --project=coupled -t 4 --check-bounds=yes coupled/runtests.jl
 ```
 
-On Symmetry `jobs/coupled-suite.toml` runs it three ways side by side
+On Symmetry `jobs/coupled-suite.toml` runs it three ways, its files side by side, in
+about an hour (one after another they take over 90 minutes)
 (`simlaunch prepare … --spec jobs/coupled-suite.toml`, then
-`simlaunch submit`); its row in the logs is `TreeGRRMHD coupled to
+`simlaunch submit`); its row in each log is `TreeGRRMHD coupled to
 TreeGeneralizedHarmonic`, which `ci/suite-summary.sh` does not read.
 
 The binary (`CODE.md`, "Binary neutron stars from FUKA") runs in `bns/`, an
 environment of its own with FUKA; `bns/start.jl` makes a start from FUKA's
-data, `bns/bns.jl` runs it, their keys in their headers, their jobs
-`jobs/bns-*.toml`. Its tests need neither the data nor a table and run by hand
+data, `bns/bns.jl` runs it, `bns/profile.jl` times its step, their keys in
+their headers, their jobs `jobs/bns-*.toml`. Its tests need neither the data nor a table and run by hand
 (13 minutes, 4 GB a rank); FUKA's data stay out of the repository:
 
 ```bash

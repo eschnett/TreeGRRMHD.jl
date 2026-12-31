@@ -12,7 +12,7 @@
 # `restart_from` (an earlier job's such directory, only read), `walltime` (seconds from the
 # start of the process after which it stops, with exit code 3; none), `out` (`series.txt`, in
 # the working directory; rewritten from the checkpoint's rows by a restart), `cfl_gh` (0.5),
-# `limiter` (`ppm`), `cut` (1e-5, the density above which matter belongs to a star),
+# `cfl_mhd` (the matter's factor; the limiter's `default_cfl`, 0.4), `limiter` (`ppm`), `cut` (1e-5, the density above which matter belongs to a star),
 # `backend` (`cpu`, `cuda`) and `mpi` (`bin/mpi.jl`). The float type is the start's, which is
 # `Float64`, so there is no Metal.
 #
@@ -126,7 +126,7 @@ first. Collective.
 """
 function evolve_binary(; table, start=nothing, t_end, chunk=1, every::Integer=20,
                        checkpoint=nothing, restart_from=nothing, walltime=Inf, clock=time(),
-                       cfl_gh=0.5, limiter=:ppm, cut=1e-5, backend=CPU(), comm=nothing,
+                       cfl_gh=0.5, cfl_mhd=nothing, limiter=:ppm, cut=1e-5, backend=CPU(), comm=nothing,
                        record=(r, header) -> nothing)
     from = newest_checkpoint(restart_from, comm)
     fresh = from === nothing
@@ -140,8 +140,11 @@ function evolve_binary(; table, start=nothing, t_end, chunk=1, every::Integer=20
     recipe = merge(run.recipe, MHD.checkpoint_recipe(; chunk=Float64(chunk),
                                                      cfl_gh=Float64(cfl_gh), limiter,
                                                      cut=Float64(cut)))
+    # Only where it is given, so that the checkpoints written before it are still continued.
+    cfl_mhd === nothing ||
+        (recipe = merge(recipe, MHD.checkpoint_recipe(; cfl_mhd=Float64(cfl_mhd))))
     fresh || MHD.check_recipe(run.recipe, recipe)
-    cfl_mhd = T(MHD.default_cfl(limiter))
+    cfl_mhd = T(something(cfl_mhd, MHD.default_cfl(limiter)))
     nchunks = round(Int, t_end / chunk)
     nchunks * chunk ≈ t_end || throw(ArgumentError(
         "t_end = $t_end is not a whole number of chunks of $chunk, and a run continued to " *
@@ -205,7 +208,7 @@ function bns_main(args; clock=time())
     backendname, mpi, out = "cpu", false, "series.txt"
     for a in args
         k, v = split(a, '='; limit=2)
-        if k in ("t_end", "chunk", "walltime", "cfl_gh", "cut")
+        if k in ("t_end", "chunk", "walltime", "cfl_gh", "cfl_mhd", "cut")
             kw[Symbol(k)] = parse(Float64, v)
         elseif k == "every"
             kw[:every] = parse(Int, v)

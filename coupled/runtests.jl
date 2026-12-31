@@ -6,7 +6,8 @@
 #     julia --project=coupled coupled/runtests.jl
 #
 # with `-t 4` and `--check-bounds=yes` as for the package's suite (`CLAUDE.md`,
-# "Commands"). It has no tiers: every testset runs. It shares the package suite's
+# "Commands"). It has no tiers: every testset runs, or those of the files named as arguments
+# (`coupled/runtests.jl ball_tests gauge_tests`). It shares the package suite's
 # `computed_once` and the tables' gate (`test/helpers/`).
 
 using Test
@@ -18,23 +19,37 @@ include(joinpath(@__DIR__, "..", "test", "helpers", "computed_once.jl"))
 
 include(joinpath(@__DIR__, "tov_coupled.jl"))
 
+include(joinpath(@__DIR__, "..", "test", "helpers", "tables.jl"))
+
+const COUPLED_FILES = [
+    "prerequisite_tests", "coupled_tests",
+    "ball_tests",       # step 30, rung P6: the coupled star on TreeGH's thirteen-patch ball
+    "gauge_tests",      # TreeGH's gauge by name, on the brick and on the ball
+    "moving_tests",     # step 36, rungs 9b and 9c: the harmonic star at rest and moving
+    "tabulated_tests",  # step 13: the DD2 star, where `ENTROPYEOS_TABLE_DIR` holds the table
+    "device_tests",     # on a device (the CPU unless `TREEGRRMHD_TEST_BACKEND` names one)
+    "mpi_tests",        # at two MPI ranks against one
+]
+const SELECTED = isempty(ARGS) ? COUPLED_FILES : ARGS
+issubset(SELECTED, COUPLED_FILES) ||
+    error("unknown test files $(setdiff(SELECTED, COUPLED_FILES)); there are $COUPLED_FILES")
+
+# The files use each other's definitions, so every one is included, and one that is not
+# selected without its testsets.
+has_testset(x) = x isa Expr && (x.head === :macrocall && x.args[1] === Symbol("@testset") ||
+                                any(has_testset, x.args))
+without_testsets(x) = has_testset(x) ? nothing : x
+
 @testset "TreeGRRMHD coupled to TreeGeneralizedHarmonic" begin
-    include("prerequisite_tests.jl")
-    include("coupled_tests.jl")
-    # Step 30, rung P6: the coupled star on TreeGH's thirteen-patch ball.
-    include("ball_tests.jl")
-    # TreeGH's gauge by name, on the brick and on the ball.
-    include("gauge_tests.jl")
-    # Step 36, rungs 9b and 9c: the harmonic star at rest and moving under `H ≡ 0`.
-    include("moving_tests.jl")
-    # Step 13: the tabulated star (DD2) in the evolved spacetime, where
-    # `ENTROPYEOS_TABLE_DIR` holds the table (`test/helpers/tables.jl`).
-    include(joinpath(@__DIR__, "..", "test", "helpers", "tables.jl"))
-    include("tabulated_tests.jl")
-    # Running distributed: the coupled star on a device (the CPU standing in unless
-    # `TREEGRRMHD_TEST_BACKEND` names one), and at two MPI ranks against one.
-    include("device_tests.jl")
-    include("mpi_tests.jl")
+    for f in COUPLED_FILES
+        if f in SELECTED
+            t = @elapsed include(f * ".jl")
+            println("$f: $(round(t; digits=1)) s")
+            flush(stdout)
+        else
+            include(without_testsets, f * ".jl")
+        end
+    end
 end
 
 isempty(TABLE_SKIPPED) ||

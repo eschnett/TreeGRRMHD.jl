@@ -3353,6 +3353,50 @@ run with the workaround removed. Until then `test/runtests.jl`, `coupled/runtest
 `POCL_MAX_WORK_GROUP_SIZE = 64` before any kernel runs, unless it is set already; marked
 AMR-24. It has no probe: a crash cannot be tried in a testset.
 
+#### AMR-25 — A CPU workgroup a large kernel compiles in (landed in TreeAMR 0.4.5)
+
+**2026-12-30.** Found by the coupled suite on pull request 52, whose tabulated tests did not finish
+under TreeAMR 0.4.4, and requested as below; Erik held the pull request for it. The same day it
+landed in TreeAMR 0.4.5 (eschnett/TreeAMR.jl#109), without the keyword: the cause is not the size
+but the shape. PoCL does not finish compiling a heavy kernel in a workgroup whose last extent over 1
+is 2 (of 34 shapes compiled there, exactly those), so TreeAMR takes one row where it would have
+taken two. `[compat]` took `TreeAMR = "0.4.5"`. The request as it stood:
+
+**Why** (as requested). TreeAMR 0.4.4 cuts a block into workgroups that divide it, so that no
+launch has a partial one: at the cap of 64 a block of `20³` goes in slabs of 40
+(20×2) where 0.4.3 took 60 (20×3), and one of `10³` in 50 (10×5), not 60. PoCL
+compiles a kernel for its workgroup's size, and at 40 the tabulated star's
+initial state (`cell_average_kernel!` with DD2, `N = 20`, `Float64`) does not
+compile in a useful time on Symmetry's AMD nodes (EPYC 7543, AVX2): not in 50
+minutes from an empty cache, nor in the two hours of the coupled suite, where
+nearly all of the time is in one function of LLVM's SLP vectorizer
+(`BoUpSLP::isGatherShuffledSingleRegisterEntry`). Under 0.4.3, everything else
+the same, the set-up takes 131 s from an empty cache (job 659583; at `N = 10`
+175 s, and 189 under 0.4.4). The coupled suite's tabulated tests are the only
+ones that need it; the gate and the full tier pass under 0.4.4.
+
+**API.** A keyword of `map_blocks!` and `launch_by_owner!` that bounds the CPU
+workgroup for one launch (`cpu_workgroup`, the default today's cap), or a
+default rule that avoids the case.
+
+**Semantics.** The workgroup is the largest leading slab that divides the block
+within the bound: thread count and number of blocks still do not enter, so the
+bits stay what 0.4.4 promises. A device ignores it.
+
+**Upstream acceptance.** A launch with a bound of one line of a block runs in
+workgroups of that line, gives the same bits at one thread and at four, and
+without the keyword nothing changes.
+
+**Downstream check.** The coupled suite's `tabulated_tests` pass on an AVX2
+node from an empty PoCL cache.
+
+**Not known**: which other sizes compile. `TREEAMR_CPU_WORKGROUP`, read at load
+time, bounds every kernel's workgroup, so a run at 20 would tell whether one
+line of the block does; it would also make every other kernel's groups smaller.
+
+**Workaround:** none in the code. The coupled suite's tabulated tests run under
+TreeAMR 0.4.3.
+
 #### AMR-18 — Interpolation across a glue without negative weights (landed in TreeAMR 0.4.3)
 
 *2026-12-24, landed* (TreeAMR's pull request 102), adopted in step 31. Asked for as a wish in
@@ -10277,6 +10321,12 @@ Erik's word the run went on from there (`jobs/bns-wide-long.toml`), through the 
 `h200preq` from 655532 to 658525, 51 of them pre-empted, 24 hours of an H200 in 33 hours. Every checkpoint from 3580 M on
 is in the study's `merger-checkpoints` on Symmetry; the series, their plots and
 the scripts are in the main checkout's `.claude/data/bns-wide`, and rung 9's stars in `rung9-stars` beside it.
+
+**The pair's step, and the CFL factor at 0.8 (2026-12-30).** Erik asked where the pair's time had gone.
+Of 26 GPU-hours 22 were steady steps, some 3 lost to the 51 pre-emptions. The profile (study `bns-speed-1`, job
+659432) and the first 300 M at `cfl_mhd = 0.8` (nine jobs, 659435 to 659518) are in `CODE.md`, "The path to
+the first binary" and "Working decisions" 9. The metric's fill was keyed on `t` until then, five fills a step where
+the binary's hooks stand still: the item had counted one repeat at another `t`, and there are two.
 
 **The echo at `R = 400` (2026-12-28).** Rung 9a's star at `h = 0.6` (study `bns-9a-ball-0d950f8`) passed 900 M
 on the ball to 400 with `ℋ` inside at the frozen gauge's to 1% and below it outside, where the first echo, due

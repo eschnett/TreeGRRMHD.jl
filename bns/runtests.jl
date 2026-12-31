@@ -223,6 +223,7 @@ end
         @test length(seen) == 4 && all(map(same, whole.rows, seen))
         @test readdir(ck(3)) == ["chunk-000002.h5", "chunk-000003.h5"]
         @test_throws "chunk" evolve_binary(; kw..., chunk=0.01, restart_from=ck(3))
+        @test_throws "cfl_mhd" evolve_binary(; kw..., cfl_mhd=0.8, restart_from=ck(3))
         @test_throws "whole number" evolve_binary(; kw..., t_end=0.05)
         @test_throws "nothing to run from" evolve_binary(; b.table, t_end=1)
         # What the series says of a run this short: the masses kept net of the reset, and
