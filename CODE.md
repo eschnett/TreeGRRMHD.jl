@@ -266,7 +266,7 @@ and does not yet exercise through its own code goes in
 bounded prolongation is in the refinement tests) and returns when a landed
 item needs it.
 
-- TreeAMR **0.4.3**, registered, and the compat floor (`TreeAMR = "0.4.3"`;
+- TreeAMR **0.4.5**, registered, and the compat floor (`TreeAMR = "0.4.5"`;
   what each release brought is under [TreeAMR](#treeamr)), so that what landed
   is guaranteed: **AMR-1, AMR-2,
   AMR-3 and AMR-5 have landed in TreeAMR 0.2.1**, AMR-4 and AMR-6 in a
@@ -408,12 +408,14 @@ This is a **physics package** in TreeAMR's sense (its `CODE.md`,
 "Companion interface"): it uses TreeAMR's exports and its `public`
 communicator verbs, with one exception — `tov_boxes!` reads `Forest`'s
 field `leaves` —, and bounds TreeAMR from below within a minor series,
-`TreeAMR = "0.4.3"`. 0.4 is 0.3.12's API on KernelAbstractions 0.10 (its M18),
+`TreeAMR = "0.4.5"`. 0.4 is 0.3.12's API on KernelAbstractions 0.10 (its M18),
 whose CPU backend compiles every kernel as device code ([Precision and
 devices](#precision-and-devices)), 0.4.1 the first to bound a CPU workgroup
 at 64 work-items, which the tabulated stage solve needs (AMR-24), 0.4.2 the
-first since 0.1 with the checkpoint functions ([Checkpoints](#checkpoints)), and 0.4.3 the
-first to interpolate across a glue without negative weights (AMR-18); within it the
+first since 0.1 with the checkpoint functions ([Checkpoints](#checkpoints)), 0.4.3 the
+first to interpolate across a glue without negative weights (AMR-18), and 0.4.5 the first
+whose CPU workgroups the tabulated star's kernels compile in on every block size (AMR-25; 0.4.4
+hung there); within it the
 API is 0.3's, in which 0.3
 is the release of closed blocks (M22), 0.3.3 the
 first with `isunified` and `unified_deviation`, which check that every
@@ -3890,24 +3892,28 @@ What the sketches leave visible, on purpose:
   How the key works:
   - `metric_at` keeps TreeGH's segment of the last state it filled, bit for
     bit, together with its `t`. When both repeat, it skips the fill
-    (`FillKey`).
+    (`FillKey`). Where no hook of the fill depends on `t` (`static`), the
+    segment alone decides.
   - Any other TreeGH verb the script calls (`max_speed`, the flags, the
     constraint norms) prepares TreeGH itself, so the script drops the key
     after it (`forget_fill!`), before the next `metric_at`.
 
-  Why a step fills five times:
+  Why a step fills three times under static hooks, and five otherwise:
   - At each of the three stages that read the explicit tendency, the two
     abscissae agree. So the stage limiter and the right-hand side see the
     stage solve's state: TreeGH has no implicit part, and its limiter
     changes nothing on the star (the case has no `bounds`).
-  - The step limiter's fill and the next step's first stage solve's see
-    the same state, but at different `t` (the first stage's abscissa is
-    `α ≈ 0.24`, not 0). The key keeps both. A key that ignored `t` would
-    be correct only for static boundary data.
+  - The step limiter and the next step's first two stage solves see the same
+    state, but at three different `t`: the end of the step, then the implicit
+    abscissae `α ≈ 0.24` and 0. Only the hooks read `t`, TreeGH's and `Mv`'s
+    at the outer boundary. Where they stand still the three fills are one: the
+    star at rest under a gauge whose source does not roll (`static_fill`), and
+    the binary, whose far field is static. A star that moves on its own boosted
+    metric fills five times.
 
-  The run is the same bit for bit with the key and without (the coupled
-  suite). Measured on the star with one box level (`coupled/coupling_cost.jl`;
-  job 595135, EPYC 7543):
+  The run is the same bit for bit with the key and without, and with `t` in it
+  and not (the coupled suite). Measured with `t` in the key, five fills, on the
+  star with one box level (`coupled/coupling_cost.jl`; job 595135, EPYC 7543):
 
   | Run | One fill | A step, every fill | A step, keyed | Shorter |
   |---|---|---|---|---|
@@ -7826,7 +7832,8 @@ suite"](HISTORY.md#the-test-suite). The coupled suite shares two helpers,
 **The coupled suite** is `coupled/runtests.jl`, in `coupled/`'s own
 environment, which loads TreeGeneralizedHarmonic beside this checkout
 ("The coupling contract"); it has no tiers and shares `test/helpers/computed_once.jl`
-and `test/helpers/tables.jl`. GitHub CI runs it on its daily schedule, in a job of its own
+and `test/helpers/tables.jl`. Named files run alone (`runtests.jl gauge_tests`), the others
+then giving their definitions and no testsets. GitHub CI runs it on its daily schedule, in a job of its own
 at one thread with bounds checks (`CLAUDE.md`, "Commands").
 - `coupled/prerequisite_tests.jl`: the names the script reads from TreeGH,
   public (GH-1, GH-3, GH-4, GH-7 and GH-11, whose probes `[compat]` retired);
@@ -8129,7 +8136,7 @@ coarse star's matter goes and the Cowling star to 1000 M ("Validation ladder" 7)
 `p7-studies.toml` and `p7-coupled.toml`, rung P7's hot star with neutrinos, and
 `p7-cost.toml`, `-cost-ranks.toml` and `-cost-gpu.toml` what its step costs on threads, over
 ranks and on an H200; `neutrino-star*.toml` and `m0-ball.toml`, rung 8's; and
-`coupled-suite.toml`, the coupled suite three ways.
+`coupled-suite.toml`, the coupled suite three ways, its files side by side.
 
 ## Validation ladder
 
@@ -10284,7 +10291,8 @@ exactly stationary.
    `coupled/`. `bns/start.jl` samples FUKA, reports on the start and writes it as
    a checkpoint (chunk 0); `bns/bns.jl` continues from it, on any number of
    ranks and on a device, and stops and restarts at a wall time. The smoke
-   test's jobs are `jobs/bns-smoke-*.toml`.
+   test's jobs are `jobs/bns-smoke-*.toml`. `bns/profile.jl` times a step's
+   parts from a start or a checkpoint.
 3. **TreeGH's part**: `GH.initial_state!(u, p, adm, t)` starts it from 3+1
    data at the owned vertices, on a brick and on a ball, and GH-12 ([The
    gauge](#the-gauge)) for the sphere.
@@ -10514,6 +10522,33 @@ Each step has a number to meet before the next is worth its cost.
 | the pair at `h = ½` to 4000 M | 24 h (H200) |
 | target, 8000 M | some 600 GPU-hours (estimate), a quarter of it on the quarter ball |
 
+**Where the pair's step goes** (`bns/profile.jl`, `jobs/bns-profile.toml`; one H200 of
+Symmetry, job 659432; the pair at 300 M on 3904 blocks of `10³`, before the fill's key
+ignored `t`): 1.33 s, 341 ns a cell, the device busy 95% of it.
+
+| part of a step | calls | ms | share |
+|---|---:|---:|---:|
+| the matter's right-hand side | 3 | 445 | 34% |
+| the metric's fill, TreeGH's ghosts and `Mv` | 5 | 257 | 19% |
+| the matter's `prepare!` | 3 | 197 | 15% |
+| the implicit stage solve | 4 | 184 | 14% |
+| the atmosphere's resets | 4 | 137 | 10% |
+| TreeGH's right-hand side | 3 | 54 | 4% |
+| the matter to the vertices | 3 | 33 | 2% |
+| the integrator's arithmetic, and the rest | | 19 | 1% |
+
+- **The face fluxes are the largest kernels**, 23% of a step; the ghosts' copies and the
+  glue's interpolation, spread over the rows, about a quarter.
+- **Over 99% of the cells are atmosphere** (28 912 of 3.9·10⁶ hold star at the start), and
+  44% of the blocks are the box at `h = ½`, of which 128 lie within 9 of a star's centre.
+- **A row of the series costs 1.2 s**, 6% of an M at 14 steps.
+- **A fill is 51 ms**, so the key that ignores `t` should save two of them, 8% of a step; not
+  measured on the device.
+
+**The matter's CFL factor bounds the step**: 0.4 asks for `6.55/h` steps an M, 14 at
+`h = ½`, where TreeGH's bound needs 7. At `cfl_mhd = 0.8` the two agree, and more gains nothing
+("Working decisions" 9).
+
 Counted from the field sets, the target takes about 170 GB (two H200s at least, four to
 run it) and the pair at `h = ½` 27 GB.
 
@@ -10582,7 +10617,11 @@ or for it, and is then decided. What would speak:
    *Evidence*: the smoke test's cost.
 8. **`bns/`** as an environment of this repository.
 9. **The matter's CFL factor**: 0.4 now; at 0.8 every run halves. *Evidence*:
-   9a's star at 0.8.
+   9a's star at 0.8. *So far*: the pair's first 300 M at 0.8 (`bns.jl`'s
+   `cfl_mhd`; 7 steps an M, 10.2 s of an H200 for 19.5) are the run's at 0.4:
+   `ρ_c` to `2.3·10⁻⁵`, the separation to 0.0005 M, the phase to `1.8·10⁻⁵`, the
+   constraints to 3%, the rest mass net of the reset to `10⁻¹⁵`. The merger, and
+   another resolution, have not run at it, so the default stays.
 
 ## Possible extensions
 

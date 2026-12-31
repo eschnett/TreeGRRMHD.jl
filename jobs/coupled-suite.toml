@@ -1,31 +1,111 @@
 # The coupled suite (`coupled/runtests.jl`; "The coupling contract" in `CODE.md`): the
 # matter on TreeGeneralizedHarmonic's spacetime, in the `coupled/` project, the three
 # ways of `CLAUDE.md`'s "Commands" side by side on one node, as `jobs/full.toml` runs the
-# package's suite. Earlier runs were ad hoc, 3–8 minutes each; this spec makes them a
-# job like the others. Where the tables are, its DD2-gated testsets run. No `[after]`:
+# package's suite, and the test files side by side too: one after another they take over 90
+# minutes. Where the tables are, its DD2-gated testsets run. No `[after]`:
 # `ci/suite-summary.sh` reads the package suite's top testset, and this suite's row is
-# `TreeGRRMHD coupled to TreeGeneralizedHarmonic` (grep the logs for it).
+# `TreeGRRMHD coupled to TreeGeneralizedHarmonic`, one a run (grep the logs for it).
 name = "coupled-suite"
 project = "coupled"
 mode = "parallel"
 julia = "1.13"
 
-[site.symmetry]                     # amdq, by the profile's rule: the bounds-checked run took 45
-time = "1:30:00"                    # minutes before the gauges' and the moving star's tests
+[site.symmetry]                     # amdq, by the profile's rule; 36 threads, some 120 GB
+time = "2:00:00"
 vars = { ENTROPYEOS_TABLE_DIR = "/mnt/beegfs/eschnetter/EOS" }
 
 [[run]]
-label = "t1"
-cmd = "runtests.jl"
+label = "coupled-t1"
+cmd = "runtests.jl prerequisite_tests coupled_tests"
 threads = 1
 
 [[run]]
-label = "t4"
-cmd = "runtests.jl"
+label = "coupled-t4"
+cmd = "runtests.jl prerequisite_tests coupled_tests"
 threads = 4
 
 [[run]]
-label = "bounds"
-cmd = "runtests.jl"
+label = "coupled-bounds"
+cmd = "runtests.jl prerequisite_tests coupled_tests"
+threads = 1
+julia_args = ["--check-bounds=yes"]
+
+[[run]]
+label = "ball-t1"
+cmd = "runtests.jl ball_tests"
+threads = 1
+
+[[run]]
+label = "ball-t4"
+cmd = "runtests.jl ball_tests"
+threads = 4
+
+[[run]]
+label = "ball-bounds"
+cmd = "runtests.jl ball_tests"
+threads = 1
+julia_args = ["--check-bounds=yes"]
+
+[[run]]
+label = "gauge-t1"
+cmd = "runtests.jl gauge_tests"
+threads = 1
+
+[[run]]
+label = "gauge-t4"
+cmd = "runtests.jl gauge_tests"
+threads = 4
+
+[[run]]
+label = "gauge-bounds"
+cmd = "runtests.jl gauge_tests"
+threads = 1
+julia_args = ["--check-bounds=yes"]
+
+[[run]]
+label = "moving-t1"
+cmd = "runtests.jl moving_tests"
+threads = 1
+
+[[run]]
+label = "moving-t4"
+cmd = "runtests.jl moving_tests"
+threads = 4
+
+[[run]]
+label = "moving-bounds"
+cmd = "runtests.jl moving_tests"
+threads = 1
+julia_args = ["--check-bounds=yes"]
+
+[[run]]
+label = "tabulated-t1"
+cmd = "runtests.jl tabulated_tests"
+threads = 1
+
+[[run]]
+label = "tabulated-t4"
+cmd = "runtests.jl tabulated_tests"
+threads = 4
+
+[[run]]
+label = "tabulated-bounds"
+cmd = "runtests.jl tabulated_tests"
+threads = 1
+julia_args = ["--check-bounds=yes"]
+
+[[run]]
+label = "ranks-t1"
+cmd = "runtests.jl device_tests mpi_tests"
+threads = 1
+
+[[run]]
+label = "ranks-t4"
+cmd = "runtests.jl device_tests mpi_tests"
+threads = 4
+
+[[run]]
+label = "ranks-bounds"
+cmd = "runtests.jl device_tests mpi_tests"
 threads = 1
 julia_args = ["--check-bounds=yes"]

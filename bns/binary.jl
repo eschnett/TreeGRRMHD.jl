@@ -134,7 +134,8 @@ function binary_problems(::Type{T}, mesh::BinaryMesh, far::FarField, table; ρ_m
     sets = (GH.evolved_sets(gh)..., MHD.evolved_sets(mhd)...)
     u = statevector(sets)
     s = segments(sets)
-    p = (; gh, mhd, vm, am=MHD.adm_matter_set(mhd), s, key=FillKey(u, s[1]))
+    # Every hook of a fill reads the far field, which stands still, and `H ≡ 0`.
+    p = (; gh, mhd, vm, am=MHD.adm_matter_set(mhd), s, key=FillKey(u, s[1]; static=true))
     return (; p, u, case, forest, sets)
 end
 binary_problems(mesh::BinaryMesh, a...; kw...) = binary_problems(Float64, mesh, a...; kw...)

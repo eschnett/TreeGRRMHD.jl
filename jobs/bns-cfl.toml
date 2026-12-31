@@ -1,0 +1,25 @@
+# Whether the matter's CFL factor can be 0.8 ("Working decisions" 9 in `CODE.md`):
+# `bns-wide-gpu.toml`'s 300 M from the same start, which TreeGH's own bound then steps, 7 steps
+# an M instead of 14. The start is the study `bns-wide-1`'s.
+name = "bns-cfl"
+project = "bns"
+checkpoints = true
+env = "cuda"
+vars = { ENTROPYEOS_TABLE_DIR = "/mnt/beegfs/eschnetter/EOS" }
+
+[restart]
+to = "checkpoint"
+from = "restart_from"
+walltime = "walltime"
+margin = "0:04:00"
+continue_code = 3
+temporary = ["*.partial"]
+
+[site.symmetry]
+resources = { gpus = 1 }
+time = "1:00:00"                    # some 10 s an M
+
+[[run]]
+label = "n10-0.8"
+cmd = "bns.jl start=../../../bns-wide-1/bns-wide-start.h5 t_end=300 chunk=1 every=20 cfl_mhd=0.8 backend=cuda"
+threads = 8

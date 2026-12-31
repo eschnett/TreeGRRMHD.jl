@@ -47,7 +47,8 @@ segments(sets) = (staterange(sets, 1), first(staterange(sets, 2)):statelength(se
 # The fill is skipped when its input repeats ("Two scripts" in `CODE.md`): an SSP3(4,3,3)
 # step calls `metric_at` eleven times, and at a stage whose two abscissae agree the stage
 # limiter's call and `f_exp!`'s see the state the stage solve's call filled, since TreeGH has no implicit part and its limiter changes nothing on the
-# star. The key is TreeGH's segment bit for bit and `t`, so a skipped fill is the fill it
+# star. The key is TreeGH's segment bit for bit and `t`, or the segment alone where the hooks
+# do not depend on `t` (`static`), so a skipped fill is the fill it
 # replaces; TreeGH's prepared state and `Mv` are still that fill's, since nothing else
 # writes them between calls, and any other TreeGH verb the script calls on `p.gh` drops the
 # key first (`forget_fill!`). `key = nothing` fills every time.
@@ -56,8 +57,10 @@ struct FillKey{V,T}
     t::Base.RefValue{T}
     valid::Base.RefValue{Bool}
     count::Base.RefValue{Int}                        # fills done, for the measurements
+    static::Bool                                     # no hook of the fill depends on `t`
 end
-FillKey(u, s) = FillKey(similar(view(u, s)), Ref(zero(eltype(u))), Ref(false), Ref(0))
+FillKey(u, s; static) =
+    FillKey(similar(view(u, s)), Ref(zero(eltype(u))), Ref(false), Ref(0), static)
 forget_fill!(p) = (p.key === nothing || (p.key.valid[] = false); p)
 
 # Bitwise equality and a copy, threaded on the host and broadcast on a device: the segment
@@ -92,7 +95,7 @@ function metric_at(k::FillKey, p, u, t)
     ug = view(u, p.s[1])
     # Over MPI ranks the fill is collective, so the skip is agreed: it repeats on every rank
     # or no rank skips ("Running distributed" in `CODE.md`).
-    repeats = k.valid[] && k.t[] == t && same_bits(ug, k.seg)
+    repeats = k.valid[] && (k.static || k.t[] == t) && same_bits(ug, k.seg)
     MHD.rank_reduce(&, p.vm.M, repeats) && return MHD.VertexMetric(p.vm)
     k.valid[] = false                                # until the fill has finished
     m = fill_metric(p, u, t)
@@ -222,7 +225,8 @@ function problems(T=Float64; N=16, levels=1, L=24, roots=4, limiter=:ppm, q=4,
     u = statevector(sets)
     s = segments(sets)
     am = order == 4 ? MHD.adm_matter_set(mhd) : nothing
-    p = (; gh, mhd, vm, am, s, key=reuse_fill ? FillKey(u, s[1]) : nothing)
+    static = static_fill(gauge, MHD.star_velocity(w))
+    p = (; gh, mhd, vm, am, s, key=reuse_fill ? FillKey(u, s[1]; static) : nothing)
     GH.initial_state!(view(u, p.s[1]), gh, zero(T))             # fill_exact!
     MHD.initial_state!(view(u, p.s[2]), mhd, star, zero(T))     # exact_state
     # The neutrinos' `P` and optical depth, in TreeGH's metric (step 20).
@@ -230,6 +234,12 @@ function problems(T=Float64; N=16, levels=1, L=24, roots=4, limiter=:ppm, q=4,
         MHD.initial_depth!(mhd, view(u, p.s[2]), zero(T); metric=metric_at(p, u, zero(T)))
     return (; p, u, star, forest, sets)
 end
+
+# Whether the outer hooks of a fill, TreeGH's and `Mv`'s, are the same at every `t`: the star
+# at rest, under a gauge whose source is. The damped gauges' source rolls on with `t`, and
+# the hook's momentum may come from it.
+static_fill(gauge::Symbol, velocity) =
+    all(iszero, velocity) && gauge in (:frozen, :background, :harmonic)
 
 # The star's forest: the brick's, or the layout's, with the static boxes around the star, or
 # around its path to `t_end`.
@@ -305,7 +315,7 @@ function regrid_all(p, u, sets, forest, t; mhd_flags)
     mhd = MHD.rebuild(p.mhd)
     am = p.am === nothing ? nothing : MHD.adm_matter_set(mhd)  # scratch, made anew
     p = (; gh=GH.rebuild(p.gh, t), mhd, vm=MHD.rebuild(p.vm), am,
-         s, key=p.key === nothing ? nothing : FillKey(u, s[1]))
+         s, key=p.key === nothing ? nothing : FillKey(u, s[1]; p.key.static))
     gather!(u, sets)
     # Every state is unified ("Every state is unified" in `CODE.md`): the transfer leaves a
     # coarse copy on a coarse-fine face, and a refined block's new wall points, as its
