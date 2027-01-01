@@ -1,0 +1,26 @@
+# What a step and a row of the pair cost at N = 12 and 16 on one H200, and the memory they
+# take (`bns/profile.jl`), beside N = 10 from the study `bns-wide-1`'s start, whose run's
+# cost is known: what the finer runs will take is scaled from these.
+name = "bns-fine-profile"
+project = "bns"
+env = "cuda"
+vars = { ENTROPYEOS_TABLE_DIR = "/mnt/beegfs/eschnetter/EOS" }
+
+[site.symmetry]
+resources = { gpus = 1 }
+time = "0:45:00"
+
+[[run]]
+label = "n10"
+cmd = "profile.jl start=../../../bns-wide-1/bns-wide-start.h5 kernels=0 backend=cuda"
+threads = 8
+
+[[run]]
+label = "n12"
+cmd = "profile.jl start=../../bns-fine-n12.h5 kernels=0 backend=cuda"
+threads = 8
+
+[[run]]
+label = "n16"
+cmd = "profile.jl start=../../bns-fine-n16.h5 kernels=0 backend=cuda"
+threads = 8

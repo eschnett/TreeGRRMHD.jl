@@ -1,0 +1,18 @@
+# The pair's starts at N = 12 and 16, `h = 5/12` and `5/16`: `bns-wide-start.toml`'s mesh
+# with more cells a block, for the resolutions beside its `h = 1/2`. Each run writes its
+# start into the study's directory, where `bns-fine-profile.toml` and the runs read it.
+name = "bns-fine-start"
+project = "bns"
+threads = 32
+vars = { ENTROPYEOS_TABLE_DIR = "/mnt/beegfs/eschnetter/EOS" }
+
+[site.symmetry]
+time = "1:00:00"                    # N = 10 took five minutes
+
+[[run]]
+label = "n12"
+cmd = "start.jl info=/mnt/beegfs/eschnetter/bns/BNS_ECC_RED.dd2.30.4748.0.0.2.6.q1.0.0.15.info mesh=wide N=12 ρ_min=1e-15 workers=32 cache=cache far=rotation out=../../bns-fine-n12.h5"
+
+[[run]]
+label = "n16"
+cmd = "start.jl info=/mnt/beegfs/eschnetter/bns/BNS_ECC_RED.dd2.30.4748.0.0.2.6.q1.0.0.15.info mesh=wide N=16 ρ_min=1e-15 workers=32 cache=cache far=rotation out=../../bns-fine-n16.h5"

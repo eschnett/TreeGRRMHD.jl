@@ -11,7 +11,7 @@
 # A part is timed between two waits for the device, which cost time themselves: the steps are
 # therefore also run without them, and the table gives both totals. What the parts leave of
 # a step is the integrator's own arithmetic on the state. The state is the start's again
-# for each run.
+# for each run. On CUDA it says how much of the device's memory the run holds.
 
 include(joinpath(@__DIR__, "bns.jl"))
 using KernelAbstractions: synchronize, get_backend
@@ -90,6 +90,7 @@ function profile_binary(; table, start, steps=14, kernels=2, cfl_gh=0.5, cfl_mhd
     println("# $(nleaves(run.forest)) blocks of $(run.mesh.N)³, $cells cells, from t = $t, $n steps an M")
     integ = nothing
     function advance!(k; timed=false)
+        integ = nothing                              # one integrator's scratch at a time
         copyto!(u, u0)
         forget_fill!(p)
         f, g, a, b = timed ? (timed_f!, timed_imp!, timed_stage_limit!, timed_step_limit!) :
@@ -119,6 +120,14 @@ function profile_binary(; table, start, steps=14, kernels=2, cfl_gh=0.5, cfl_mhd
     end
     @printf("%-28s %10s %10.2f %10.1f %7.1f%%\n", "the integrator's arithmetic", "", 1e3rest, ns(rest), 100rest / timed)
 
+    cuda = !(backend isa CPU) && Base.identify_package("CUDA") !== nothing
+    if cuda                                          # the problems, one integrator, and `u0`
+        GC.gc(true)
+        used = Base.invokelatest(Core.eval(Main, :(() -> CUDA.used_memory())))
+        @printf("# memory on the device: %.1f GB, of it %.1f GB the start's copy kept here\n", used / 1e9,
+                sizeof(u0) / 1e9)
+    end
+
     # What a chunk adds to its steps.
     once(f) = (f(); synchronize(backend); s = @elapsed (f(); synchronize(backend)); s)
     copyto!(u, u0); forget_fill!(p)
@@ -130,7 +139,7 @@ function profile_binary(; table, start, steps=14, kernels=2, cfl_gh=0.5, cfl_mhd
             100 * (row + count) / (row + count + n * plain), n)
     forget_fill!(p)
 
-    if kernels > 0 && Base.identify_package("CUDA") !== nothing && !(backend isa CPU)
+    if kernels > 0 && cuda
         println("# CUDA.jl's profile of $kernels steps")
         prof = Base.invokelatest(Core.eval(Main, :(g -> CUDA.@profile g())), () -> advance!(kernels))
         show(IOContext(stdout, :displaysize => (2000, 260)), prof)
