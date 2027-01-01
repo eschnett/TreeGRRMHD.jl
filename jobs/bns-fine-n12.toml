@@ -1,0 +1,26 @@
+# The pair at N = 12, `h = 5/12`, from `bns-fine-start.toml`'s start through its merger to
+# 4000 M: `bns-cfl-long.toml`'s run at the next resolution, at the same `cfl_mhd = 0.8`
+# (`bns.jl`'s default). If it has not merged by then, a later `t_end` continues it. A
+# checkpoint every 10 M for the pre-emptible queue.
+name = "bns-fine"
+project = "bns"
+checkpoints = true
+env = "cuda"
+vars = { ENTROPYEOS_TABLE_DIR = "/mnt/beegfs/eschnetter/EOS" }
+
+[restart]
+to = "checkpoint"
+from = "restart_from"
+walltime = "walltime"
+margin = "0:15:00"
+continue_code = 3
+temporary = ["*.partial"]
+
+[site.symmetry]
+resources = { gpus = 1 }
+time = "24:00:00"                   # some 16 to 19 s an M, by estimate: 18 to 21 hours
+
+[[run]]
+label = "n12"
+cmd = "bns.jl start=../../bns-fine-n12.h5 t_end=4000 chunk=1 every=10 backend=cuda"
+threads = 8
