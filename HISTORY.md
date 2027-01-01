@@ -10333,7 +10333,9 @@ the binary's hooks stand still: the item had counted one repeat at another `t`, 
 38 of them pre-empted, 13.9 hours of an H200 in 17, 12.1 of them in the series. TreeGH's `main` had gained a faster
 right-hand side on the ball since the 300 M at 0.8, so that run is this one's to round-off and not to the bit, and the
 8% a step gained (8.9 s an M for 9.7 over the same 43) is the fill's and TreeGH's together. The comparison is in `CODE.md`, "Working
-decisions" 9; the series is `cfl08` beside the first in `.claude/data/bns-wide`.
+decisions" 9; the series is `cfl08` beside the first in `.claude/data/bns-wide`. On that evidence Erik made 0.8 the
+pair's default (2027-01-01), not the package's; the jobs of the runs at 0.4 now say so, and a checkpoint written
+before the factor was recorded goes on at 0.4.
 
 **The echo at `R = 400` (2026-12-28).** Rung 9a's star at `h = 0.6` (study `bns-9a-ball-0d950f8`) passed 900 M
 on the ball to 400 with `ℋ` inside at the frozen gauge's to 1% and below it outside, where the first echo, due

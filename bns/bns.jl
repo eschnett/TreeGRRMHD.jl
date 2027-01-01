@@ -12,9 +12,10 @@
 # `restart_from` (an earlier job's such directory, only read), `walltime` (seconds from the
 # start of the process after which it stops, with exit code 3; none), `out` (`series.txt`, in
 # the working directory; rewritten from the checkpoint's rows by a restart), `cfl_gh` (0.5),
-# `cfl_mhd` (the matter's factor; the limiter's `default_cfl`, 0.4), `limiter` (`ppm`), `cut` (1e-5, the density above which matter belongs to a star),
-# `backend` (`cpu`, `cuda`) and `mpi` (`bin/mpi.jl`). The float type is the start's, which is
-# `Float64`, so there is no Metal.
+# `cfl_mhd` (the matter's factor: 0.8 under PPM, where the package's default is 0.4,
+# "Working decisions" 9; a restart keeps its checkpoint's), `limiter` (`ppm`), `cut` (1e-5,
+# the density above which matter belongs to a star), `backend` (`cpu`, `cuda`) and `mpi`
+# (`bin/mpi.jl`). The float type is the start's, which is `Float64`, so there is no Metal.
 #
 # A restart at a chunk's end is the uninterrupted run bit for bit.
 
@@ -117,6 +118,20 @@ end
 # --- the run -------------------------------------------------------------------------------
 
 """
+    matter_cfl(recipe, limiter) -> Float64
+
+The matter's CFL factor of a run that is given none: the one its checkpoint's `recipe` holds;
+for a run's checkpoint without it, written before the factor was recorded, the package's
+default, at which it ran; and for a start 0.8 under PPM, at which the pair's merger was
+compared with 0.4, and the package's default under another limiter.
+"""
+function matter_cfl(recipe, limiter)
+    haskey(recipe, :cfl_mhd) && return recipe.cfl_mhd
+    default = Float64(MHD.default_cfl(limiter))
+    return haskey(recipe, :chunk) || limiter !== :ppm ? default : 0.8
+end
+
+"""
     evolve_binary(; table, start, t_end, chunk = 1, every = 20, …) -> (; run, rows, t, done)
 
 The run from the newest checkpoint in `restart_from`, or else from `start`, to `t_end`, or
@@ -126,8 +141,8 @@ first. Collective.
 """
 function evolve_binary(; table, start=nothing, t_end, chunk=1, every::Integer=20,
                        checkpoint=nothing, restart_from=nothing, walltime=Inf, clock=time(),
-                       cfl_gh=0.5, cfl_mhd=nothing, limiter=:ppm, cut=1e-5, backend=CPU(), comm=nothing,
-                       record=(r, header) -> nothing)
+                       cfl_gh=0.5, cfl_mhd=nothing, limiter=:ppm, cut=1e-5, backend=CPU(),
+                       comm=nothing, record=(r, header) -> nothing)
     from = newest_checkpoint(restart_from, comm)
     fresh = from === nothing
     fresh && start === nothing && throw(ArgumentError(
@@ -137,14 +152,12 @@ function evolve_binary(; table, start=nothing, t_end, chunk=1, every::Integer=20
     T = eltype(u)
     facts = run.recipe.facts
     # What decides the numbers beyond the start's recipe: a restart with another is refused.
+    own = matter_cfl(run.recipe, limiter)
+    cfl_mhd = Float64(something(cfl_mhd, own))
     recipe = merge(run.recipe, MHD.checkpoint_recipe(; chunk=Float64(chunk),
                                                      cfl_gh=Float64(cfl_gh), limiter,
-                                                     cut=Float64(cut)))
-    # Only where it is given, so that the checkpoints written before it are still continued.
-    cfl_mhd === nothing ||
-        (recipe = merge(recipe, MHD.checkpoint_recipe(; cfl_mhd=Float64(cfl_mhd))))
-    fresh || MHD.check_recipe(run.recipe, recipe)
-    cfl_mhd = T(something(cfl_mhd, MHD.default_cfl(limiter)))
+                                                     cut=Float64(cut), cfl_mhd))
+    fresh || MHD.check_recipe(merge(run.recipe, MHD.checkpoint_recipe(; cfl_mhd=own)), recipe)
     nchunks = round(Int, t_end / chunk)
     nchunks * chunk ≈ t_end || throw(ArgumentError(
         "t_end = $t_end is not a whole number of chunks of $chunk, and a run continued to " *
@@ -185,7 +198,7 @@ function evolve_binary(; table, start=nothing, t_end, chunk=1, every::Integer=20
         c += 1
         t1 = T(c * chunk)
         MHD.clear_tally!(p.mhd)
-        n = step_count(p, u, t, t1, run.forest, T(cfl_gh), cfl_mhd)
+        n = step_count(p, u, t, t1, run.forest, T(cfl_gh), T(cfl_mhd))
         integ = coupled_steps!(run, t, t1, n; reuse=integ)
         steps += n
         t = t1

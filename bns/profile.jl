@@ -84,7 +84,7 @@ function profile_binary(; table, start, steps=14, kernels=2, cfl_gh=0.5, cfl_mhd
     t = T(run.t)
     u0 = copy(u)
     cells = nleaves(run.forest) * run.mesh.N^3
-    c = T(something(cfl_mhd, MHD.default_cfl(limiter)))
+    c = T(something(cfl_mhd, matter_cfl(run.recipe, limiter)))
     n = step_count(p, u, t, t + 1, run.forest, T(cfl_gh), c)
     dt = one(T) / n
     println("# $(nleaves(run.forest)) blocks of $(run.mesh.N)³, $cells cells, from t = $t, $n steps an M")
