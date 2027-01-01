@@ -1,0 +1,26 @@
+# The pair through its merger with the matter's CFL factor at 0.8 ("Working decisions" 9 in
+# `CODE.md`), against `bns-wide-gpu.toml`'s and `bns-wide-long.toml`'s run at 0.4: the same
+# start, the study `bns-wide-1`'s, to the same 4000 M. A checkpoint every 10 M, since the
+# pre-emptible queue stops a job often; SimLaunch submits the next one.
+name = "bns-cfl-long"
+project = "bns"
+checkpoints = true
+env = "cuda"
+vars = { ENTROPYEOS_TABLE_DIR = "/mnt/beegfs/eschnetter/EOS" }
+
+[restart]
+to = "checkpoint"
+from = "restart_from"
+walltime = "walltime"
+margin = "0:15:00"
+continue_code = 3
+temporary = ["*.partial"]
+
+[site.symmetry]
+resources = { gpus = 1 }
+time = "24:00:00"                   # some 10 s an M: 11 hours to 4000 M
+
+[[run]]
+label = "n10-0.8"
+cmd = "bns.jl start=../../../bns-wide-1/bns-wide-start.h5 t_end=4000 chunk=1 every=10 cfl_mhd=0.8 backend=cuda"
+threads = 8

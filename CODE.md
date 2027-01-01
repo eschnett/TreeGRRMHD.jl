@@ -10520,6 +10520,7 @@ Each step has a number to meet before the next is worth its cost.
 | 9c, 100 M, `h = 0.6`, 0.375 | 1.8 h, 6.4 h (64 cores) |
 | the pair at `h = ½`, 300 M, `R = 400`, 4500 | 1.5 h, 1.7 h (H200) |
 | the pair at `h = ½` to 4000 M | 24 h (H200) |
+| the same at `cfl_mhd = 0.8`, a step's fills three for five | 14 h (H200) |
 | target, 8000 M | some 600 GPU-hours (estimate), a quarter of it on the quarter ball |
 
 **Where the pair's step goes** (`bns/profile.jl`, `jobs/bns-profile.toml`; one H200 of
@@ -10617,11 +10618,18 @@ or for it, and is then decided. What would speak:
    *Evidence*: the smoke test's cost.
 8. **`bns/`** as an environment of this repository.
 9. **The matter's CFL factor**: 0.4 now; at 0.8 every run halves. *Evidence*:
-   9a's star at 0.8. *So far*: the pair's first 300 M at 0.8 (`bns.jl`'s
-   `cfl_mhd`; 7 steps an M, 10.2 s of an H200 for 19.5) are the run's at 0.4:
-   `ρ_c` to `2.3·10⁻⁵`, the separation to 0.0005 M, the phase to `1.8·10⁻⁵`, the
-   constraints to 3%, the rest mass net of the reset to `10⁻¹⁵`. The merger, and
-   another resolution, have not run at it, so the default stays.
+   9a's star at 0.8, and the pair's merger. *So far*: the pair at 0.8 (`bns.jl`'s
+   `cfl_mhd`; 7 steps an M, 9.9 s of an H200 for 19.8) is the run at 0.4 from the
+   start through its merger to 4000 M. Over the first 300 M `ρ_c` agrees to
+   `2.3·10⁻⁵`, the separation to 0.0005 M. The phase falls behind, by 0.007 rad
+   at 3000 M and 0.028 at 3600, so the stars touch 2.4 M later (3602.3 for
+   3599.9). The density peaks at 1.0270 of the start's at 3709 M (1.0274 at 3707),
+   falls to 0.8882 at 3817 (0.8886 at 3815) and is 0.963 over the last 100 M
+   (0.963); the lapse's least is 0.549 in both. `ℋ`, `ℳ` and `C_a` peak within 8%
+   of each other in the stars and at their surfaces, before, in and after the
+   merger, and within 1% outside; the rest mass net of the reset holds to
+   `10⁻¹⁵`. One resolution, `h = ½`, and 9a's star has not run at it, so the
+   default stays 0.4.
 
 ## Possible extensions
 
