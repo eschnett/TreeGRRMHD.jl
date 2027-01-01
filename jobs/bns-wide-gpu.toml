@@ -20,5 +20,5 @@ time = "3:00:00"                    # 3904 blocks, some 1.3 s a step, 14 steps a
 
 [[run]]
 label = "n10"
-cmd = "bns.jl start=../../bns-wide-start.h5 t_end=300 chunk=1 every=10 backend=cuda"
+cmd = "bns.jl start=../../bns-wide-start.h5 t_end=300 chunk=1 every=10 cfl_mhd=0.4 backend=cuda"
 threads = 8

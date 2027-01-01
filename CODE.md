@@ -10521,7 +10521,7 @@ Each step has a number to meet before the next is worth its cost.
 | the pair at `h = ½`, 300 M, `R = 400`, 4500 | 1.5 h, 1.7 h (H200) |
 | the pair at `h = ½` to 4000 M | 24 h (H200) |
 | the same at `cfl_mhd = 0.8`, a step's fills three for five | 14 h (H200) |
-| target, 8000 M | some 600 GPU-hours (estimate), a quarter of it on the quarter ball |
+| target, 8000 M | some 600 GPU-hours at `cfl_mhd = 0.4` (estimate), half at 0.8, a quarter of either on the quarter ball |
 
 **Where the pair's step goes** (`bns/profile.jl`, `jobs/bns-profile.toml`; one H200 of
 Symmetry, job 659432; the pair at 300 M on 3904 blocks of `10³`, before the fill's key
@@ -10547,7 +10547,7 @@ ignored `t`): 1.33 s, 341 ns a cell, the device busy 95% of it.
   measured on the device.
 
 **The matter's CFL factor bounds the step**: 0.4 asks for `6.55/h` steps an M, 14 at
-`h = ½`, where TreeGH's bound needs 7. At `cfl_mhd = 0.8` the two agree, and more gains nothing
+`h = ½`, where TreeGH's bound needs 7. At 0.8, `bns.jl`'s default, the two agree, and more gains nothing
 ("Working decisions" 9).
 
 Counted from the field sets, the target takes about 170 GB (two H200s at least, four to
@@ -10617,7 +10617,8 @@ or for it, and is then decided. What would speak:
 7. **The quarter ball before the target**, not before the smoke test.
    *Evidence*: the smoke test's cost.
 8. **`bns/`** as an environment of this repository.
-9. **The matter's CFL factor**: 0.4 now; at 0.8 every run halves. *Evidence*:
+9. **The matter's CFL factor**: 0.8 for the pair (`bns.jl`'s default under PPM), which
+   halves its runs; 0.4 for the package and its stars. *Evidence*:
    9a's star at 0.8, and the pair's merger. *So far*: the pair at 0.8 (`bns.jl`'s
    `cfl_mhd`; 7 steps an M, 9.9 s of an H200 for 19.8) is the run at 0.4 from the
    start through its merger to 4000 M. Over the first 300 M `ρ_c` agrees to
@@ -10628,8 +10629,8 @@ or for it, and is then decided. What would speak:
    (0.963); the lapse's least is 0.549 in both. `ℋ`, `ℳ` and `C_a` peak within 8%
    of each other in the stars and at their surfaces, before, in and after the
    merger, and within 1% outside; the rest mass net of the reset holds to
-   `10⁻¹⁵`. One resolution, `h = ½`, and 9a's star has not run at it, so the
-   default stays 0.4.
+   `10⁻¹⁵`. One resolution, `h = ½`, and 9a's star has not run at it. A run
+   continued from a checkpoint keeps the factor it ran at.
 
 ## Possible extensions
 

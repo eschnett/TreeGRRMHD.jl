@@ -23,5 +23,5 @@ time = "2:00:00"                    # 1.08 s a step, 14 steps an M: 76 minutes
 
 [[run]]
 label = "n10"
-cmd = "bns.jl start=../../bns-smoke-start.h5 t_end=300 chunk=1 every=10 backend=cuda"
+cmd = "bns.jl start=../../bns-smoke-start.h5 t_end=300 chunk=1 every=10 cfl_mhd=0.4 backend=cuda"
 threads = 8

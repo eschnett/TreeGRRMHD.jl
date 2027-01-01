@@ -22,6 +22,6 @@ time = "24:00:00"
 
 [[run]]
 label = "n10"
-cmd = "bns.jl start=../../bns-smoke-start.h5 t_end=300 chunk=1 every=10 mpi=true"
+cmd = "bns.jl start=../../bns-smoke-start.h5 t_end=300 chunk=1 every=10 cfl_mhd=0.4 mpi=true"
 ranks = 8
 threads = 8

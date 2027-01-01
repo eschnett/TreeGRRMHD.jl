@@ -223,9 +223,26 @@ end
         @test length(seen) == 4 && all(map(same, whole.rows, seen))
         @test readdir(ck(3)) == ["chunk-000002.h5", "chunk-000003.h5"]
         @test_throws "chunk" evolve_binary(; kw..., chunk=0.01, restart_from=ck(3))
-        @test_throws "cfl_mhd" evolve_binary(; kw..., cfl_mhd=0.8, restart_from=ck(3))
+        @test_throws "cfl_mhd" evolve_binary(; kw..., cfl_mhd=0.4, restart_from=ck(3))
         @test_throws "whole number" evolve_binary(; kw..., t_end=0.05)
         @test_throws "nothing to run from" evolve_binary(; b.table, t_end=1)
+        # The matter's factor: a start runs at 0.8, in fewer steps, and records it; a checkpoint
+        # from before the factor was recorded goes on at the 0.4 it ran at, and refuses another.
+        blank = MHD.load_run(start).recipe
+        recipe = MHD.load_run(joinpath(ck(3), "chunk-000003.h5")).recipe
+        @test recipe.cfl_mhd == 0.8 == matter_cfl(blank, :ppm) == matter_cfl(recipe, :ppm)
+        @test matter_cfl(blank, :mp5) == 0.2
+        kw2 = (; kw..., chunk=0.05)
+        slow = evolve_binary(; kw2..., t_end=0.1, cfl_mhd=0.4)
+        half = evolve_binary(; kw2..., t_end=0.05, cfl_mhd=0.4, checkpoint=ck(4))
+        @test evolve_binary(; kw2..., t_end=0.05).rows[end].steps < half.rows[end].steps
+        file = joinpath(ck(4), "chunk-000001.h5")
+        save_start(file, half.run, Base.structdiff(MHD.load_run(file).recipe, (; cfl_mhd=0));
+                   t=half.t, chunk=1, steps=half.rows[end].steps, state=(; rows=as_columns(half.rows)))
+        @test !haskey(MHD.load_run(file).recipe, :cfl_mhd)
+        on = evolve_binary(; kw2..., t_end=0.1, restart_from=ck(4))
+        @test on.run.u == slow.run.u && on.rows[end].steps == slow.rows[end].steps
+        @test_throws "cfl_mhd" evolve_binary(; kw2..., t_end=0.1, cfl_mhd=0.8, restart_from=ck(4))
         # What the series says of a run this short: the masses kept net of the reset, and
         # the phase the stars' own.
         r = whole.rows[end]
